@@ -126,8 +126,8 @@ jobs:
           # file — the shell parses the version out of it, and
           # tests/fleet-manifest.test.sh §8 holds it in lockstep with the
           # other call sites.
-          FURROW_RELEASE: akira-toriyama/furrow@v10.2.0
-          FURROW_SHA256: bce0bab0fdc84c4d6a944d5d8d52a7a13b252dd4655d7cd5e7b941783ac44650
+          FURROW_RELEASE: akira-toriyama/furrow@v10.3.0
+          FURROW_SHA256: 77385d3aa23b785db8c56590058977f84e7d735e2d35990221c6c5c711a7bc66
         run: |
           set -euo pipefail
           ver="${FURROW_RELEASE#*@}"
