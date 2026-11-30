@@ -237,11 +237,11 @@ jobs:
       paths: tests/fixtures/swift
 
   smoke-repo-policy:
-    # The house-policy gate run against the hub itself (no *.ja.* files, no
-    # Package.swift — both paths exercise the clean/skip side; the violation
-    # side is pinned by repo-policy-check-test below). Also executes the
-    # reusable's job.workflow_sha self-checkout before @v2 moves, so a break
-    # in that plumbing fails here, not in a fleet caller.
+    # The house-policy gate run against the hub itself (no translation-named
+    # file, no Package.swift — both paths exercise the clean/skip side; the
+    # violation side is pinned by repo-policy-check-test below). Also executes
+    # the reusable's job.workflow_sha self-checkout before @v2 moves, so a
+    # break in that plumbing fails here, not in a fleet caller.
     uses: $/.github/workflows/repo-policy.yml
 
   smoke-picture-ban:
@@ -332,8 +332,9 @@ jobs:
   # The repo-policy gate's decision half. Both checks fail SILENTLY when a
   # pattern regresses (matching nothing reads exactly like a clean repo — the
   # glyph-pin-scan failure shape), so the table pins violation and look-alike
-  # for each: README.ja.md vs the policy doc's own prose mention; a dead
-  # below-floor gate vs a legitimate above-floor adoption gate vs a script
+  # for each: README.ja.md and README.en.md vs the policy doc's own prose
+  # mention and the two-letter file types that sit where a language would; a
+  # dead below-floor gate vs a legitimate above-floor adoption gate vs a script
   # outside the package tree.
   repo-policy-check-test:
     runs-on: ubuntu-latest

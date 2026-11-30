@@ -4,7 +4,8 @@
 # they regress (a pattern that stops matching reads exactly like a clean repo),
 # so the table pins both directions: the violation that must fire, and the
 # look-alike that must not (the policy doc naming README.ja.md in prose, a
-# gate ABOVE the floor, a script outside the package tree).
+# two-letter file type where a language would sit, a gate ABOVE the floor, a
+# script outside the package tree).
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -135,6 +136,110 @@ cat > "$casedir/README.ja.md" <<'EOF'
 untracked scratch
 EOF
 run_case "an untracked *.ja.* file is not a violation" 0 "repo-policy: clean"
+
+# A README with a language suffix is the same stored translation under the
+# name the `.ja.` infix cannot see. The fixture is canon's pair as it stood
+# until 2026-10: Japanese in README.md, English in README.en.md. The message
+# is this shape's own — the suffixed file here IS the English text.
+repo readme-en
+add_file "README.md" <<'EOF'
+# キーマップ
+**日本語** | [English](README.en.md)
+EOF
+add_file "README.en.md" <<'EOF'
+# Keymap
+EOF
+run_case "README.en.md beside a README.md is a violation" 1 \
+  'README\.en\.md: language-suffixed README'
+
+# The suffix is a shape, not a list: any separator, an optional region or
+# script, any letter case, any directory, any document extension. `jp` is no
+# ISO language code and is flagged all the same.
+repo readme-shapes
+add_file "docs/README_jp.md" <<'EOF'
+説明
+EOF
+add_file "packages/viewer/readme.zh-CN.md" <<'EOF'
+说明
+EOF
+add_file "README-pt_BR.rst" <<'EOF'
+Leia-me
+EOF
+run_case "separator, region, case and directory do not hide the suffix" 1 \
+  'repo-policy: 3 violation'
+
+# What the shape must NOT take: the README itself (`md` sits where a language
+# would, with nothing after it), a template of it (the closing extension is
+# not a document's), a suffix that is not two letters, and — outside README —
+# the two-letter infixes the fleet really tracks, which are file types.
+repo readme-lookalikes
+add_file "README.md" <<'EOF'
+the one README
+EOF
+add_file "README.md.tmpl" <<'EOF'
+a template of the one README
+EOF
+add_file "README.dev.md" <<'EOF'
+three letters: a topic, not a language
+EOF
+add_file "README-v2.md" <<'EOF'
+a digit: not a language
+EOF
+add_file "READMEen.md" <<'EOF'
+no separator
+EOF
+add_file "chezmoi/run_onchange_after_install.sh.tmpl" <<'EOF'
+echo hi
+EOF
+add_file "testdata/probe.go.txt" <<'EOF'
+package probe
+EOF
+add_file "docs/en.md" <<'EOF'
+a file named for its subject
+EOF
+run_case "README look-alikes and two-letter file types are clean" 0 "repo-policy: clean"
+
+# The carve-out is the header's, not the name's: a declared review copy
+# passes under the second shape as it does under the first.
+repo readme-declared
+add_file "README_ja.md" <<'EOF'
+<!--
+この文書は README.md（英語・正本）の和訳です。人間向け。
+最新とは限りません — 基準: 英語版 @ 6ec65d76。
+-->
+EOF
+run_case "a declared review copy named by the README shape is clean" 0 "repo-policy: clean"
+
+# A non-ASCII directory hides neither shape. git prints such a path quoted
+# and octal-escaped unless told otherwise: the suffixed README then matched
+# nothing, and a declared copy's head could not be opened, so it failed. Two
+# repos, because in one the two errors cancel into the expected count.
+# quotePath is pinned in each fixture: a developer's global quotePath=false
+# would otherwise make both cases pass whatever the script does.
+repo non-ascii-readme
+git -C "$casedir" config core.quotePath true
+add_file "ドキュメント/README.en.md" <<'EOF'
+# Keymap
+EOF
+run_case "a non-ASCII directory does not hide a suffixed README" 1 \
+  'README\.en\.md: language-suffixed README'
+
+repo non-ascii-declared
+git -C "$casedir" config core.quotePath true
+add_file "ドキュメント/guide.ja.md" <<'EOF'
+<!--
+この文書は guide.md（英語・正本）の和訳です。人間向け。
+最新とは限りません — 基準: 英語版 @ 6ec65d76。
+-->
+EOF
+run_case "a declared review copy in a non-ASCII directory is clean" 0 "repo-policy: clean"
+
+# README.ja.md has both shapes; it is one file and one violation.
+repo readme-both-shapes
+add_file "README.ja.md" <<'EOF'
+訳
+EOF
+run_case "a file with both shapes is reported once" 1 'repo-policy: 1 violation'
 
 # check 2: availability gates vs the declared floor
 floor_pkg() { # writes a Package.swift with the family's string-form floor
