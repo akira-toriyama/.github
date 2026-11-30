@@ -153,8 +153,8 @@ run_case "README.en.md beside a README.md is a violation" 1 \
   'README\.en\.md: language-suffixed README'
 
 # The suffix is a shape, not a list: any separator, an optional region or
-# script, any letter case, any directory, any document extension. `jp` is no
-# ISO language code and is flagged all the same.
+# script, any letter case, any directory, any extension of the script's list.
+# `jp` is no ISO language code and is flagged all the same.
 repo readme-shapes
 add_file "docs/README_jp.md" <<'EOF'
 説明
@@ -261,6 +261,11 @@ add_file 'q"ドキュメント/guide.ja.md' <<'EOF'
 この文書は guide.md（英語・正本）の和訳です。人間向け。
 最新とは限りません — 基準: 英語版 @ 6ec65d76。
 -->
+EOF
+# The leading space is for `IFS=` on the loop's read: without it the name
+# loses the space, opens no file, and the declared copy fails.
+add_file ' lead/guide.ja.md' <<'EOF'
+<!-- この文書は guide.md（英語・正本）の和訳です。基準: 英語版 @ 6ec65d76。 -->
 EOF
 run_case "a declared review copy at a path git would quote is clean" 0 "repo-policy: clean"
 

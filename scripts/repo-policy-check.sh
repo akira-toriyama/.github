@@ -73,9 +73,9 @@ ja_infix='(^|/)[^/]+\.ja\.[^/]+$'
 readme_lang='(^|/)readme[._-][a-z]{2}([_-][a-z]{2,4})?\.(md|markdown|mdx|txt|rst|adoc|asciidoc|org)$'
 # NUL-separated from git to the loop: only under -z does git print a path
 # verbatim. A newline-separated listing quotes and escapes any path holding a
-# non-ASCII byte, a double quote, a backslash or a tab — the name then ends
-# in `"`, which the README shape's `$` never matches, and it names no file
-# the header read below can open.
+# non-ASCII byte, a double quote, a backslash or a control character — the
+# name then ends in `"`, which the README shape's `$` never matches, and it
+# names no file the header read below can open.
 tracked() { git -C "$dir" ls-files -z; }
 while IFS= read -r -d '' f; do
   # Declared review copy: all three header words within the first ten lines.
