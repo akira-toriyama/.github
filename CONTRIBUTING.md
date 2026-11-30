@@ -43,9 +43,12 @@ What stays convention here, above any pattern file:
   still fine — they are just text to glyph.
 - **Subjects are English**, imperative, lowercase start, no trailing period.
   The body explains the why; a subject-only commit needs no body.
-- **A pull-request title is a commit subject.** A squash merge records the PR
-  title as the one line that lands on `main`, so the grammar governs it like
-  any other subject (glyph's `lint --pr` checks it in the same gate).
+- **A pull-request title is a commit subject.** A squash merge of two or more
+  commits besides merge commits records the PR title as the one line that
+  lands on `main`, so the grammar governs it like any other subject (glyph's
+  `lint --pr` checks it in the same gate). A pull request holding exactly one
+  such commit lands that commit's own subject instead, so its title gets a
+  notice and no verdict (glyph v7.0.0).
   Versioning is immune by construction either way — the bump folds each PR's
   individual commits, never post-squash subjects.
 - **A commit that only answers review is `=`.** The notes list each commit of
