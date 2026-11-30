@@ -12,21 +12,36 @@
 #
 # Check 1 — translation files are banned (docs/doc-consistency-policy.md: the
 # fleet stores no translations; English is the single source). The judgment
-# starts BY PATH — a tracked file whose basename contains `.ja.` (README.ja.md,
-# docs/guide.ja.txt). Deliberately not a content grep over the tree: the policy
-# document itself names `README.ja.md` as its example, so any content match
-# would flag the rule's own text forever. A future file whose CANONICAL
-# language is Japanese takes a non-`.ja.` name (e.g. docs/design-jp/) — the
-# policy doc records that escape hatch.
+# starts BY PATH, on two shapes of tracked basename:
+#   a. it contains `.ja.` (README.ja.md, docs/guide.ja.txt);
+#   b. it is a README carrying a language suffix (README.en.md, README_ja.md,
+#      readme.zh-CN.md). This is the pair facing the other way: canon kept its
+#      Japanese text in README.md and the English in README.en.md, which (a)
+#      cannot see — two sweeps for the literal README.ja.md called that repo
+#      clean. The suffix is judged by SHAPE (two letters, an optional region
+#      or script), not against a language list: README.jp.md is no ISO code
+#      and is still how a Japanese copy gets named. The price: a two-letter
+#      topic suffix (README.go.md) reads as a language — name such a file
+#      otherwise. Only README gets (b); across every basename a two-letter
+#      infix is mostly a file type (install.sh.tmpl, probe.go.txt), and the
+#      name must END in an extension a README is written in (md, markdown,
+#      mdx, txt, rst, adoc, asciidoc, org) for the same reason:
+#      README.md.tmpl is a template of the one README, not a copy of it.
+# Deliberately not a content grep over the tree: the policy document itself
+# names `README.ja.md` as its example, so any content match would flag the
+# rule's own text forever. A future file whose CANONICAL language is Japanese
+# takes a name outside both shapes (e.g. docs/design-jp/) — the policy doc
+# records that escape hatch.
 #
 # One carve-out (the policy's declared-review-copy exception, ruled
-# 2026-08-25): a `.ja.` file whose FIRST TEN LINES carry the non-canonical
-# declaration header passes. The header's load-bearing words — 和訳 (this is a
-# translation), 正本 (the original is canonical), 基準 (pinned to a base
-# commit of the original) — must all appear; an equal-looking parallel
-# translation carries none of them. Reference shape: the header on the
-# *.ja.md files in akira-toriyama/projects. Only the flagged file's own head
-# is read, so the no-content-grep rationale above still holds.
+# 2026-08-25): a flagged file whose FIRST TEN LINES carry the non-canonical
+# declaration header passes, whichever shape flagged it. The header's
+# load-bearing words — 和訳 (this is a translation), 正本 (the original is
+# canonical), 基準 (pinned to a base commit of the original) — must all
+# appear; an equal-looking parallel translation carries none of them.
+# Reference shape: the header on the *.ja.md files in akira-toriyama/projects.
+# Only the flagged file's own head is read, so the no-content-grep rationale
+# above still holds.
 #
 # Check 2 — a #available/@available(macOS …) gate at or below the repo's own
 # declared floor is dead code: the floor already guarantees the API, so the
@@ -53,7 +68,16 @@ broken=0
 [ -f "$floorscan" ] || { echo "repo-policy: missing $floorscan" >&2; exit 2; }
 
 # Check 1: translation files, by tracked path
-while IFS= read -r f; do
+ja_infix='(^|/)[^/]+\.ja\.[^/]+$'
+# Matched with -i: GitHub renders readme.md as the README too.
+readme_lang='(^|/)readme[._-][a-z]{2}([_-][a-z]{2,4})?\.(md|markdown|mdx|txt|rst|adoc|asciidoc|org)$'
+# NUL-separated from git to the loop: only under -z does git print a path
+# verbatim. A newline-separated listing quotes and escapes any path holding a
+# non-ASCII byte, a double quote, a backslash or a control character — the
+# name then ends in `"`, which the README shape's `$` never matches, and it
+# names no file the header read below can open.
+tracked() { git -C "$dir" ls-files -z; }
+while IFS= read -r -d '' f; do
   # Declared review copy: all three header words within the first ten lines.
   # A missing file (tracked but absent from this tree) reads as undeclared —
   # fail closed, never silently pass.
@@ -63,9 +87,21 @@ while IFS= read -r f; do
     && printf '%s' "$head10" | grep -q '基準'; then
     continue
   fi
-  echo "$f: translation file — the fleet stores no translations; fold the content into the English original, or open it with the declared-review-copy header (docs/doc-consistency-policy.md)"
+  if printf '%s\n' "$f" | LC_ALL=C grep -qE "$ja_infix"; then
+    echo "$f: translation file — the fleet stores no translations; fold the content into the English original, or open it with the declared-review-copy header (docs/doc-consistency-policy.md)"
+  else
+    # Its own wording: here the suffixed file may BE the English text, and
+    # "fold it into the English original" would send the reader the wrong way.
+    echo "$f: language-suffixed README — the fleet stores no translations, and the README without a suffix is the English one; move the English text there and delete this file, or open a copy kept for a human reader with the declared-review-copy header (docs/doc-consistency-policy.md)"
+  fi
   violations=$((violations + 1))
-done < <(git -C "$dir" ls-files | grep -E '(^|/)[^/]+\.ja\.[^/]+$' || true)
+done < <(
+  # sort -u: README.ja.md has both shapes and is one violation.
+  {
+    tracked | LC_ALL=C grep -zE "$ja_infix"
+    tracked | LC_ALL=C grep -izE "$readme_lang"
+  } | LC_ALL=C sort -zu
+)
 
 # Check 2: availability gates at or below the declared macOS floor
 floor=""
