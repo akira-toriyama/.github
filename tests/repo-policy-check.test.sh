@@ -165,8 +165,17 @@ EOF
 add_file "README-pt_BR.rst" <<'EOF'
 Leia-me
 EOF
-run_case "separator, region, case and directory do not hide the suffix" 1 \
-  'repo-policy: 3 violation'
+add_file "README.zh-Hant.md" <<'EOF'
+說明
+EOF
+add_file "README.de.adoc" <<'EOF'
+Liesmich
+EOF
+add_file "README.fr.asciidoc" <<'EOF'
+Lisez-moi
+EOF
+run_case "separator, region, script, case, directory and extension do not hide the suffix" 1 \
+  'repo-policy: 6 violation'
 
 # What the shape must NOT take: the README itself (`md` sits where a language
 # would, with nothing after it), a template of it (the closing extension is
@@ -197,7 +206,21 @@ EOF
 add_file "docs/en.md" <<'EOF'
 a file named for its subject
 EOF
-run_case "README look-alikes and two-letter file types are clean" 0 "repo-policy: clean"
+add_file "chezmoi/README.en.md.tmpl" <<'EOF'
+the name must END in the document extension: a template renders a file
+somewhere else and is not this repo's README
+EOF
+add_file "README-ci-notes.md" <<'EOF'
+five letters after the two: a topic, not a region or a script
+EOF
+add_file "docs/agent-readme.en.md" <<'EOF'
+only a README gets the shape: the stem must be README itself
+EOF
+add_file "docs/policy.md" <<'EOF'
+The rule's own prose names README.ja.md and README.en.md; the check reads
+paths and a flagged file's head, never the tree's content.
+EOF
+run_case "README look-alikes, two-letter file types and prose mentions are clean" 0 "repo-policy: clean"
 
 # The carve-out is the header's, not the name's: a declared review copy
 # passes under the second shape as it does under the first.
@@ -210,36 +233,47 @@ add_file "README_ja.md" <<'EOF'
 EOF
 run_case "a declared review copy named by the README shape is clean" 0 "repo-policy: clean"
 
-# A non-ASCII directory hides neither shape. git prints such a path quoted
-# and octal-escaped unless told otherwise: the suffixed README then matched
-# nothing, and a declared copy's head could not be opened, so it failed. Two
-# repos, because in one the two errors cancel into the expected count.
-# quotePath is pinned in each fixture: a developer's global quotePath=false
-# would otherwise make both cases pass whatever the script does.
-repo non-ascii-readme
+# A path git would quote hides neither shape. Listed newline-separated, a
+# path with a non-ASCII byte, a double quote or a backslash comes out quoted
+# and escaped: the suffixed README then matched nothing, and a declared
+# copy's head could not be opened, so it failed. Two repos, because in one
+# the two errors cancel into the expected count. quotePath is pinned in each
+# fixture: with a developer's global quotePath=false the non-ASCII half
+# would pass whatever the script does (the quote and the backslash would not).
+repo quoted-path-readme
 git -C "$casedir" config core.quotePath true
 add_file "ドキュメント/README.en.md" <<'EOF'
 # Keymap
 EOF
-run_case "a non-ASCII directory does not hide a suffixed README" 1 \
-  'README\.en\.md: language-suffixed README'
+add_file 'q"dir/README.en.md' <<'EOF'
+# Keymap
+EOF
+add_file 'back\slash/README.en.md' <<'EOF'
+# Keymap
+EOF
+run_case "a path git would quote does not hide a suffixed README" 1 \
+  'repo-policy: 3 violation'
 
-repo non-ascii-declared
+repo quoted-path-declared
 git -C "$casedir" config core.quotePath true
-add_file "ドキュメント/guide.ja.md" <<'EOF'
+add_file 'q"ドキュメント/guide.ja.md' <<'EOF'
 <!--
 この文書は guide.md（英語・正本）の和訳です。人間向け。
 最新とは限りません — 基準: 英語版 @ 6ec65d76。
 -->
 EOF
-run_case "a declared review copy in a non-ASCII directory is clean" 0 "repo-policy: clean"
+run_case "a declared review copy at a path git would quote is clean" 0 "repo-policy: clean"
 
-# README.ja.md has both shapes; it is one file and one violation.
+# README.ja.md has both shapes; it is one file and one violation. The second
+# `.ja.` file sits between its two listings, so only a real dedupe counts two.
 repo readme-both-shapes
 add_file "README.ja.md" <<'EOF'
 訳
 EOF
-run_case "a file with both shapes is reported once" 1 'repo-policy: 1 violation'
+add_file "docs/guide.ja.md" <<'EOF'
+訳
+EOF
+run_case "a file with both shapes is reported once" 1 'repo-policy: 2 violation'
 
 # check 2: availability gates vs the declared floor
 floor_pkg() { # writes a Package.swift with the family's string-form floor

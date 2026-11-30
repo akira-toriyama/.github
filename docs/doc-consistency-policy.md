@@ -69,14 +69,15 @@ Immediately actionable: the repos that still carry a `README.ja.md` delete it an
 thin the `README.md` toward the shape above (principles 1–2). The ban is
 machine-held by the fleet-distributed `repo-policy` gate, which judges **by
 path first** — a tracked basename containing `.ja.`, or a README carrying a
-language suffix (`README.en.md`, `README_ja.md`: two letters and an optional
-region, so the pair that keeps the English in the suffixed file is held too),
-fails the PR unless the file's first ten lines carry the declared-review-copy
-header (principle 3's exception): the gate greps that head for the
-declaration's load-bearing words — 和訳, 正本, 基準 — and reads nothing else of
-the content. Should a file whose *canonical* language is Japanese ever be
-wanted, name it outside those patterns (e.g. `docs/design-jp/…`) — the gate
-reads names and a declared head, never the body, on purpose. Deeper code-first
+language suffix (`README.en.md`, `README_ja.md`: two letters, an optional
+region or script, then the extension the README is written in — so the pair
+that keeps the English in the suffixed file is held too), fails the PR unless
+the file's first ten lines carry the declared-review-copy header (principle
+3's exception): the gate greps that head for the declaration's load-bearing
+words — 和訳, 正本, 基準 — and reads nothing else of the content. Should a file
+whose *canonical* language is Japanese ever be wanted, name it outside those
+patterns (e.g. `docs/design-jp/…`) — the gate reads names and a declared
+head, never the body, on purpose. Deeper code-first
 cleanup is **opportunistic** — done as each repo is touched, not as a separate
 campaign — so a repo is never blocked on a full rewrite to drop a stale
 translation. Each repo's `CLAUDE.md` gains a one-line pointer to this policy as
