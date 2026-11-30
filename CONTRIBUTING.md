@@ -48,6 +48,16 @@ What stays convention here, above any pattern file:
   any other subject (glyph's `lint --pr` checks it in the same gate).
   Versioning is immune by construction either way — the bump folds each PR's
   individual commits, never post-squash subjects.
+- **A commit that only answers review is `=`.** The notes list each commit of
+  a pull request, as the bump folds them, so a `~` or `^` on a commit that
+  repairs what the same pull request introduced prints a release-note line for
+  a defect no release shipped. Measured on furrow v10.3.0 (2026-11-29): its
+  Fixes carry `show's help no longer gives --no-body a reason that is false
+  for one form of it (#566)`, a sentence #566 itself wrote, while the four
+  commits that landed with `=` are in no section. The pull request's signal
+  stays on the commit that introduced the change; when review raises the
+  level, the commit that raises it carries the higher sigil and a subject
+  that is true on its own.
 - **Removals must say whether they break anyone** — a `:fire:` / `:coffin:` /
   `:truck:` commit that takes away anything another repo or a user can
   reference carries `!`. The v1 footer-based declaration rule retired with
