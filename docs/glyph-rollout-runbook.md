@@ -136,11 +136,15 @@ without it, and only then does the major ship. The record is t-85y9
    still free — a tag is cut on a frozen tree, so from step 1 onward the question
    is rhetorical. It probes every repo twice, once with the tag the fleet is
    pinned at and once with the candidate, and reports only the repos whose
-   verdict MOVES. Read three things rather than assume them: a `lint` move is a
+   verdict MOVES. Read four things rather than assume them: a `lint` move is a
    **prediction** (CI lints a pull request's own commits, so nothing already
    merged is re-judged and no existing run turns red), a `bump` move is
    **retroactive** (that repo's next release cuts a different version, having
-   changed nothing), and the `✓` line stamps the count a **FLOOR** whenever
+   changed nothing), a `doctor` move reddens **no run** (nothing glyph ships
+   runs doctor; it changes what the next `glyph doctor` in that repo tells its
+   reader to fix, is counted beside the verdict count, and when it is a move to
+   `unknown` the sentence under its row says whether the candidate or the API
+   is why), and the `✓` line stamps the count a **FLOOR** whenever
    anything weakened the claim — including repos pinned *below* the baseline,
    whose real change is larger than their row. On the v1.0.0 rollout it found 18
    of 35 moving, all on lint, and named 11 repos still pinned below v0.12.0
