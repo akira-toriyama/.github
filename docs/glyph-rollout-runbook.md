@@ -128,6 +128,36 @@ without it, and only then does the major ship. The record is t-85y9
   then the other 36 — and before glyph#317 merged the census found the key
   only in glyph's own tree, which that pull edits, and in a task-body record.
 
+**A major whose reusable declares a new permission.** Every caller grants the
+permission first, under the current pin, and only then does the pin move. The
+order is the same as for a removed key. GitHub starts a caller against the
+reusable at the caller's pin. When the caller grants less than that reusable
+declares, the caller dies as `startup_failure` before any job (glyph DESIGN
+§7). The rewriter moves pin lines and nothing else, so its pull moves such a
+caller onto a release it cannot start against. A caller may grant more than
+its reusable declares, so granting it early changes nothing at the current
+pin. The record is glyph#402 (2026-12-01): `release.yml` declares
+`pull-requests: read` in every release after v7.0.0.
+
+- **Census by content.** Read the default branch of every non-archived
+  repository for an uncommented `uses:` of the reusable, as "What is pinned"
+  says. On 2026-12-01 eleven repositories had a caller of the reusable
+  `release.yml`, each pinned at `@v7.0.0` and each granting `contents: write`
+  alone: seven fleet repositories, the two harnesses (glyph-monorepo-test in
+  two files) and two scratch repositories.
+- **Then the sequence.** Grant the permission in each caller under the current
+  pin, the harnesses first, and merge. Check each caller with the candidate's
+  `glyph doctor`, run in the caller's checkout with the pin edited to the new
+  major. Measured on facet's default branch with a build of glyph#402 and the
+  pin edited to `@v8.0.0`: without the permission, doctor fails, exits 3 and
+  names `pull-requests: read`; with the permission, it passes and exits 0. At
+  the current pin, `@v7.0.0`, doctor answers `workflow-caller-permissions`
+  could-not-run and exits 4. It judges a caller only at a pin above the newest
+  release whose reusable declared different permissions from the candidate's,
+  and with glyph#402 that release is v7.0.0 (glyph DESIGN §7). Re-run the
+  census until every caller grants the permission, then roll the major out by
+  the sequence below.
+
 ## The sequence
 
 0. **Before the tag**, run glyph's own `scripts/fleet-preflight.sh ./bin/glyph`
