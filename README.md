@@ -85,7 +85,8 @@ next run overwrites. Mechanism, secrets, and PAT rotation: [`fleet/README.md`](f
 fleet-sync distributes **whole files**, which works only where every repo may
 carry the identical one. Four of the six things that reference glyph are lines
 inside files each repo owns and writes differently — a repo's own release
-workflow, `actions/install@`, and the `version:` binary pin under it — so
+workflow, `actions/install@`, the `version:` binary pin under it, and
+`actions/release-notes@` — so
 `fleet-sync` cannot reach them, and refuses those dests by name.
 [`glyph-pin-rewrite.yml`](.github/workflows/glyph-pin-rewrite.yml) moves those
 lines instead: it rewrites **only** the pin lines, in whatever file they are in,

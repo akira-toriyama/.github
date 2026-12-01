@@ -19,16 +19,17 @@
 #      that computes it). Nothing is written. A caller warns and leaves the file
 #      to the audit, which is already red about it.
 #
-# WHY A REWRITER EXISTS AT ALL. Five things reference glyph and fleet-sync
-# distributes two (docs/glyph-rollout-runbook.md). The other three — a
+# WHY A REWRITER EXISTS AT ALL. Six things reference glyph and fleet-sync
+# distributes two (docs/glyph-rollout-runbook.md). The other four — a
 # `release.yml` that calls glyph's release reusable, an `actions/install@` pin,
-# and the `version:` two lines under it — live in files that are BESPOKE per
-# repo, so they cannot be byte-copied: fleet-sync's MANIFEST would overwrite 14
-# different release.yml files with one, and fleet-sync refuses that dest for
-# exactly this reason. Until now the only propagation path for those three was a
-# human opening one PR per repo per glyph release; the v0.11.2 rollout was 22
-# references across 14 repos. This script is the machine half of that: it moves
-# the pin LINES and nothing else, so a bespoke file survives the edit.
+# the `version:` two lines under it, and an `actions/release-notes@` pin — live
+# in files that are BESPOKE per repo, so they cannot be byte-copied: fleet-sync's
+# MANIFEST would overwrite 14 different release.yml files with one, and fleet-sync
+# refuses that dest for exactly this reason. Until now the only propagation path
+# for them was a human opening one PR per repo per glyph release; the v0.11.2
+# rollout was 22 references across 14 repos. This script is the machine half of
+# that: it moves the pin LINES and nothing else, so a bespoke file survives the
+# edit.
 #
 # WHY IT DELEGATES ITS EYES. Which lines are glyph pins is decided by
 # scripts/glyph-pin-scan.sh — the same reader glyph-pin-audit.yml uses. One

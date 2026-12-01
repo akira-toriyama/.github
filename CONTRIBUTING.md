@@ -37,10 +37,15 @@ What stays convention here, above any pattern file:
   the reader and decides nothing. Writing the signal down is the point — a
   sigil-less subject is a violation once a repository's migration window is
   gone.
-- **Footers are not parsed.** `BREAKING CHANGE:` / `NON-BREAKING:` are
+- **No footer moves the version.** `BREAKING CHANGE:` / `NON-BREAKING:` are
   retired with the v1 engine; a breaking change is `!` (or `%`) on the
-  subject line, nothing else. Trailers like `Co-Authored-By:` are of course
-  still fine — they are just text to glyph.
+  subject line, nothing else. The release notes do read the trailers a
+  footer holds: the names in a commit's `Co-authored-by:` trailers reach its
+  release-note line through the `$coauthors` placeholder, and a
+  `[[note.trailers]]` entry in `glyph.toml` binds one more trailer to a
+  placeholder of its own. glyph's `TestRenderLineCoauthorsAndDeclaredTrailer`
+  pins both; the mechanism is in
+  [glyph's README, "Commit format"](https://github.com/akira-toriyama/glyph#commit-format).
 - **Subjects are English**, imperative, lowercase start, no trailing period.
   The body explains the why; a subject-only commit needs no body.
 - **A pull-request title is a commit subject.** A squash merge of two or more
@@ -64,7 +69,7 @@ What stays convention here, above any pattern file:
 - **Removals must say whether they break anyone** — a `:fire:` / `:coffin:` /
   `:truck:` commit that takes away anything another repo or a user can
   reference carries `!`. The v1 footer-based declaration rule retired with
-  footer parsing; the sigil is now the whole declaration, and it is on you,
+  the v1 engine; the sigil is now the whole declaration, and it is on you,
   not the linter (no commit-message linter can know whether a removed symbol
   was public).
 
