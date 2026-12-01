@@ -1,20 +1,22 @@
 # Fleet repair: move the glyph pins fleet-sync cannot reach.
 #
-# THE ASYMMETRY THIS CLOSES. Five things reference glyph (docs/glyph-rollout-runbook.md).
+# THE ASYMMETRY THIS CLOSES. Six things reference glyph (docs/glyph-rollout-runbook.md).
 # fleet-sync distributes two of them — `fleet/commit-lint.yml` and
 # `fleet/version-preview.yml` — by byte-copying a canonical over every repo. The
-# other three cannot be distributed that way and never were:
+# other four cannot be distributed that way and never were:
 #
 #   - a repo's own `release.yml` calling glyph's release reusable
 #   - `.github/actions/install@vX.Y.Z`
 #   - the `version:` that install step passes — the BINARY
+#   - `.github/actions/release-notes@vX.Y.Z`, in a repo that cuts its tags by
+#     hand (glyph v6.1.0 and later)
 #
 # They live in files that are BESPOKE per repo. Adding `release.yml` to
 # fleet-sync's MANIFEST would overwrite fourteen different release workflows with
 # one and report success doing it; fleet-sync refuses that dest by name for
 # exactly this reason, and tests/fleet-manifest.test.sh refuses it at PR time.
 #
-# So glyph-pin-audit could SEE those three drift and nothing could MOVE them. Every
+# So glyph-pin-audit could SEE them drift and nothing could MOVE them. Every
 # glyph release left the fleet split until a human opened one pull request per
 # repo: the v0.11.2 rollout was 22 references across 14 repos, and the audit sat
 # red for the four days it took. Detection without a repair path does not stay a

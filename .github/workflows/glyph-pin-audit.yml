@@ -11,11 +11,12 @@
 # What it checks. The canonical pin is whatever fleet/commit-lint.yml declares —
 # that file is what fleet-sync distributes, so it IS the fleet's intended version.
 # Every reference to akira-toriyama/glyph in every owned repo must carry that same
-# tag. All three drift independently:
+# tag. All four drift independently:
 #
 #   - reusable workflows  (.github/workflows/*.yml@vX.Y.Z)
 #   - the install action  (.github/actions/install@vX.Y.Z)
 #   - the BINARY that action installs (`with: version:`)   <- invisible until 2026-07-22
+#   - the release-notes action  (.github/actions/release-notes@vX.Y.Z)
 #
 # The third one is why this file grew a parser. `uses:` is line-local and was a
 # grep for months; `version:` is a generic input name, so what makes an occurrence
