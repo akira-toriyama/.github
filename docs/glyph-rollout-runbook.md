@@ -203,8 +203,8 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
    applies fleet-wide by itself (`paths: fleet/**`);
    `gh workflow run fleet-sync.yml -f dry-run=false` is only needed to re-run
    it.
-4. Merge any `fleet-sync/*` PRs it opened (see branch protection below) — `canon`
-   is the one target whose protection forces the PR path.
+4. Read the log of that apply's `automerge` job, and merge any `fleet-sync/*`
+   pull that fleet-automerge left for you (see branch protection below).
 5. Run the rewriter **with apply**:
    `gh workflow run glyph-pin-rewrite.yml -f dry-run=false`. It opens one
    `glyph-pin/vX.Y.Z` PR per repo still carrying an unmanaged pin, moving the
@@ -246,11 +246,14 @@ bytes is the one accepted resting state). A write failure also fails the run
 outright, so "green run, zero effect" can no longer read like "already up to
 date". Pass `-f dry-run=false`. Scheduled runs apply automatically.
 
-**Branch-protected repos get a PR, not a push.** fleet-sync tries a direct commit
-first and falls back to opening `fleet-sync/<file>` branches when protection
-rejects it (`direct commit rejected for … — using a PR` in the log). Those PRs sit
-unmerged, so the repo stays on the old pin while every other repo moves. canon
-was the only one on 2026-07-20; check for others after every sync.
+**Branch-protected repos get a PR, not a push.** When protection rejects
+fleet-sync's push to a repo, the run opens one `fleet-sync/<file>` pull request
+per file instead (`direct push rejected for … — landing each file as a PR` in
+the log), and that repo stays on the old pin until those pulls merge. The run's
+last job, `automerge`, runs `fleet-automerge.yml`, which arms auto-merge on each
+of them, so the repo's required checks merge them. After every sync, read that
+job's log: a `held`, `skipped(…)` or `failed` line names what fleet-automerge
+left for you.
 
 **Grepping for pins is easy to get wrong, in both directions.** Every glyph
 reusable ships a *commented* caller stub (`#   uses: …/lint.yml@vX.Y.Z`) whose

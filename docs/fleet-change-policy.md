@@ -10,7 +10,7 @@ POC, or verifying something small first, is encouraged — it is not a detour.**
 "It should work" is not conviction, and neither is a green run (see
 [Green is not delivered](#green-is-not-delivered)).
 
-This is the account-wide rule. The glyph-specific sequence — which four pins
+This is the account-wide rule. The glyph-specific sequence — which pins
 exist, in what order they move — lives in
 [`glyph-rollout-runbook.md`](glyph-rollout-runbook.md). The ref policy for this
 repo's own reusables is in [`reusable-versioning.md`](reusable-versioning.md).
@@ -75,13 +75,16 @@ is worse than no rule.
   canonical-pin changes). Stage 4's "audit green". Its own reader is table-tested
   (`tests/glyph-pin-scan.test.sh`), because a check that silently stops SEEING a
   pin is indistinguishable from a level fleet.
-- What it does NOT see: anything outside `.github/**.yml`, and any repo the
-  runner's token cannot list (29 of 35, on 2026-07-22). Green means level as far
-  as it looks.
+- What it does NOT see: anything outside `.github/**.yml`. Green means level as
+  far as it looks.
+- The audit lists its repos with fleet-sync's credential, `FLEET_SYNC_PAT`, and
+  fails when the list holds no private repo: a token that sees only public repos
+  returns such a list.
 - `fleet-sync`'s dry-run default. It cannot write by accident; it can only fail
-  to write while looking like it wrote. `glyph-pin-rewrite.yml` — the repair path
-  for the three glyph pins fleet-sync cannot byte-copy — takes the same default,
-  and never writes outside a pull request.
+  to write while looking like it wrote. `glyph-pin-rewrite.yml` takes the same
+  default and never writes outside a pull request. It is the repair path for the
+  glyph pins that fleet-sync cannot byte-copy, and the runbook's
+  [table](glyph-rollout-runbook.md#what-is-pinned-and-by-whom) lists those pins.
 - Confinement of that repair. `scripts/glyph-pin-rewrite.sh` compares its output
   against its input line by line and writes **nothing at all** if a line outside
   a glyph pin moved, then re-reads the result through the audit's own scanner to
@@ -115,9 +118,9 @@ is worse than no rule.
   result, then merge. Nothing makes you.
 - "Both halves" in stage 2. A one-directional test looks identical to a
   two-directional one from outside.
-- The same sequence for the **other** rollout path: the three glyph pins that
+- The same sequence for the **other** rollout path: the glyph pins that
   `glyph-pin-rewrite.yml` moves via PRs live outside `fleet/`. Their safety net
-  is the daily `glyph-pin-audit` (with the blind spots named above), not a
+  is the daily `glyph-pin-audit` (with the blind spot named above), not a
   staged gate.
 
 Nothing tracks closing the stage-2 gap: no task on the board rehearses the

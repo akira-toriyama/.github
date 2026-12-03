@@ -25,9 +25,9 @@ name: repo-policy
 # scripts/repo-policy-check.sh (table-tested — tests/repo-policy-check.test.sh)
 # rather than inline here, so the second checkout pulls the hub at
 # job.workflow_sha — the exact commit THIS reusable was resolved from — and
-# script and workflow can never skew (the same self-checkout go-bite.yml /
-# swift-bite.yml use; `github.job_workflow_sha` is NOT it — that documented
-# name is always null at runtime, an OIDC claim only).
+# script and workflow can never skew (the same self-checkout picture-ban.yml
+# uses; `github.job_workflow_sha` is NOT it — that documented name is always
+# null at runtime, an OIDC claim only).
 #
 # Caller skeleton (.github/workflows/repo-policy.yml in each repo):
 #   on:
@@ -59,7 +59,7 @@ jobs:
       # job.workflow_repository / job.workflow_sha (runner v2.334.0) name the
       # repository and the resolved commit of the workflow file defining this
       # job — i.e. THIS file, at whatever tag the caller pinned — the same
-      # self-checkout go-bite.yml uses, waived in .github/actionlint.yaml
+      # self-checkout picture-ban.yml uses, waived in .github/actionlint.yaml
       # (actionlint's `job` schema predates the properties).
       - name: Fetch the check scripts (hub, at this reusable's own commit)
         uses: actions/checkout@v7

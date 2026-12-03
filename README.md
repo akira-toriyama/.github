@@ -36,14 +36,14 @@ Retired in `v2.0.0` (frozen `@v1` still serves stragglers, never moved):
 [glyph](https://github.com/akira-toriyama/glyph)'s `release.yml` reusable — and
 `commit-lint.yml` — the shell validator, superseded by glyph's `lint.yml`.
 
-The per-repo `commit-lint` caller (pinning glyph's reusable at a concrete release
-tag — workflow + binary ship lockstep from that one tag) and the `taplo` / `zizmor`
-callers are identical across repos, so **fleet-sync** distributes them (see
-[`fleet/`](fleet/)); `zizmor` also ships its `.github/zizmor.yml` policy alongside
-the caller. The rest have per-repo callers you edit in place: the **Go** callers
-keep repo-specific jobs (fuzz / smoke / drift guards) alongside the `uses:` job;
-`swift-format` / `design-md-lint` are opt-in and paths-limited; `update-tap`
-carries the app name.
+Where the Distribution column names fleet-sync, the caller is identical across
+repos, so **fleet-sync** writes it from its canonical copy in [`fleet/`](fleet/).
+Each repo's `commit-lint` caller comes from fleet-sync the same way. That caller
+pins glyph's reusable at a concrete release tag, so workflow and binary ship
+lockstep from that one tag. A per-repo caller is edited in place: the **Go**
+callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
+`uses:` job; `swift-format` / `design-md-lint` are opt-in and paths-limited;
+`update-tap` carries the app name.
 
 ### Adopting Go CI in a new Go repo
 

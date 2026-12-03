@@ -54,8 +54,10 @@ What stays convention here, above any pattern file:
   `lint --pr` checks it in the same gate). A pull request holding exactly one
   such commit lands that commit's own subject instead, so its title gets a
   notice and no verdict (glyph v7.0.0).
-  Versioning is immune by construction either way — the bump folds each PR's
-  individual commits, never post-squash subjects.
+  The version comes from the pull request's own commits, except in two cases
+  in which glyph reads the title instead.
+  [glyph's README, step 4](https://github.com/akira-toriyama/glyph#getting-started-in-your-repository)
+  names both cases and, because of them, the sigil to give the title.
 - **A commit that only answers review is `=`.** The notes list each commit of
   a pull request, as the bump folds them, so a `~` or `^` on a commit that
   repairs what the same pull request introduced prints a release-note line for
