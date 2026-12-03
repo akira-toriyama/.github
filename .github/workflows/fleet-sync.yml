@@ -59,7 +59,7 @@ on:
     branches: [main]
     paths: ['fleet/**']
   schedule:
-    - cron: '0 6 * * *' # daily — a new repo onboards within a day, and drift is repaired
+    - cron: '0 6 * * *' # daily — onboards a new repo and repairs drift, whenever GitHub starts the run
 
 concurrency:
   group: fleet-sync
