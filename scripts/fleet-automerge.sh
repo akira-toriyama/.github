@@ -55,18 +55,19 @@
 # (run 36528379136, 2026-09-29) failed with them discarded, and the pull turned
 # out to be merged; the cause is still unknown because nothing kept it.
 #
-# THE REBASE NUDGE (t-ezyr; NUDGE=1 while it is staged). An armed dependabot
-# pull stays BLOCKED for days when a required check is red on its head and the
-# fix landed on the base afterwards: strict=false means GitHub never calls it
-# BEHIND, and dependabot rebases only on a conflict. Measured 2026-10-23..11-02:
-# glyph#315 / cifail#49 / prq#52 (71-77h), prq#50 (226h), dotfiles#418 (17h),
-# each released by a hand-typed `@dependabot rebase` and merged within minutes.
-# So when an armed dependabot pull is BLOCKED, behind its base, and a check-run
-# the base's classic protection requires is red on its head, this comments
-# `@dependabot rebase` and reads the comment back — once per head: any such
-# comment newer than the head commit, a person's included, is the nudge already
-# in. A base without classic protection (a ruleset repo) is left alone and said
-# so. glyph-pin/ pulls need none of this: glyph-pin-land rebuilds them nightly.
+# THE REBASE NUDGE (t-ezyr). An armed dependabot pull stays BLOCKED for days
+# when a required check is red on its head and the fix landed on the base
+# afterwards: strict=false means GitHub never calls it BEHIND, and dependabot
+# rebases only on a conflict. Measured 2026-10-23..11-02: glyph#315 / cifail#49
+# / prq#52 (71-77h) and dotfiles#418 (17h) each waited for a hand-typed
+# `@dependabot rebase` and merged within minutes of it; prq#50 (226h) rebased
+# with no comment in its timeline, trigger unknown. So when an armed dependabot
+# pull is BLOCKED, behind its base, and a check-run the base's classic
+# protection requires is red on its head, this comments `@dependabot rebase`
+# and reads the comment back — once per head: any such comment newer than the
+# head commit, a person's included, is the nudge already in. A base without
+# classic protection (a ruleset repo) is left alone and said so. glyph-pin/
+# pulls need none of this: glyph-pin-land rebuilds them nightly.
 #
 # `hold` is a plain label — nothing creates it; put it on a pull request and
 # this leaves that pull alone until it is removed.
@@ -79,10 +80,6 @@ if [ -z "$owner" ]; then
 fi
 apply="${APPLY:-0}"
 dry=true; [ "$apply" = "1" ] && dry=false
-# The rebase nudge (header) is gated while it is staged (t-ezyr): only a run
-# that sets NUDGE=1 asks dependabot to rebase; every other run logs the same
-# already-armed line as before and reads nothing extra.
-nudge="${NUDGE:-0}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 tier="$here/automerge-tier.sh"
@@ -197,7 +194,7 @@ while IFS= read -r -u 4 name; do
     if [ "$draft" = "true" ]; then echo "held: $tag draft — $title"; held=$((held + 1)); continue; fi
     if [ "$hold" = "true" ]; then echo "held: $tag label hold — $title"; held=$((held + 1)); continue; fi
     if [ "$armed_already" = "true" ]; then
-      if [ "$nudge" = "1" ] && [ "$family" = "dependabot" ] && [ "$ms" = "BLOCKED" ] && nudge_rebase; then continue; fi
+      if [ "$family" = "dependabot" ] && [ "$ms" = "BLOCKED" ] && nudge_rebase; then continue; fi
       echo "already-armed: $tag — $title"; already_armed=$((already_armed + 1)); continue
     fi
     if [ "$base" != "$db" ]; then echo "held: $tag base $base is not the default branch $db — $title"; held=$((held + 1)); continue; fi

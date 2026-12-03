@@ -306,20 +306,11 @@ stale() {
 }
 comments() { grep -c '^pr comment GET' "$STUB_HOME/calls.log"; }
 
-# gated: without NUDGE=1 the pull is already-armed and nothing beyond the list is read
-fresh
-repo alpha true
-stale alpha 1
-APPLY=1 run_script o; rc=$?
-check "without NUDGE the stale pull is plain already-armed" line "already-armed: o/alpha#1 dependabot — bump on a stale head"
-check "…and its base is never compared" [ "$(grep -c '/compare/' "$STUB_HOME/calls.log")" -eq 0 ]
-check "…and nothing is commented" [ "$(comments)" -eq 0 ]
-
 # apply: the nudge is one comment, read back, counted
 fresh
 repo alpha true
 stale alpha 1
-NUDGE=1 APPLY=1 run_script o; rc=$?
+APPLY=1 run_script o; rc=$?
 check "a nudged run exits 0" [ "$rc" -eq 0 ]
 # the stub answers every field; gh answers only the ones asked for, and a head
 # sha the list did not request would compare `main...null` in production
@@ -333,7 +324,7 @@ fresh
 repo alpha true
 stale alpha 1
 printf '2026-11-01T09:00:00Z\t@dependabot rebase\n' > "$STUB_HOME/comments-alpha-1"
-NUDGE=1 APPLY=1 run_script o; rc=$?
+APPLY=1 run_script o; rc=$?
 check "a head already asked is not asked again" [ "$(comments)" -eq 0 ]
 check "…and says when it was asked" line "already-armed: o/alpha#1 dependabot rebase asked at 2026-11-01T09:00:00Z for this head (scan / govulncheck red, 2 behind main)"
 # …but a comment OLDER than the head commit was for a previous head
@@ -341,14 +332,14 @@ fresh
 repo alpha true
 stale alpha 1
 printf '2026-11-01T07:00:00Z\t@dependabot rebase\n' > "$STUB_HOME/comments-alpha-1"
-NUDGE=1 APPLY=1 run_script o; rc=$?
+APPLY=1 run_script o; rc=$?
 check "a comment older than the head does not count" [ "$(comments)" -eq 1 ]
 
 # dry run: would-rebase, no comment
 fresh
 repo alpha true
 stale alpha 1
-NUDGE=1 run_script o; rc=$?
+run_script o; rc=$?
 check "a dry run would-rebase" line "would-rebase: o/alpha#1 dependabot scan / govulncheck is red on a head 2 behind main"
 check "…and comments nothing" [ "$(comments)" -eq 0 ]
 check "…counted as would-rebase" line "rebase-asked=0 would-rebase=1"
@@ -363,7 +354,7 @@ pr alpha 4 dependabot/go_modules/gomod-4 app/dependabot 'armed and UNSTABLE' fal
 printf 2 > "$STUB_HOME/behind-alpha-sha4"; printf 'scan / govulncheck\tfailure\n' > "$STUB_HOME/checks-alpha-sha4"
 pr alpha 5 glyph-pin/v9.0.1 o 'an armed pin, not dependabot' false BLOCKED true
 printf 2 > "$STUB_HOME/behind-alpha-sha5"; printf 'lint / lint\tfailure\n' > "$STUB_HOME/checks-alpha-sha5"
-NUDGE=1 APPLY=1 run_script o; rc=$?
+APPLY=1 run_script o; rc=$?
 check "not behind, no red, red but not required, not BLOCKED, not dependabot: none is nudged" [ "$(comments)" -eq 0 ]
 check "…all five are already-armed" [ "$(out 'already-armed: o/alpha#')" -eq 5 ]
 check "…a pin is never compared" [ "$(grep -c 'compare/main...sha5' "$STUB_HOME/calls.log")" -eq 0 ]
@@ -373,7 +364,7 @@ check "…an UNSTABLE pull is never compared" [ "$(grep -c 'compare/main...sha4'
 fresh
 repo alpha true
 stale alpha 1; rm -f "$STUB_HOME/required-alpha"
-NUDGE=1 APPLY=1 run_script o; rc=$?
+APPLY=1 run_script o; rc=$?
 check "no classic protection: exit 0" [ "$rc" -eq 0 ]
 check "…left alone with the reason" line "already-armed: o/alpha#1 dependabot 2 behind main with a red check, but main has no classic protection naming the required checks — left alone"
 check "…nothing commented" [ "$(comments)" -eq 0 ]
@@ -382,7 +373,7 @@ check "…nothing commented" [ "$(comments)" -eq 0 ]
 fresh
 repo alpha true
 stale alpha 1; : > "$STUB_HOME/comment-fail-alpha-1"
-NUDGE=1 APPLY=1 run_script o; rc=$?
+APPLY=1 run_script o; rc=$?
 check "a refused nudge is exit 1" [ "$rc" -eq 1 ]
 check "…named with the API's words" line "failed: o/alpha#1 dependabot asking dependabot to rebase was refused: GraphQL: Resource not accessible by personal access token (addComment)"
 
