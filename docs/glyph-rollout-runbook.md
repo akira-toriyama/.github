@@ -150,13 +150,13 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
   `glyph doctor`, run in the caller's checkout with the pin edited to the new
   major. Measured on facet's default branch with a build of glyph#402 and the
   pin edited to `@v8.0.0`: without the permission, doctor fails, exits 3 and
-  names `pull-requests: read`; with the permission, it passes and exits 0. At
-  the current pin, `@v7.0.0`, doctor answers `workflow-caller-permissions`
-  could-not-run and exits 4. It judges a caller only at a pin above the newest
-  release whose reusable declared different permissions from the candidate's,
-  and with glyph#402 that release is v7.0.0 (glyph DESIGN §7). Re-run the
-  census until every caller grants the permission, then roll the major out by
-  the sequence below.
+  names `pull-requests: read`; with the permission, it passes and exits 0.
+  With the pin left at `@v7.0.0`, as it stood on 2026-12-01, doctor answers
+  `workflow-caller-permissions` could-not-run and exits 4. It judges a caller
+  only at a pin above the newest release whose reusable declared different
+  permissions from the candidate's, and with glyph#402 that release is v7.0.0
+  (glyph DESIGN §7). Re-run the census until every caller grants the
+  permission, then roll the major out by the sequence below.
 
 ## The sequence
 
