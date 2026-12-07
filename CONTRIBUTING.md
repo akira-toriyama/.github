@@ -68,6 +68,27 @@ What stays convention here, above any pattern file:
   stays on the commit that introduced the change; when review raises the
   level, the commit that raises it carries the higher sigil and a subject
   that is true on its own.
+- **A revert counts as the commit it reverts, and glyph never cancels a change
+  against its revert.** Each repository's `glyph.toml` holds the patterns that
+  read a revert.
+  [glyph's README, "Reverts"](https://github.com/akira-toriyama/glyph#reverts)
+  says how those patterns read a revert and how to reword a revert they
+  refuse. glyph's `TestPresetsCountARevertAsTheCommitItReverts` pins the
+  presets' revert patterns. A change reverted before its release still counts
+  toward that release, and the notes list both the change and the revert.
+  Three cases follow from this rule, and no gate checks them:
+  - **A revert of several commits carries the highest sigil among them.**
+    `git revert --no-commit A B` names only B in its message, so the revert
+    counts at B's sigil alone (measured in glyph's DESIGN §3). Revert each
+    commit on its own, or word the subject yourself with the highest sigil
+    among the reverted commits.
+  - **A change and its revert in one pull request: drop both commits before
+    merging the pull request.**
+  - **In a rolling-draft repo, when a release holds a reverted change, write
+    in the draft's hand region which change the release does not ship**,
+    above the `<!-- glyph: … -->` line. glyph rewrites everything below that
+    line on every push and keeps what is above it (glyph's
+    `TestReleaseUpsertPreservesTheHandRegion` pins both).
 - **Removals must say whether they break anyone** — a `:fire:` / `:coffin:` /
   `:truck:` commit that takes away anything another repo or a user can
   reference carries `!`. The v1 footer-based declaration rule retired with
