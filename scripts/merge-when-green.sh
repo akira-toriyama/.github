@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Squash-merge a list of pull requests, each only once its checks have finished
-# green — the merges a rollout leaves to a person: the pin pulls fleet-automerge
+# green — the merges fleet-automerge does not make in a rollout: the pin pulls it
 # logs `major-left:`, `skipped(no-auto-merge):` or `skipped(unprotected):`, and
 # the one-line config pulls scripts/glyph-config-drop.sh opens
 # (docs/glyph-rollout-runbook.md, step 5 and "A major that removes a
