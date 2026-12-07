@@ -57,7 +57,8 @@
 # none had carried one, and a release reached the fleet 8 days after its pulls
 # opened. fleet-automerge.yml (chained below as this run's last job, and four
 # times a day) arms auto-merge on every pull below a MAJOR, so the repo's own
-# required checks merge it; a major pin stays a person's, one log line per run.
+# required checks merge it; a major pin is never armed, one `major-left:` line
+# per run, and docs/glyph-rollout-runbook.md, step 5, says who merges it.
 #
 # THE BRANCH IS REBUILT, NEVER ADOPTED. Each apply run re-derives the
 # `glyph-pin/vX.Y.Z` branch as ONE commit on the repo's current default-branch

@@ -39,8 +39,12 @@ repo per glyph release, 22 references across 14 repos on the v0.11.2 rollout, wi
 the audit red for the four days it took. `glyph-pin-rewrite.yml` opens those pull
 requests now, and `fleet-automerge.yml` (chained at the end of its run, and four
 times a day) arms auto-merge on every one **below a major**, so each repo's
-required checks merge it. **A major pin is still yours to merge**; until every
-pull merges the audit is correctly red.
+required checks merge it. **A major's pin pulls are never armed: the Claude Code
+session that runs the rollout merges them itself**, in the order step 5 gives,
+and does not hand them to the account's owner (the owner's decision,
+2026-12-07). fleet-automerge's log and comments call a pull it does not arm
+"left to a person"; for a glyph pin pull, read that as the session running the
+rollout. Until every pull merges the audit is correctly red.
 
 Do not look for those pins by filename. `sill` keeps its install step in
 `.github/workflows/build.yml` while the eight other consumers call it
@@ -205,31 +209,58 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
    it.
 4. Read the log of that apply's `automerge` job, and merge any `fleet-sync/*`
    pull that fleet-automerge left for you (see branch protection below).
-5. Run the rewriter **with apply**:
-   `gh workflow run glyph-pin-rewrite.yml -f dry-run=false`. It opens one
+5. Find the pin pulls open, or open them. The rewriter opens one
    `glyph-pin/vX.Y.Z` PR per repo still carrying an unmanaged pin, moving the
-   `@tag` and the `version:` under it in the same edit. Below a major they merge
-   on their own — the run's last job arms auto-merge and each repo's required
-   checks do the rest; read that job's log for the lines that leave a pull to
-   a person — `major-left:`, `skipped(no-auto-merge):` and
-   `skipped(unprotected):` — and merge those pulls with
-   `scripts/merge-when-green.sh`, which squash-merges a pull only once every
-   check passed or skipped, or the head reports no checks. Write its list by
-   pull number, one `<owner/repo> <pull>` per line
+   `@tag` and the `version:` under it in the same edit. Its scheduled run
+   applies without a dispatch: a `schedule` event forces `dry-run=false`. So
+   read the newest run before dispatching one
+   (`gh run list --workflow glyph-pin-rewrite.yml`, then that run's log). The
+   run that opens the pulls logs one `pr-opened:` line per repo, and every
+   later run logs `pr-exists:` for the same repos. A `done:` line that reads
+   `canonical=vX.Y.Z`, `skipped=0` and `dry-run=false` says the run applied at
+   the new canonical and examined every repo: a dispatch would repeat it.
+   Decide from the run list, not from the cron's time: the cron says 06:20
+   UTC, and GitHub started the scheduled runs of 2026-12-04 to 12-06 between
+   15:02Z and 15:47Z. On v8.0.0 (t-jjg1) step 3's merge landed on 2026-12-04
+   at 09:09Z, the scheduled run 47360410131 opened all 24 pulls at
+   15:03–15:07Z the same day, and the session that resumed the rollout on
+   12-07 dispatched nothing. When no run has started since step 3's merge,
+   run the rewriter **with apply**:
+   `gh workflow run glyph-pin-rewrite.yml -f dry-run=false`. Its
+   `workflow_dispatch` defaults to dry-run for the same reason fleet-sync's
+   does; run it without the flag first to see what it would open.
+
+   Below a major the pulls merge on their own: the run's last job, `automerge`,
+   arms auto-merge and each repo's required checks do the rest. Read that
+   job's log for the lines that name what it did not arm — `major-left:`,
+   `skipped(no-auto-merge):` and `skipped(unprotected):` — and merge those
+   pulls with `scripts/merge-when-green.sh`, which squash-merges a pull only
+   once every check passed or skipped, or the head reports no checks. Write
+   its list by pull number, one `<owner/repo> <pull>` per line
    (`gh pr list --repo <r> --head glyph-pin/vX.Y.Z` names the pull): those log
-   lines name the repository, not always the pull. For a major, merge
-   glyph-test's pull first, then glyph-monorepo-test's, read that their Release
-   runs installed the new tag, fire each harness's e2e at it
-   (`glyph-ref=vX.Y.Z`), then list the rest. On v6.0.0 (t-85y9, 2026-10-26)
-   glyph-test#131 and glyph-monorepo-test#44 went first and their Release runs
-   installed v6.0.0 (finished 09:55–09:56Z); the script then merged the other 19
-   while the two e2e runs (40303592990, 40303597047; 09:57–10:02Z) ran, 13 of
-   them before either finished. (Its `workflow_dispatch` defaults to dry-run
-   for the same reason fleet-sync's does; run it without the flag first if you
-   want the list.) A pull request that a later fleet-sync push left `BEHIND`
-   catches up on the next scheduled run — the branch is rebuilt on the current
-   tip (`scripts/glyph-pin-land.sh`) — so a stale one is a reason to wait for
-   the nightly, not to update it by hand.
+   lines name the repository, not always the pull.
+
+   For a major, merge every pin pull in this order ("What is pinned, and by
+   whom" says who merges them). Merge glyph-test's pull first, then
+   glyph-monorepo-test's. Read that their Release runs installed the new tag:
+   each log carries `installed glyph vX.Y.Z`. From each harness's `main`, fire
+   its e2e at the tag (`-f glyph-ref=vX.Y.Z`; `e2e-v2.yml` in glyph-test,
+   `e2e.yml` in glyph-monorepo-test) and wait until both runs are green. Only
+   then list the rest. On v8.0.0 (t-jjg1, 2026-12-07) glyph-test#165 and
+   glyph-monorepo-test#54 went first, their Release runs (47766351397,
+   47766544352) installed v8.0.0, the two e2e runs (47766748821, 47766752643)
+   finished green at 06:51Z and 06:52Z, and the other 22 pulls merged from
+   06:53Z on. On v6.0.0 (t-85y9, 2026-10-26) glyph-test#131 and
+   glyph-monorepo-test#44 went first, and their Release runs installed v6.0.0
+   (finished 09:55–09:56Z). The script then merged the other 19 while the two
+   e2e runs (40303592990, 40303597047; 09:57–10:02Z) ran, and 13 of the 19
+   merged before either run finished. Had an e2e run gone red, the major
+   would already have been merged in those 13 repositories.
+
+   A pull request that a later fleet-sync push left `BEHIND` catches up on the
+   next scheduled run — the branch is rebuilt on the current tip
+   (`scripts/glyph-pin-land.sh`) — so a stale one is a reason to wait for the
+   nightly, not to update it by hand.
 6. Verify with the audit and the live check below.
 
 ## Traps
