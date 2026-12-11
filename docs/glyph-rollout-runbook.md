@@ -279,9 +279,9 @@ and two mechanisms now keep its green from being misread: a dry run's job summar
 is headed **`DRY-RUN — NOTHING WAS DISTRIBUTED`**, and an apply run does not end
 at "sent" — a read-back step re-fetches every managed file from every repo and
 fails on any that is stale (an open `fleet-sync/*` PR carrying the canonical
-bytes is the one accepted resting state). A write failure also fails the run
-outright, so "green run, zero effect" can no longer read like "already up to
-date". Pass `-f dry-run=false`. Scheduled runs apply automatically.
+bytes at the canonical mode is the one accepted resting state). A write failure
+also fails the run outright, so "green run, zero effect" can no longer read like
+"already up to date". Pass `-f dry-run=false`. Scheduled runs apply automatically.
 
 **Branch-protected repos get a PR, not a push.** When protection rejects
 fleet-sync's push to a repo, the run opens one `fleet-sync/<file>` pull request

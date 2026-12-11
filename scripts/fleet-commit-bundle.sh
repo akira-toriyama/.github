@@ -30,8 +30,9 @@
 #     against %an. No fleet glyph.toml lists this author (measured 2026-09-13:
 #     35 configs, all `['dependabot[bot]', 'renovate[bot]']`), so the sigil
 #     below — not the author — is what keeps these commits clean. The Git Data
-#     API takes the author explicitly; the committer stays the PAT user, same
-#     as the Contents API path this replaces.
+#     API takes the author explicitly and, given no committer, records the
+#     author as the committer too (sill c444838); a Contents API write records
+#     the PAT user as the committer.
 #   - the author's EMAIL in its `<id>+<login>@users.noreply.github.com` form,
 #     where the login is a GitHub App THIS account owns
 #     (github.com/apps/hub-fleet-sync, bot user id 348354577, no permissions,
@@ -58,9 +59,14 @@
 #     routes the caller to its PR fallback, the same split the Contents API
 #     gave it for free.
 #
-# Files are written mode 100644 — every canonical fleet file is .yml/.md; an
-# executable canonical would need a mode column in the manifest first.
+#   - each file's MODE. An entry takes the mode fleet-file-mode.sh gives its
+#     source: 100755 for an executable canonical, 100644 otherwise. Until
+#     2026-12 every entry was written 100644: the first sync of
+#     repin-vendorhash.sh dropped furrow's executable bit (fee8188, mode
+#     change 100755 => 100644).
 set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
 
 full="${1:-}"; branch="${2:-}"; shift 2 2>/dev/null || true
 if [ -z "$full" ] || [ -z "$branch" ] || [ "$#" -lt 1 ]; then
@@ -94,12 +100,14 @@ while :; do
   for pair in "$@"; do
     src="${pair%%:*}"; dest="${pair##*:}"
     [ -f "$src" ] || { echo "source file missing: $src" >&2; exit 1; }
+    mode="$(bash "$here/fleet-file-mode.sh" want "$src")" \
+      || { echo "cannot tell the mode of $src" >&2; exit 1; }
     b64="$(base64 < "$src" | tr -d '\n')"
     blob="$(gh api -X POST "repos/$full/git/blobs" \
       -f "content=$b64" -f "encoding=base64" --jq .sha)" \
       || { echo "cannot create a blob for $dest on $full" >&2; exit 1; }
-    entries="$(printf '%s' "$entries" | jq --arg p "$dest" --arg s "$blob" \
-      '. + [{path: $p, mode: "100644", type: "blob", sha: $s}]')" \
+    entries="$(printf '%s' "$entries" | jq --arg p "$dest" --arg m "$mode" --arg s "$blob" \
+      '. + [{path: $p, mode: $m, type: "blob", sha: $s}]')" \
       || { echo "cannot build the tree entry for $dest" >&2; exit 1; }
     dests+=("$dest")
   done

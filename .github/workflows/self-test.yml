@@ -472,6 +472,22 @@ jobs:
       - name: Table-test fleet-commit-bundle
         run: bash tests/fleet-commit-bundle.test.sh
 
+  # RUN the file-mode rule over a case table (the real .sh, fixture listings).
+  # fleet-sync's up-to-date check, its protected-branch fallback and its
+  # read-back all ask this script whether a repo holds a canonical's mode; a
+  # wrong "held" answer is an executable bit that is never repaired, or a
+  # read-back that passes a copy that cannot run (furrow fee8188 lost one).
+  fleet-file-mode-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Runs a script against generated fixtures; never pushes. t-2nh8
+          persist-credentials: false
+      - name: Table-test fleet-file-mode
+        run: bash tests/fleet-file-mode.test.sh
+
   # RUN the pin-branch writer over a case table (the real .sh, stubbed gh).
   # glyph-pin-rewrite lands every repo's pin move through this script, and the
   # two properties it exists for are invisible to a live run that merely

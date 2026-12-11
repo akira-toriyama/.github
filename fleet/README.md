@@ -12,6 +12,14 @@ line to `MANIFEST` in [`.github/workflows/fleet-sync.yml`](../.github/workflows/
 carries `probe` (`a+b` = all of them; checked per repo through the Contents
 API, 404 = not this repo).
 
+A canonical's git mode ships with it: a file that is executable here (mode
+100755, `git update-index --chmod=+x`) lands executable, and every other file
+lands 100644. fleet-sync compares the mode as well as the bytes
+([`scripts/fleet-file-mode.sh`](../scripts/fleet-file-mode.sh)), so it rewrites
+a copy whose mode drifted. Until then, the read-back (the step that re-fetches
+every managed file from every repo after an apply run, and fails on any stale
+one) counts that copy stale.
+
 ## Files
 
 - `task-status.yml` → each repo's `.github/workflows/task-status.yml` (the thin
@@ -125,7 +133,7 @@ Manual runs **default to dry-run** (log only). Use `only-repo` to target one rep
 
 ## Notes
 
-- **Idempotent**: a file is rewritten only when it differs; the fanned-out secrets
+- **Idempotent**: a file is rewritten only when its bytes or its mode differ; the fanned-out secrets
   are overwritten every run, but each only on repos that already carry its consumer
   workflow on their default branch (least privilege — a repo holds a credential only
   once it runs the workflow that needs it).
