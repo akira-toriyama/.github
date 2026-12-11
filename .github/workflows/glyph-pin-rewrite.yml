@@ -44,6 +44,9 @@
 #      `.github`, so `self-commit-lint.yml` is hand-maintained. This workflow does
 #      NOT exclude the hub: a stale self-pin gets the same pull request as anyone
 #      else's. tests/fleet-manifest.test.sh case 7 remains the PR-time guard.
+#      The same holds for every repo in fleet-sync's EXCLUDE, read from
+#      fleet-sync.yml: nothing is copied there, so even a caller at a MANIFEST
+#      dest (a worked example's commit-lint.yml) is the repo's own and moves here.
 #
 # WHY A PULL REQUEST AND NEVER A DIRECT COMMIT, unlike fleet-sync. fleet-sync
 # writes a file the hub OWNS and can restore from the canonical; a mistake there
@@ -207,19 +210,32 @@ jobs:
             echo "config arm dormant: canonical $want predates the config-first engine (v3) and no config-ref was passed"
           fi
 
-          # Files fleet-sync OWNS are off limits here — DERIVED from its MANIFEST,
-          # never restated. Two writers racing for one path is how a repo ends up
-          # with a pull request whose diff vanishes under a direct commit the same
-          # morning. An unreadable MANIFEST is a HARD failure and not an empty
-          # list: an empty list would silently make this workflow the second
-          # writer of commit-lint.yml in ~36 repos.
-          manifest_line="$(grep -E '^[[:space:]]*MANIFEST="' .github/workflows/fleet-sync.yml | head -1)"
-          [ -n "$manifest_line" ] || { echo "::error::could not read MANIFEST=\"...\" from .github/workflows/fleet-sync.yml — refusing to run rather than write over files fleet-sync owns"; exit 1; }
-          MANIFEST="$(printf '%s' "$manifest_line" | sed -e 's/^[^"]*"//' -e 's/"[[:space:]]*$//')"
+          # Files fleet-sync OWNS are off limits here — DERIVED from its MANIFEST
+          # and its EXCLUDE, never restated. Two writers racing for one path is
+          # how a repo ends up with a pull request whose diff vanishes under a
+          # direct commit the same morning. An unreadable list is a HARD failure
+          # and not an empty one: an empty MANIFEST would silently make this
+          # workflow the second writer of commit-lint.yml in ~36 repos, and an
+          # empty EXCLUDE would leave the callers in the repos fleet-sync skips
+          # with no writer at all. The `|| true` keeps a grep that matches
+          # nothing from ending the step under pipefail before the ::error::
+          # can say which list was missing.
+          sync_list() { # $1 = the variable fleet-sync.yml's sync step assigns
+            { grep -E "^[[:space:]]*$1=\"" .github/workflows/fleet-sync.yml || true; } \
+              | head -1 | sed -e 's/^[^"]*"//' -e 's/"[[:space:]]*$//'
+          }
+          MANIFEST="$(sync_list MANIFEST)"
+          [ -n "$MANIFEST" ] || { echo "::error::could not read MANIFEST=\"...\" from .github/workflows/fleet-sync.yml — refusing to run rather than write over files fleet-sync owns"; exit 1; }
+          EXCLUDE="$(sync_list EXCLUDE)"
+          [ -n "$EXCLUDE" ] || { echo "::error::could not read EXCLUDE=\"...\" from .github/workflows/fleet-sync.yml — refusing to run rather than skip files no other writer reaches"; exit 1; }
           MANAGED=""
-          for pair in $MANIFEST; do MANAGED="$MANAGED ${pair##*:}"; done
+          for pair in $MANIFEST; do
+            IFS=: read -r _ dest _ <<<"$pair"
+            MANAGED="$MANAGED $dest"
+          done
           [ -n "${MANAGED// /}" ] || { echo "::error::MANIFEST parsed to an empty dest list — refusing to run"; exit 1; }
           echo "fleet-managed dests (skipped here):$MANAGED"
+          echo "repos fleet-sync skips (their dests rewritten here): $EXCLUDE"
 
           # Each line is "<name> <default-branch>": the default branch comes free
           # with the listing, and the per-repo pass below pins itself to ONE tip
@@ -236,6 +252,8 @@ jobs:
             repo="${line%% *}"; db="${line#* }"
             if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
             full="$OWNER/$repo"
+            managed_here="$MANAGED"
+            case " $EXCLUDE " in *" $repo "*) managed_here="" ;; esac
 
             base="$(gh api "repos/$full/git/ref/heads/$db" --jq .object.sha 2>/dev/null || true)"
             if [ -z "$base" ]; then
@@ -289,8 +307,8 @@ jobs:
               fi
 
               # fleet-sync's territory: consumption counted above, bytes never
-              # touched here.
-              case " $MANAGED " in *" $path "*) continue ;; esac
+              # touched here. A repo fleet-sync EXCLUDEs has no such territory.
+              case " $managed_here " in *" $path "*) continue ;; esac
 
               # NEVER rewrite a reusable DEFINITION. glyph's own reusables live at
               # the same kind of path a caller occupies everywhere else, and they

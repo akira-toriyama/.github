@@ -76,7 +76,11 @@ uses: akira-toriyama/.github/actions/swift-build@v2
 
 [`fleet-sync.yml`](.github/workflows/fleet-sync.yml) keeps a set of **standard
 files** (and the secrets they need) present in every owned, non-fork, non-archived
-repo; new repos are onboarded automatically (the repo list is fetched at run time).
+repo that its `EXCLUDE` does not name; new repos are onboarded automatically (the
+repo list is fetched at run time). `EXCLUDE` names the hub itself, a template that
+strangers copy and each worked example of one tool, and its comment says why each
+one is there. A new repo that fleet-sync must leave alone goes on that list before
+its first push.
 Edit the canonical copy in [`fleet/`](fleet/) — never a per-repo copy, which the
 next run overwrites. Mechanism, secrets, and PAT rotation: [`fleet/README.md`](fleet/README.md).
 

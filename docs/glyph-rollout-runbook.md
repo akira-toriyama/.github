@@ -56,6 +56,12 @@ both the audit and the rewriter do.
 EXCLUDEs the hub, so that one is hand-maintained; glyph-pin-rewrite does **not**
 exclude it, and `tests/fleet-manifest.test.sh` fails at PR time if it drifts.
 
+In a repository fleet-sync EXCLUDEs, glyph-pin-rewrite moves the first two rows'
+pins by pull request, like the other four. fleet-sync copies nothing there, so a
+`commit-lint.yml` or `version-preview.yml` caller is that repository's own file.
+The comment above `EXCLUDE` in `fleet-sync.yml` names each such repository, the
+worked examples among them, and says why.
+
 The install action is the sneaky one, and its `version:` input is sneakier still —
 it is a *fifth* reference hiding inside the fourth, two lines below it and easy to
 leave behind when the `@tag` moves. A repo can have every *workflow* on the new
