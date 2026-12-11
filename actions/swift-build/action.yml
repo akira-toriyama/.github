@@ -1,7 +1,8 @@
 name: Swift build
 description: >-
   Shared Swift build steps for the atelier app family — pins the latest
-  stable Xcode, warms the SPM cache, builds, and (optionally) runs tests.
+  stable Xcode, warms the SPM cache, builds, (optionally) runs tests, and
+  (optionally) builds again with CommandLineTools alone.
   Consumed as a STEP (not a reusable workflow) so the caller's job keeps
   its name: the `build` required check is unaffected (no branch-protection
   surgery) and the caller appends its own app-specific package / smoke step.
@@ -19,6 +20,13 @@ inputs:
       target (XCTest needs full Xcode, absent in the CLT-only local flow).
     required: false
     default: "true"
+  clt-build:
+    description: >-
+      Whether to build the package a second time, in debug, with
+      CommandLineTools alone, which lacks the macro plugins that Xcode
+      carries. The swift-latest reusable sets "false".
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -29,10 +37,23 @@ runs:
       with:
         xcode-version: latest-stable
 
+    # The digest keys the cache below. .build holds what one compiler built,
+    # and the family runs this action under two toolchains on the same ref
+    # (build on macos-26, swift-latest on xcode-27): with one key, each job
+    # would restore the other's artefacts, and the two would race to save.
+    - name: Show toolchain
+      id: toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        swift --version
+        echo "digest=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
     # SPM cache. Keeps the resolved dependency checkout + compiled module
-    # artefacts warm, shaving the cold-build cost. Key invalidates on
-    # Package.swift / Package.resolved edits (a dependency bump changes the
-    # lockfile); the restore-key warm-starts across minor toolchain changes.
+    # artefacts warm, shaving the cold-build cost. Key invalidates on a
+    # toolchain change and on Package.swift / Package.resolved edits (a
+    # dependency bump changes the lockfile); the restore-key warm-starts
+    # across dependency changes under the same toolchain only.
     # Repo name is in the key because the runner workspace path is
     # `/Users/runner/work/<repo>/<repo>` — after a rename, old-path PCHs
     # break with "PCH compiled with module cache path …". hashFiles tolerates
@@ -42,12 +63,8 @@ runs:
         path: |
           .build
           ~/Library/Caches/org.swift.swiftpm
-        key: ${{ runner.os }}-spm-${{ github.event.repository.name }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
-        restore-keys: ${{ runner.os }}-spm-${{ github.event.repository.name }}-
-
-    - name: Show toolchain
-      shell: bash
-      run: swift --version
+        key: ${{ runner.os }}-spm-${{ github.event.repository.name }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+        restore-keys: ${{ runner.os }}-spm-${{ github.event.repository.name }}-${{ steps.toolchain.outputs.digest }}-
 
     - name: Build (release)
       shell: bash
@@ -67,3 +84,38 @@ runs:
       if: ${{ inputs.run-tests == 'true' }}
       shell: bash
       run: swift test
+
+    # The steps above compile with Xcode, whose toolchain carries macro
+    # plugins (SwiftUIMacros, PreviewsMacros) that CommandLineTools lacks. A
+    # dependency that expands such a macro is green there and does not
+    # compile on a Mac without Xcode: neither `swift build` there nor
+    # `brew install` of an app that links sill's ThemeKit. Three SwiftDraw
+    # bumps merged into sill that way (sill#181, #201, #228), and wand
+    # v10.1.1 reached the tap with such a dependency (t-344p).
+    #
+    # A step of the caller's job, not a job of its own: fleet-automerge
+    # merges a bot pull request on the required checks alone, and every job
+    # that runs this action is a required check.
+    #
+    # After the Xcode build so the cache key above is computed before any
+    # `swift build` writes Package.resolved (gitignored in some repos), and
+    # in its own scratch path, outside the cached .build. Debug, because a
+    # developer's `swift build` builds debug.
+    - name: Build (CommandLineTools only)
+      if: ${{ inputs.clt-build == 'true' }}
+      shell: bash
+      env:
+        DEVELOPER_DIR: /Library/Developer/CommandLineTools
+      run: |
+        set -euo pipefail
+        # Both must resolve inside CommandLineTools, or this step is not the
+        # build its name says. `xcrun --show-sdk-path` follows an SDKROOT set
+        # in the environment, so a runner that exports one fails here too.
+        swift_path="$(xcrun --find swift)"
+        sdk_path="$(xcrun --show-sdk-path)"
+        echo "swift: $swift_path"
+        echo "sdk:   $sdk_path"
+        case "$swift_path" in "$DEVELOPER_DIR"/*) ;; *) echo "::error::swift resolves outside CommandLineTools"; exit 1 ;; esac
+        case "$sdk_path" in "$DEVELOPER_DIR"/*) ;; *) echo "::error::the SDK resolves outside CommandLineTools"; exit 1 ;; esac
+        swift --version
+        swift build --scratch-path "$RUNNER_TEMP/build-clt"

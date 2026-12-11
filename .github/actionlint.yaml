@@ -14,7 +14,21 @@
 #
 # Scoped to those two files and those two properties, so every other expression
 # error in them still gates.
+#
+# xcode-27 is a standard GitHub-hosted runner label: actions/runner-images#15397
+# (2026-11-23) announces it, and
+# https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+# lists it with the standard runners for public repositories. actionlint 1.7.12,
+# the pin in actionlint.yml, does not know it and reports it as an unknown label.
+# Scoped to the workflows that run on it and to that one message; the entries go
+# when actionlint learns the label.
 paths:
+  .github/workflows/swift-latest.yml:
+    ignore:
+      - 'label "xcode-27" is unknown'
+  .github/workflows/swift-format.yml:
+    ignore:
+      - 'label "xcode-27" is unknown'
   .github/workflows/repo-policy.yml:
     ignore:
       - 'property "workflow_repository" is not defined'
