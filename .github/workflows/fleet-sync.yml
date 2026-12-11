@@ -142,6 +142,8 @@ jobs:
           # that builds a Swift package, so it goes to the repos with a root
           # Package.swift: chord, facet, glance, halo, perch, sill,
           # swift-toml-edit and wand on 2026-12-10 (t-mbxh).
+          # A src's git mode is part of the canonical: an executable src lands
+          # 100755 and everything else 100644 (scripts/fleet-file-mode.sh).
           MANIFEST="fleet/task-status.yml:.github/workflows/task-status.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift"
 
           # PRUNE: paths to DELETE from every target repo if present — how a canonical
@@ -299,6 +301,14 @@ jobs:
             #    stacking at its source; the [bot] author moves with the commit
             #    (it is what keeps these out of glyph's lint and release folds,
             #    t-kbqx — asserted by the bundle script's table test).
+            # The Contents API returns no file mode, so the default branch's
+            # tree is read once per repo and every up-to-date verdict below asks
+            # it (scripts/fleet-file-mode.sh) whether the copy holds the
+            # canonical's mode as well as its bytes. An unreadable tree leaves
+            # an empty file, which the helper refuses rather than trusts.
+            held_tree="$RUNNER_TEMP/held-tree.json"
+            gh api "repos/$full/git/trees/HEAD?recursive=1" > "$held_tree" 2>/dev/null || : > "$held_tree"
+
             changed_pairs=()
             for pair in $MANIFEST $dep_pair; do
               IFS=: read -r src dest probe <<<"$pair"
@@ -318,13 +328,17 @@ jobs:
                 fi
               done
               [ "$owed" = true ] || continue
-              local_b64="$(base64 < "$src" | tr -d '\n')"
               if remote_json="$(gh api "repos/$full/contents/$dest" 2>/dev/null)"; then
-                remote_b64="$(printf '%s' "$remote_json" | jq -r '.content' | tr -d '\n')"
-                if [ "$remote_b64" = "$local_b64" ]; then
+                holds_rc=0
+                differs="$(printf '%s' "$remote_json" | bash scripts/fleet-file-mode.sh holds "$src" "$held_tree" "$dest")" || holds_rc=$?
+                if [ "$holds_rc" -eq 0 ]; then
                   echo "ok(up-to-date): $full $dest"
                   continue
+                elif [ "$holds_rc" -ne 3 ]; then
+                  echo "::warning::fleet: cannot tell whether $full holds $dest (skipping it this run)"
+                  failed=$((failed + 1)); continue
                 fi
+                case "$differs" in mode*) echo "mode-differs: $full $dest — $differs" ;; esac
               fi
               echo "needs-sync: $full $dest"
               queued=$((queued + 1))
@@ -365,7 +379,6 @@ jobs:
 
             for pair in ${fallback_pairs[@]+"${fallback_pairs[@]}"}; do
               IFS=: read -r src dest _ <<<"$pair"
-              local_b64="$(base64 < "$src" | tr -d '\n')"
               destbase="$(basename "$dest")"
               branch="fleet-sync/${destbase%.*}"
               if ! gh api "repos/$full/git/ref/heads/$branch" >/dev/null 2>/dev/null; then
@@ -374,27 +387,36 @@ jobs:
                 gh api -X POST "repos/$full/git/refs" -f "ref=refs/heads/$branch" -f "sha=$bsha" >/dev/null \
                   || { echo "::warning::fleet: cannot create branch $branch on $full; skipping $dest"; failed=$((failed + 1)); continue; }
               fi
-              # The Contents API commits on every PUT, identical bytes included, so a
-              # re-run must skip a branch that already holds the canonical or stack
-              # an empty commit on the PR each night.
-              bsha2=""; need_put=1
-              if bjson="$(gh api "repos/$full/contents/$dest?ref=$branch" 2>/dev/null)"; then
-                bb64="$(printf '%s' "$bjson" | jq -r '.content' | tr -d '\n')"
-                bsha2="$(printf '%s' "$bjson" | jq -r '.sha')"
-                [ "$bb64" = "$local_b64" ] && need_put=0
+              # A write commits whatever it is handed, identical bytes included, so
+              # a re-run must skip a branch that already holds the canonical — its
+              # bytes AND its mode — or stack an empty commit on the PR each night.
+              # Only a 404 means the branch lacks the file: any other read error
+              # is counted, never answered with a write.
+              need_write=1
+              berr="$RUNNER_TEMP/branch-read.err"
+              if bjson="$(gh api "repos/$full/contents/$dest?ref=$branch" 2>"$berr")"; then
+                branch_tree="$RUNNER_TEMP/branch-tree.json"
+                if btip="$(gh api "repos/$full/git/ref/heads/$branch" --jq .object.sha 2>/dev/null)" \
+                   && gh api "repos/$full/git/trees/$btip?recursive=1" > "$branch_tree" 2>/dev/null; then :; else : > "$branch_tree"; fi
+                holds_rc=0
+                printf '%s' "$bjson" | bash scripts/fleet-file-mode.sh holds "$src" "$branch_tree" "$dest" >/dev/null || holds_rc=$?
+                if [ "$holds_rc" -eq 0 ]; then
+                  need_write=0
+                elif [ "$holds_rc" -ne 3 ]; then
+                  echo "::warning::fleet: cannot tell whether $full@$branch holds $dest; skipping"
+                  failed=$((failed + 1)); continue
+                fi
+              elif ! grep -q 'HTTP 404' "$berr"; then
+                echo "::warning::fleet: cannot read $dest on $full@$branch; skipping: $(head -c 200 "$berr")"
+                failed=$((failed + 1)); continue
               fi
-              if [ "$need_put" = 1 ]; then
-                # Same [bot] author as the direct-commit path. It exempts
-                # nothing: exclude_authors is a literal list and no fleet
-                # glyph.toml carries this name (see scripts/fleet-commit-bundle.sh).
-                # The `=` is what makes the subject lint-clean and fold none.
-                pargs=(-X PUT "repos/$full/contents/$dest"
-                  -f "message=:wrench:(fleet)= sync $dest"
-                  -f "author[name]=hub-fleet-sync[bot]"
-                  -f "author[email]=348354577+hub-fleet-sync[bot]@users.noreply.github.com"
-                  -f "content=$local_b64" -f "branch=$branch")
-                [ -n "$bsha2" ] && pargs+=(-f "sha=$bsha2")
-                gh api "${pargs[@]}" >/dev/null \
+              if [ "$need_write" = 1 ]; then
+                # Through the bundle writer, as on the default branch, and not a
+                # Contents API PUT: a PUT can neither set nor show a mode, and it
+                # creates a file 100644. The writer carries the same [bot] author
+                # and single-file subject the PUT did; the committer is the [bot]
+                # as well, where the PUT's was the PAT user.
+                bash scripts/fleet-commit-bundle.sh "$full" "$branch" "$src:$dest" >/dev/null \
                   || { echo "::warning::fleet: cannot write $dest on $full@$branch; skipping"; failed=$((failed + 1)); continue; }
               fi
               # `gh pr create` exits non-zero BOTH when a PR already exists and on a
@@ -666,6 +688,12 @@ jobs:
               echo "note: $full dependabot.yml not verified (assembly was skipped this run)"
             fi
 
+            # The mode half of "holds the canonical", read once per repo (the
+            # Contents API returns no mode). An unreadable tree leaves an empty
+            # file, so a byte-identical copy is then unreadable below, never ok.
+            held_tree="$RUNNER_TEMP/readback-tree.json"
+            gh api "repos/$full/git/trees/HEAD?recursive=1" > "$held_tree" 2>/dev/null || : > "$held_tree"
+
             for pair in $MANIFEST $dep_pair; do
               IFS=: read -r src dest probe <<<"$pair"
               err="$RUNNER_TEMP/readback.err"
@@ -685,23 +713,33 @@ jobs:
                 fi
               done
               [ "$owed" = true ] || continue
-              want_b64="$(base64 < "$src" | tr -d '\n')"
               if got_json="$(gh api "repos/$full/contents/$dest" 2>"$err")"; then
-                if [ "$(printf '%s' "$got_json" | jq -r '.content' | tr -d '\n')" = "$want_b64" ]; then
+                holds_rc=0
+                differs="$(printf '%s' "$got_json" | bash scripts/fleet-file-mode.sh holds "$src" "$held_tree" "$dest")" || holds_rc=$?
+                if [ "$holds_rc" -eq 0 ]; then
                   record "$full" "$dest" "ok"
                   ok=$((ok + 1)); continue
+                elif [ "$holds_rc" -ne 3 ]; then
+                  echo "::error::read-back: cannot tell whether $full holds $dest — cannot confirm it was distributed"
+                  record "$full" "$dest" "unreadable"
+                  unreadable=$((unreadable + 1)); continue
                 fi
+                echo "read-back: $full $dest — $differs"
               elif ! grep -q 'HTTP 404' "$err"; then
                 echo "::error::read-back: cannot read $full $dest — cannot confirm it was distributed: $(head -c 200 "$err")"
                 record "$full" "$dest" "unreadable"
                 unreadable=$((unreadable + 1)); continue
               fi
-              # Missing or different on the default branch: acceptable ONLY as
-              # an open PR whose branch carries the canonical bytes.
+              # Missing or different on the default branch, in bytes or in mode:
+              # acceptable ONLY as an open PR whose branch carries the canonical
+              # bytes at the canonical mode.
               destbase="$(basename "$dest")"
               branch="fleet-sync/${destbase%.*}"
+              branch_tree="$RUNNER_TEMP/readback-branch-tree.json"
               if bjson="$(gh api "repos/$full/contents/$dest?ref=$branch" 2>/dev/null)" \
-                 && [ "$(printf '%s' "$bjson" | jq -r '.content' | tr -d '\n')" = "$want_b64" ] \
+                 && btip="$(gh api "repos/$full/git/ref/heads/$branch" --jq .object.sha 2>/dev/null)" \
+                 && gh api "repos/$full/git/trees/$btip?recursive=1" > "$branch_tree" 2>/dev/null \
+                 && printf '%s' "$bjson" | bash scripts/fleet-file-mode.sh holds "$src" "$branch_tree" "$dest" >/dev/null 2>&1 \
                  && [ -n "$(gh pr list --repo "$full" --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
                 echo "pending(pr-open): $full $dest"
                 record "$full" "$dest" "pending-pr"

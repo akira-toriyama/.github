@@ -85,6 +85,7 @@ fresh() {
   : > "$STUB_HOME/calls.log"
   printf 'canonical one\n' > "$stub_dir/one.yml"
   printf 'canonical two\n' > "$stub_dir/two.md"
+  chmod 644 "$stub_dir/one.yml" "$stub_dir/two.md"
 }
 
 run_script() { PATH="$stub_dir:$PATH" bash "$script" "$@" 2>"$stub_dir/err"; }
@@ -124,6 +125,14 @@ check "the commit is authored by hub-fleet-sync[bot] on the read base" \
 check "the multi-file message says how many and lists them" \
   jqe '.message == ":wrench:(fleet)= sync 2 standard files in one push\n\n.github/workflows/one.yml\ndocs/two.md"' \
   "$STUB_HOME/commit-payload.json"
+
+# an executable canonical keeps its executable bit; its neighbour stays 100644
+fresh base-1
+chmod +x "$stub_dir/one.yml"
+out="$(run_script o/r main "$stub_dir/one.yml:scripts/one.sh" "$stub_dir/two.md:docs/two.md")"; rc=$?
+check "an executable src lands as mode 100755, a plain one as 100644" \
+  jqe '[.tree[] | {path, mode}] == [{path: "scripts/one.sh", mode: "100755"}, {path: "docs/two.md", mode: "100644"}]' \
+  "$STUB_HOME/tree-payload.json"
 
 # one file keeps the subject-only shape, in glyph's grammar
 fresh base-1
