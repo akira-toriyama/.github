@@ -257,7 +257,8 @@ else
   fail "ONLY= limits the run to one repo"
 fi
 
-# The `build` and `bite / bite` contexts (t-jvdr, t-a3s1): required ONLY where a
+# The `build`, `bite / bite` and `swift-latest / swift-latest` contexts (t-jvdr,
+# t-a3s1, t-dmjp): required ONLY where a
 # check-run of that name exists on the default branch HEAD — ground truth,
 # because a required context that no run produces wedges every PR invisibly (the
 # t-c51t shape). Both were hand-added per repo; every new repo opened the hole
@@ -265,8 +266,9 @@ fi
 STUB_HOME="$stub_dir/fleet-build"; mkdir -p "$STUB_HOME"
 printf 'appish\tPUBLIC\nlibish\tPUBLIC\ngoish\tPUBLIC\nsecretish\tPRIVATE\n' >"$STUB_HOME/repos"
 for n in appish libish goish secretish; do cp "$canonical" "$STUB_HOME/commit-lint.$n"; done
-printf 'build\nbite / bite\nAnalyze (actions)\n' >"$STUB_HOME/check-runs.appish"
-# libish has runs on HEAD, none of them named `build` or `bite / bite`.
+printf 'build\nbite / bite\nswift-latest / swift-latest\nAnalyze (actions)\n' >"$STUB_HOME/check-runs.appish"
+# libish has runs on HEAD, none of them named `build`, `bite / bite` or
+# `swift-latest / swift-latest`.
 printf 'test-macos\ntest-linux\n' >"$STUB_HOME/check-runs.libish"
 # goish is the Go shape: a bite caller and go-ci, no `build`.
 printf 'bite / bite\nci / test (ubuntu-latest)\nlint / lint\n' >"$STUB_HOME/check-runs.goish"
@@ -275,12 +277,12 @@ printf 'bite / bite\nci / test (ubuntu-latest)\nlint / lint\n' >"$STUB_HOME/chec
 
 run_script WITH_PROTECTION=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, build, lint / lint\]" \
+  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, build, lint / lint, swift-latest / swift-latest\]" \
   && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[lint / lint\] (admin bypass" \
   && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, lint / lint\]"; then
-  pass "build and bite are required where HEAD demonstrably runs them, and only there"
+  pass "build, bite and swift-latest are required where HEAD demonstrably runs them, and only there"
 else
-  fail "build and bite are required where HEAD demonstrably runs them, and only there"
+  fail "build, bite and swift-latest are required where HEAD demonstrably runs them, and only there"
 fi
 if [ "$RC" -eq 0 ] \
   && printf '%s' "$OUT" | grep -q "n/a: branch protection (private repo" \
