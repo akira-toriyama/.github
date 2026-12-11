@@ -10,9 +10,11 @@ name: swift-format
 # Adopting it in a new Swift repo needs a house `.swift-format` + a one-time reformat
 # (a config alone can't make `lint --strict` pass) — see docs/swift-format-adoption.md.
 #
-# `swift format` ships with the Swift 6 toolchain, so this runs on macOS with the
-# pinned latest-stable Xcode — the same toolchain pin as the swift-build action
-# (macos runners default to an older Swift 5.x Xcode).
+# `swift format` ships with the Swift toolchain, so this runs on macOS, on the
+# label of the swift-latest reusable and with the same latest-stable Xcode: the
+# newest swift-format a standard runner offers. Not macos-15: its latest-stable
+# was Xcode 26.3, Swift 6.2.4 (chord run 42428512942), older than the Swift
+# 6.3.3 of the build jobs on macos-26.
 #
 # Caller skeleton (.github/workflows/swift-format.yml in each Swift repo):
 #   on:
@@ -42,7 +44,7 @@ permissions:
 
 jobs:
   swift-format:
-    runs-on: macos-15
+    runs-on: xcode-27
     # Lint is fast; bound it so a hung toolchain step can't burn macOS minutes.
     timeout-minutes: 15
     steps:
@@ -52,9 +54,8 @@ jobs:
           # artipacked); nothing downstream needs it. t-2nh8
           persist-credentials: false
 
-      # macos runners default to an older Xcode (Swift 5.x); `swift format` ships
-      # with the Swift 6 toolchain. Pin the latest stable Xcode — same pin as the
-      # swift-build action.
+      # The image's default Xcode is not its newest; pin the latest stable, the
+      # same pin as the swift-build action.
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable

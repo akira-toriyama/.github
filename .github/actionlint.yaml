@@ -26,6 +26,9 @@ paths:
   .github/workflows/swift-latest.yml:
     ignore:
       - 'label "xcode-27" is unknown'
+  .github/workflows/swift-format.yml:
+    ignore:
+      - 'label "xcode-27" is unknown'
   .github/workflows/repo-policy.yml:
     ignore:
       - 'property "workflow_repository" is not defined'

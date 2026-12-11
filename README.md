@@ -29,7 +29,7 @@ uses: akira-toriyama/.github/.github/workflows/<name>.yml@v2
 | [`go-vuln.yml`](.github/workflows/go-vuln.yml) | govulncheck (source + `-mode binary`), daily-cron capable | per-repo caller |
 | [`go-bite.yml`](.github/workflows/go-bite.yml) | Runs a pull request's new/changed Go tests against the source **before** it; fails the ones that all still pass | per-repo caller |
 | [`swift-bite.yml`](.github/workflows/swift-bite.yml) | The same gate for the Swift half of the fleet (XCTest and swift-testing alike) | per-repo caller |
-| [`swift-latest.yml`](.github/workflows/swift-latest.yml) | Build + test of a Swift package on the newest Xcode that a standard runner label offers (the label `xcode-27`); the repo's own `build` job covers the oldest toolchain the family supports | fleet-sync (repos with a root `Package.swift`) |
+| [`swift-latest.yml`](.github/workflows/swift-latest.yml) | Build + test of a Swift package on the newest Xcode that a standard runner label offers (the label `xcode-27`); the repo's own job that runs `actions/swift-build` on macos-26 covers the oldest toolchain the family supports | fleet-sync (repos with a root `Package.swift`) |
 | [`update-tap.yml`](.github/workflows/update-tap.yml) | Bump the Homebrew formula in `homebrew-tap` on release publish | per-repo caller (app repos) |
 
 Retired in `v2.0.0` (frozen `@v1` still serves stragglers, never moved):
