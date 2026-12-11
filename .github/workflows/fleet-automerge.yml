@@ -7,7 +7,7 @@
 # in tests/fleet-automerge.test.sh).
 #
 # Why this runs HERE with FLEET_SYNC_PAT and not in each repo with GITHUB_TOKEN.
-# Measured on glyph-test (t-ksee, 2026-09-27, pulls #97-#100): an auto-merge
+# Measured on glyph-livefire (t-ksee, 2026-09-27, pulls #97-#100): an auto-merge
 # that GITHUB_TOKEN armed lands as github-actions[bot]'s merge and raises NO
 # `on: push` workflow on the default branch — a repo's release.yml never sees
 # its pin move, and its head branch is not even deleted. Armed by the PAT user
@@ -31,9 +31,9 @@
 # (`:arrow_up:(fleet)= move the glyph canonicals …`) are not a bot family here:
 # that pull is the fleet-change-policy's hand gate and stays one.
 #
-# Stages (docs/fleet-change-policy.md), each performed: POC on glyph-test
+# Stages (docs/fleet-change-policy.md), each performed: POC on glyph-livefire
 # (t-ksee, pulls #97-#100: both tokens, strict, the squash title) -> live fire
-# from main on glyph-test (2026-09-27, runs 36314585425 dry over 38 repos,
+# from main on glyph-livefire (2026-09-27, runs 36314585425 dry over 38 repos,
 # 36314657067 apply with only-repo: the patch-shaped #102 merged as the PAT
 # user's merge with Release + commit-lint raised, the major-shaped #103 and the
 # foreign-author dependabot/ #104 left as major-left / held) -> canary on one

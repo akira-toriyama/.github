@@ -42,12 +42,12 @@ as `async=1` every day is one whose validation keeps failing — look at it.
 `gh pr merge --auto` on the bot pulls below a major and lets the repo's required
 checks decide; a repo with `allow_auto_merge` off is skipped there whole, and
 under `required_status_checks.strict` an armed pull that is BEHIND `main` stays
-open for good (measured on glyph-test #99: 150 s past green, no merge; the fleet's
+open for good (measured on glyph-livefire #99: 150 s past green, no merge; the fleet's
 first apply run left facet#478 and wand#231 waiting exactly so). The hub's own
 reference protection — the fresh-PUT template of `WITH_PROTECTION` — has always
 been `strict:false`; six repos (chord dotfiles facet perch swift-toml-edit wand)
 carried `true` by hand. The PATCH carries `strict` **alone**: measured on
-glyph-test, that leaves the checks (with their `app_id`) and every other
+glyph-livefire, that leaves the checks (with their `app_id`) and every other
 protection field exactly as they were. Both settings are public-only: on this plan a private repo
 answers 403 ("Upgrade to GitHub Pro") to every protection endpoint, so auto-merge
 can never arm there and there is nothing to level (`n/a:` lines, never drift).
@@ -149,7 +149,7 @@ judgement. A new repo is level within a day of its creation.
 
 It landed in two steps, because GitHub registers a workflow for dispatch from the
 default branch alone (measured 2026-09-25): #240 put the file on `main` with
-`workflow_dispatch` only; the canary ran from there on `glyph-test`, both halves
+`workflow_dispatch` only; the canary ran from there on `glyph-livefire`, both halves
 (the dry run wrote nothing; the apply landed three settings and read each back —
 runs 36090265429 and 36090367335, the first write `FLEET_SYNC_PAT` ever made
 from Actions); then `schedule` and `push` were enabled.
@@ -159,7 +159,7 @@ created after the last hand-run was born with the baseline OFF: on 2026-07-26,
 10 of 35 repos had Dependabot alerts disabled, 6 of them with real dependency
 manifests (t-qsea). t-qsea added a daily dry-run *audit* that went red on drift
 and left the apply to a human. That audit was red on 22 of the 29 days to
-2026-09-24 — four repos (dotfiles-private, glyph-monorepo-test, kiln,
+2026-09-24 — four repos (dotfiles-private, glyph-monorepo-livefire, kiln,
 furrow-test) were born drifted after the one hand-run in that window and stayed
 so for up to three weeks (t-4ghh). A red that waits for a human is not acted on
 in this fleet. The blast radius of a bad run is the seven baseline settings, each
@@ -168,15 +168,15 @@ whose required checks still gate the merge (above); rollback is a revert of the
 workflow.
 
 Canary before merging a change to the script or the workflow, from the branch,
-both halves — knock a baseline setting off on `glyph-test` by hand (the fleet
+both halves — knock a baseline setting off on `glyph-livefire` by hand (the fleet
 is level, so nothing else exercises the write path; the two merge-flow settings
 are the cheap ones to knock off), then:
 
 ```sh
-gh api -X PATCH repos/akira-toriyama/glyph-test -F allow_auto_merge=false
-gh api -X PATCH repos/akira-toriyama/glyph-test/branches/main/protection/required_status_checks --input - <<<'{"strict":true}'
-gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=true  -f only-repo=glyph-test   # expect would:, nothing applied
-gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=false -f only-repo=glyph-test   # expect landed:
+gh api -X PATCH repos/akira-toriyama/glyph-livefire -F allow_auto_merge=false
+gh api -X PATCH repos/akira-toriyama/glyph-livefire/branches/main/protection/required_status_checks --input - <<<'{"strict":true}'
+gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=true  -f only-repo=glyph-livefire   # expect would:, nothing applied
+gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=false -f only-repo=glyph-livefire   # expect landed:
 ```
 
 and read the setting back with `gh api` before believing the log.

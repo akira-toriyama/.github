@@ -119,7 +119,7 @@ function emit(   ) {
   # The value regex must swallow a prerelease suffix WHOLE: matching only the
   # `v[0-9][0-9.]*` prefix of `v3.0.0-rc.3` reported the site as already at
   # v3.0.0, so neither the audit nor the rewriter could see the drift — the
-  # v3.0.0 rollout left exactly that residue in glyph-test pin-probe.yml
+  # v3.0.0 rollout left exactly that residue in glyph-livefire pin-probe.yml
   # (e2e-v2 run 32916999943, the probe file doing its job).
   if (inblock && match(line, /[ \t{,]version:[ \t]*/)) {
     blockverseen = 1

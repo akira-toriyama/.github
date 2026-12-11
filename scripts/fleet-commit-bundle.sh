@@ -49,7 +49,7 @@
 #     optional. It was dropped alongside the legacy `:robot: chore(fleet):`
 #     token (t-271n), leaving every subject here matching no pattern: a repo
 #     past its v1-acceptance window answers exit 3 on lint and refuses to
-#     version the range on release (measured 2026-09-13 — glyph-monorepo-test
+#     version the range on release (measured 2026-09-13 — glyph-monorepo-livefire
 #     run 34745527599, zmk-hid-host run 34745642568).
 #   - no force. The ref update names the base it built on; if the branch moved
 #     meanwhile the update fails, the script re-reads the tip and rebuilds ON

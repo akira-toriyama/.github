@@ -23,6 +23,6 @@ updates:
     # producing bare `build(deps):` subjects (#182). The TRAILING SPACE is
     # load-bearing: dependabot appends ": " only when the prefix ends in
     # [A-Za-z0-9)\]] (pr_name_prefixer.rb), so ")" would yield the legacy
-    # separator again. Measured live on glyph-test (#39 recreate).
+    # separator again. Measured live on glyph-livefire (#39 recreate).
     commit-message:
       prefix: ":arrow_up:(deps) "

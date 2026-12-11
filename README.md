@@ -120,7 +120,7 @@ wrote it ([`scripts/automerge-tier.sh`](scripts/automerge-tier.sh): the title's
 draft, a conflict, a pull labelled `hold`, and anything unclassifiable stay a
 person's, one log line each. It runs here with `FLEET_SYNC_PAT` because an
 auto-merge that `GITHUB_TOKEN` armed lands as github-actions[bot]'s merge and
-raises no `on: push` workflow in the repo (measured on glyph-test, t-ksee).
+raises no `on: push` workflow in the repo (measured on glyph-livefire, t-ksee).
 Orchestration: [`scripts/fleet-automerge.sh`](scripts/fleet-automerge.sh). It
 runs as the last job of every glyph-pin-rewrite and fleet-sync run, four times a
 day on its own, and on a push that changes it; a dispatch defaults to dry-run.
@@ -188,7 +188,7 @@ all it takes to surface a Sponsor button fleet-wide, should that ever change.
 - [`jscpd-adoption.md`](docs/jscpd-adoption.md) — jscpd stays an on-demand duplication-measuring tool, never a CI gate: the pinned command, the load-bearing ignore list, and the fleet measurements behind the call.
 - [`swift-bite.md`](docs/swift-bite.md) — the same gate for Swift, and the measured `swift test` semantics (filter dialect, verdict lines, the empty-match exit 0) the design rests on.
 - [`doc-consistency-policy.md`](docs/doc-consistency-policy.md) — the fleet-wide rule that docs stay code-first, un-duplicated, and not translated in place (no stored `README.ja.md`), plus the language matrix (public → English, private → the author's language). furrow is the reference implementation.
-- [`fleet-change-policy.md`](docs/fleet-change-policy.md) — how far to verify before a change here reaches every repo (local → POC → live ammunition in `glyph-test` → canary → fleet), and an honest list of which of those stages a machine enforces and which it does not.
+- [`fleet-change-policy.md`](docs/fleet-change-policy.md) — how far to verify before a change here reaches every repo (local → POC → live ammunition in `glyph-livefire` → canary → fleet), and an honest list of which of those stages a machine enforces and which it does not.
 - [`glyph-rollout-runbook.md`](docs/glyph-rollout-runbook.md) — the procedure for levelling the fleet on a new glyph release, including the binary `version:` pin that no `uses:`-shaped check could see until `glyph-pin-audit` grew one.
 
 The commit convention — the single source of truth for every repo — lives in

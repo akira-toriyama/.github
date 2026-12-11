@@ -160,7 +160,7 @@ expect 0 "a test for a new API counts as a bite (it cannot build without it)" \
 # annotation on the pull request's diff — from a job that passed. The gate has to
 # take the matcher off BEFORE the first line of pre-change output. Only the order is
 # visible to a shell test; what the runner does with the command was read off a real
-# run instead (glyph-test#143, cited beside the command in the script).
+# run instead (glyph-livefire#143, cited beside the command in the script).
 repo_new
 cat >>"$REPO/pkg/pkg.go" <<'EOF'
 

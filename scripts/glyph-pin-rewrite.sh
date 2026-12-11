@@ -135,7 +135,7 @@ function retag(line,   head, rest, n2) {
 # The value regex must swallow a prerelease suffix WHOLE, same as the scanner:
 # replacing only the `v[0-9][0-9.]*` prefix of `v3.0.0-rc.3` glues want onto
 # the leftover `-rc.3` and writes the drift right back (the v3.0.0 rollout did
-# exactly that to glyph-test pin-probe.yml).
+# exactly that to glyph-livefire pin-probe.yml).
 function reversion(line,   head, rest) {
   if (!match(line, "[ \t{,]version:[ \t]*[" q "]?")) return line
   head = substr(line, 1, RSTART + RLENGTH - 1)

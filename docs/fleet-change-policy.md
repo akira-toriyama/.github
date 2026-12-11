@@ -24,7 +24,7 @@ answering its question in production, across every repo.
 |---|---|---|---|
 | 0 | **Local, headless** | Does the logic do what I think? | `go test ./...`, `scripts/check.sh`, the CLI run with real input |
 | 1 | **POC / spike** | Is the mechanism even possible? | A throwaway branch, repo or script that demonstrates the load-bearing step end to end |
-| 2 | **Live ammunition in `glyph-test`** | Does the *real* CI, on the *real* GitHub, reach the verdict I expect? | A PR in [`glyph-test`](https://github.com/akira-toriyama/glyph-test) whose job log shows the verdict — **fired both ways** |
+| 2 | **Live ammunition in `glyph-livefire`** | Does the *real* CI, on the *real* GitHub, reach the verdict I expect? | A PR in [`glyph-livefire`](https://github.com/akira-toriyama/glyph-livefire) whose job log shows the verdict — **fired both ways** |
 | 3 | **Canary: one repo** | Does it survive a repo that was not built for the demo? | The pin moved in exactly one consumer, its next PR and release observed |
 | 4 | **Fleet** | — | The audit green, and the real pins counted |
 
@@ -101,7 +101,7 @@ is worse than no rule.
 
 **Not enforced — carried by whoever is doing the work**
 
-- Stages 1 and 2. Nothing checks that a POC was built or that `glyph-test` was
+- Stages 1 and 2. Nothing checks that a POC was built or that `glyph-livefire` was
   fired at.
 - **Stages 3 and 4 for the `fleet/` canonicals — as of t-7t07, nothing holds
   them.** A rollout ledger used to: an apply run could write only bytes a

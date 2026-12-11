@@ -15,7 +15,7 @@
 #   exit:   0 when nothing failed; 1 when any read or arm failed, or the repo
 #           list could not be read; 2 usage
 #
-# WHO MERGES, AND WHY IT MUST BE THE PAT. Measured on glyph-test (t-ksee,
+# WHO MERGES, AND WHY IT MUST BE THE PAT. Measured on glyph-livefire (t-ksee,
 # 2026-09-27, pulls #97-#100): an auto-merge that GITHUB_TOKEN armed lands as
 # github-actions[bot]'s merge and raises NO `on: push` run on the default
 # branch — a repo's release.yml never sees the pin move. Armed by the PAT user it
@@ -26,7 +26,7 @@
 # GitHub performs once the branch protection is satisfied; on a branch with no
 # protection GitHub refuses to arm at all, so an unprotected repo is skipped and
 # counted, never merged blind. The two refusals classified below are measured
-# text, not guessed (fleet-test #1 for the first, glyph-test #101 for the
+# text, not guessed (fleet-test #1 for the first, glyph-livefire #101 for the
 # second, both `gh pr merge --auto --squash`):
 #   GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)
 #   GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)
@@ -51,7 +51,7 @@
 # READ-BACK. An arm that gh reports as success is re-read: the pull must now
 # show an auto-merge request or be MERGED; anything else is `failed`, because
 # "gh exited 0" is a claim and the pull request is the measurement. A read-back
-# that itself cannot read fails WITH gh's words in the line — glyph-test#113
+# that itself cannot read fails WITH gh's words in the line — glyph-livefire#113
 # (run 36528379136, 2026-09-29) failed with them discarded, and the pull turned
 # out to be merged; the cause is still unknown because nothing kept it.
 #

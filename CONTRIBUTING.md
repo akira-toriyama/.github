@@ -102,7 +102,7 @@ What stays convention here, above any pattern file:
 > repository's own): a sigil-less gitmoji subject lints clean WITH a warning
 > and folds as none — green and loud is the expected state, not a defect. The
 > window is removed per repo once the release walk's base sits past its
-> sigil-less history (glyph-test did, 2026-09-25). The v1 grammar
+> sigil-less history (glyph-livefire did, 2026-09-25). The v1 grammar
 > (gitmoji-as-type driving semver, footer parsing) and the Conventional
 > Commits + git-cliff era before it are history, kept only in this file's own
 > git log.

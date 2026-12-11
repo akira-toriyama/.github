@@ -441,7 +441,7 @@ jobs:
               # COPY of a retired canonical is not an API removal, so it folds
               # none. The body sentence stays for the reader. Multiline -f
               # values reach the Contents API byte-for-byte (measured on
-              # glyph-test, t-271n).
+              # glyph-livefire, t-271n).
               dmsg="$(printf ':fire:(fleet)= drop retired %s\n\nRemoving a distributed copy of a retired canonical file, not an API removal.' "$dead")"
               dargs=(-X DELETE "repos/$full/contents/$dead"
                 -f "message=$dmsg"
@@ -519,7 +519,7 @@ jobs:
             #    update-tap.yml (Swift flavor), goreleaser.yml (glyph, whose
             #    release.yml is the family reusable) — references that secret's
             #    NAME on the default branch. Existence alone proved too broad on
-            #    the first dry-run (dotfiles/canon/glyph-test/swift-toml-edit
+            #    the first dry-run (dotfiles/canon/glyph-livefire/swift-toml-edit
             #    carry a cask-less release.yml). The gate kills the per-repo
             #    "does this one need it?" judgment that let hand-placed copies
             #    rot (t-21yv: rundiff's tap cask silently stuck at v0.2.0, prq

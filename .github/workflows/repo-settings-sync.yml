@@ -10,7 +10,7 @@
 # t-qsea (2026-07-26) found 10 of 35 repos with Dependabot alerts OFF and added a
 # daily dry-run audit that went red on drift and left the apply to a human. That
 # audit was red on 22 of the 29 days to 2026-09-24: every repo created after the
-# last hand-run (dotfiles-private, glyph-monorepo-test, kiln, furrow-test) was
+# last hand-run (dotfiles-private, glyph-monorepo-livefire, kiln, furrow-test) was
 # born with the baseline OFF and stayed so until a hand-run 22 days later. A red
 # that waits for a human is not acted on in this fleet, so the baseline is now
 # reconciled the way the files are. The WITH_* opt-ins (token flip, branch
@@ -25,15 +25,15 @@
 # revert of this file; a setting itself is flipped back by hand.
 #
 # Canary before merging a change to this file or the script
-# (docs/fleet-change-policy.md): knock a baseline setting off on glyph-test by
+# (docs/fleet-change-policy.md): knock a baseline setting off on glyph-livefire by
 # hand (the fleet is level, so nothing else exercises the write path), then
 # dispatch from the branch, both halves,
-#   gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=true  -f only-repo=glyph-test
-#   gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=false -f only-repo=glyph-test
+#   gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=true  -f only-repo=glyph-livefire
+#   gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=false -f only-repo=glyph-livefire
 # and read that repo's `landed:` lines, then the settings themselves. A workflow
 # is dispatchable from the default branch alone, which is why this file landed
 # in two steps: #240 with workflow_dispatch only, canaried from main on
-# glyph-test (2026-09-25, runs 36090265429 dry / 36090367335 apply, landed=3 —
+# glyph-livefire (2026-09-25, runs 36090265429 dry / 36090367335 apply, landed=3 —
 # the first write FLEET_SYNC_PAT ever made from Actions), then `schedule` and
 # `push`.
 #

@@ -19,7 +19,7 @@
 # moved meanwhile is a refused write, not a clobber.
 #
 # WHY IT RUNS HERE WITH FLEET_SYNC_PAT. The commit must be a user's: a push
-# github.token makes raises no pull_request run (measured on glyph-test,
+# github.token makes raises no pull_request run (measured on glyph-livefire,
 # t-ksee — the fact fleet-automerge is built on), so the bump's required
 # checks would never see the re-pin. And a workflow dependabot's own event
 # starts cannot read repository secrets at all — a per-repo re-pin would need
@@ -32,7 +32,7 @@
 # but installing it unconditionally keeps the job's shape one thing.
 #
 # Stages (docs/fleet-change-policy.md): 0 local — the table; 1/2 live fire —
-# glyph-test carries a go.mod with one dependency and a vendorHash flake for
+# glyph-livefire carries a go.mod with one dependency and a vendorHash flake for
 # exactly this, and its dependabot gomod pull is the ammunition (dry, then
 # only-repo apply, both recorded on the pull request that added this file);
 # 3 canary — the next real gomod bump on furrow, observed; 4 fleet — the
@@ -53,7 +53,7 @@ on:
         default: ''
   # Landed in two steps like fleet-automerge (#245) and repo-settings-sync: a
   # workflow is dispatchable from the default branch alone, so #259 was
-  # dispatch-only and the live fire ran from main on glyph-test#124 (dry
+  # dispatch-only and the live fire ran from main on glyph-livefire#124 (dry
   # 38372378647: would-repin; apply 38372458940: the fleet-repin[bot] commit
   # cd3870b landed, flake.nix in the diff, the pull's checks re-ran). This
   # step turns on the two events a dispatch never carries.
