@@ -92,6 +92,18 @@ one) counts that copy stale.
   `build.sh`, a `Tests` directory) from the tree, so this caller is the same
   file everywhere.
 
+- `stop.sh` → `stop.sh` in each repo whose root carries an `app.vars` (the
+  probe on its `MANIFEST` entry: the family apps chord, facet, glance, halo,
+  perch and wand). Stops every running instance of the app, waits up to about
+  2 s for TERM to take effect, and then lists what still runs in two groups:
+  the instances that survived TERM, and the ones started during the wait, for
+  example by a KeepAlive job. It matches `ps`'s comm, never the command line,
+  so a shell whose command line names the app is neither killed nor counted
+  as a survivor (facet#214). The script reads the executable's name from
+  `EXE` in that `app.vars` at run time, so every app's copy of `stop.sh` is
+  the same bytes. Without the `app.vars`, the script exits 2 and names the
+  missing file. It ships executable (mode 100755).
+
 - `repin-vendorhash.sh` → `scripts/repin-vendorhash.sh` in each repo whose root
   carries both a `flake.nix` and a `go.sum` (the probe on its `MANIFEST` entry:
   the Go tools furrow, glyph, cifail, pare, rundiff and prq, whose flakes pin a
