@@ -75,14 +75,14 @@ API, 404 = not this repo).
   so the stub is safe on non-Swift repos).
 
 - `swift-latest.yml` → `.github/workflows/swift-latest.yml` in each repo whose
-  root carries a `Package.swift`, that is, in each Swift repo; `Package.swift`
-  is the probe on its `MANIFEST` entry. Caller stub for the shared
-  [`swift-latest`](../.github/workflows/swift-latest.yml) reusable, which builds
-  and tests the package on the newest Xcode that a standard runner label offers.
-  The repo's own job that runs `actions/swift-build` on macos-26 builds with
-  Xcode and again with CommandLineTools alone. The reusable reads what differs
-  between repos (a root `build.sh`, a `Tests` directory) from the tree, so this
-  caller is the same file everywhere.
+  root carries a `Package.swift` (the probe on its `MANIFEST` entry). Caller
+  stub for the shared [`swift-latest`](../.github/workflows/swift-latest.yml)
+  reusable, which builds and tests the package on the newest Xcode that a
+  standard runner label offers. Each of those repos has its own job that runs
+  `actions/swift-build` on macos-26. That job builds with Xcode and again with
+  CommandLineTools alone. The reusable reads what differs between repos (a root
+  `build.sh`, a `Tests` directory) from the tree, so this caller is the same
+  file everywhere.
 
 - `repin-vendorhash.sh` → `scripts/repin-vendorhash.sh` in each repo whose root
   carries both a `flake.nix` and a `go.sum` (the probe on its `MANIFEST` entry:
