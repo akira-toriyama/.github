@@ -119,6 +119,7 @@ jobs:
         fleet/actionlint.yml
         fleet/commit-lint.yml
         fleet/repo-policy.yml
+        fleet/swift-latest.yml
         fleet/task-status.yml
         fleet/taplo.yml
         fleet/version-preview.yml
