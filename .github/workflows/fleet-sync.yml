@@ -109,25 +109,6 @@ jobs:
           ONLY_REPO: ${{ inputs.only-repo }}
           WRITE_PAT: ${{ secrets.PROJECTS_WRITE_PAT }}
           TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
-          # Repos to skip (space-separated). The hub holds the canonicals, so
-          # syncing them onto it would overwrite each source with a copy of
-          # itself; its own lint caller is hand-maintained as a consequence —
-          # docs/glyph-rollout-runbook.md says who moves that pin.
-          # prospector-sprite-template is a GitHub template repository for
-          # other people (zmk-vfx-beacon's README, canon t-hkc6): a repository made
-          # from it copies every file, so the fleet's workflows would land in
-          # strangers' copies without the PATs they call for and fail there,
-          # and a commit-lint caller without a glyph.toml would redden
-          # glyph-pin-audit here. It carries one workflow and a README only.
-          #
-          # Both temporary entries are gone. glyph-test left at the v3.0.0
-          # canonical bump (#201): a range pinned differently from the fleet
-          # stops rehearsing it. glyph-test2 was the conventional-profile range,
-          # and the v2 engine has no profiles to diverge over — a commit means
-          # what the repository's own glyph.toml says — so it was archived
-          # (glyph t-jvgy) and now falls out of the --no-archived listing below
-          # rather than needing a name here.
-          EXCLUDE: '.github prospector-sprite-template'
         run: |
           set -euo pipefail
 
@@ -177,10 +158,44 @@ jobs:
           # has the mechanism).
           PRUNE=""
 
+          # EXCLUDE: repos this job writes nothing to, neither file nor secret
+          # (space-separated). In a repo named here a MANIFEST dest is the
+          # repo's own file, and glyph-pin-rewrite.yml moves the glyph pins in
+          # it by pull request instead.
+          #
+          # .github: the hub holds the canonicals, so syncing them onto it would
+          # overwrite each source with a copy of itself; its own lint caller is
+          # hand-maintained as a consequence — docs/glyph-rollout-runbook.md says
+          # who moves that pin.
+          # prospector-sprite-template is a GitHub template repository for
+          # other people (zmk-vfx-beacon's README, canon t-hkc6): a repository made
+          # from it copies every file, so the fleet's workflows would land in
+          # strangers' copies without the PATs they call for and fail there,
+          # and a commit-lint caller without a glyph.toml would redden
+          # glyph-pin-audit here. It carries one workflow and a README only.
+          # glyph-test and glyph-monorepo-test are worked examples (glyph
+          # t-aj0r): each shows one tool adopted as its README says, and
+          # nothing else. A standard file there is a workflow the reader cannot
+          # tell from the adoption, and the commit-lint and version-preview
+          # dests would overwrite the callers glyph's README has the reader
+          # write at those paths.
+          #
+          # A new worked example joins this list BEFORE its first push. Nothing
+          # detects a missing entry: the next scheduled run onboards the repo
+          # like any other and commits the standard files into the history the
+          # example exists to show. An archived repo needs no entry — the
+          # --no-archived listing below never returns it. The live-fire
+          # harnesses (glyph-livefire, glyph-monorepo-livefire) stay off the
+          # list: a harness pinned differently from the fleet stops rehearsing
+          # it, which is why glyph-livefire, then named glyph-test, left the
+          # list at the v3.0.0 canonical bump (#201).
+          EXCLUDE=".github prospector-sprite-template glyph-test glyph-monorepo-test"
+
           # The read-back step re-checks these same lists; hand it the ONE
           # definition rather than keeping a second copy to drift
-          # (tests/fleet-manifest.test.sh parses the assignments above, which
-          # is why they stay shell assignments here and not job-level env).
+          # (tests/fleet-manifest.test.sh and glyph-pin-rewrite.yml read the
+          # assignments above out of this file, which is why they stay shell
+          # assignments here and not step or job env).
           { echo "MANIFEST=$MANIFEST"; echo "PRUNE=$PRUNE"; echo "EXCLUDE=$EXCLUDE"; } >> "$GITHUB_ENV"
 
           # REUSABLE-COLLISION GUARD. glyph is inside this fleet, and the workflows it
