@@ -10,7 +10,7 @@ consumer index.
 
 ## Where each topic is documented — read there, don't reinvent
 
-- **How far to verify before rolling a change out** (stage it: local → POC → live ammunition in `glyph-test` → canary → fleet; what is machine-enforced and what is not) → [`docs/fleet-change-policy.md`](docs/fleet-change-policy.md) (account-wide rule).
+- **How far to verify before rolling a change out** (stage it: local → POC → live ammunition in `glyph-livefire` → canary → fleet; what is machine-enforced and what is not) → [`docs/fleet-change-policy.md`](docs/fleet-change-policy.md) (account-wide rule).
 - **Commit convention** (sigil-driven — `<:code:>[(scope)]<sigil> <subject>`; the sigil `= ~ ^ ! %` is the version signal and the gitmoji decides nothing; enforced/consumed by glyph) → [`CONTRIBUTING.md`](CONTRIBUTING.md) (single source of truth).
 - **Documentation consistency** (code-first, no duplicated facts, no stored translations / `README.ja.md`, and the public-English / private-author-language matrix) → [`docs/doc-consistency-policy.md`](docs/doc-consistency-policy.md) (fleet-wide; furrow is the reference implementation).
 - **Ref policy + cutting a release** (moving `v2`, immutable `v2.x.y`, next major for breaking; `v1` frozen at `v1.5.0`) → [`docs/reusable-versioning.md`](docs/reusable-versioning.md).
@@ -22,7 +22,7 @@ consumer index.
 
 - **A change here lands in every repo at once — stage it, don't ship it.** Build
   a POC when a step has never been done before, fire live ammunition in
-  `glyph-test`, canary one repo, *then* the fleet. **No machine holds any of
+  `glyph-livefire`, canary one repo, *then* the fleet. **No machine holds any of
   those stages** — the rollout ledger that used to hold canary → fleet was
   removed in t-7t07 after it rescued nothing in 17 rollouts. Merging a `fleet/`
   canonical to `main` IS the deploy: the push applies fleet-wide by itself. So

@@ -254,12 +254,12 @@ for line in "${REPOS[@]}"; do
 
   # 1c) required_status_checks.strict=false where main is protected with required
   #    checks. Under strict an armed pull that is BEHIND main stays open for good
-  #    (measured, glyph-test #99: 150 s past green, no merge) — the fleet's
+  #    (measured, glyph-livefire #99: 150 s past green, no merge) — the fleet's
   #    auto-merge trusts the required checks, not a re-run against the newest main,
   #    and the bot pulls rebase themselves (glyph-pin-land nightly, dependabot on
   #    its own). The reference protection (the PUT template in 6) is strict:false;
   #    six repos carried true by hand. The PATCH carries `strict` ALONE — measured
-  #    on glyph-test, that leaves the checks (with their app_id) and every other
+  #    on glyph-livefire, that leaves the checks (with their app_id) and every other
   #    protection field as they were; the contexts are 6's business. 404 = no
   #    protected main, or one with no required checks: nothing to level. Private
   #    repos: 403 on this plan, as in 1b.

@@ -76,7 +76,7 @@ jobs:
       # caller's tree; the hub used to check itself out beside it through
       # job.workflow_repository / job.workflow_sha). That a reusable's `$/`
       # resolves to the reusable's own repository, not the caller's, was measured
-      # in glyph's reusables first (glyph-test#135, t-fzhx).
+      # in glyph's reusables first (glyph-livefire#135, t-fzhx).
       - uses: $/actions/swift-bite
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}

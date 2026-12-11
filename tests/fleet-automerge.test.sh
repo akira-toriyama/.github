@@ -285,7 +285,7 @@ check "…is followed by one outright squash merge" [ "$(grep -c '^pr merge GET 
 check "…read back as merged-now" line "merged-now: o/alpha#1 fleet-sync"
 check "…and is not a failure" line "failed=0 dry-run=false"
 
-# a read-back that itself cannot read fails WITH gh's words (glyph-test#113
+# a read-back that itself cannot read fails WITH gh's words (glyph-livefire#113
 # failed with them discarded)
 fresh
 repo alpha true

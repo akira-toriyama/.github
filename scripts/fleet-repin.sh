@@ -50,7 +50,7 @@
 # READ-BACK. A PUT gh reports as success is re-read: the pull's diff must now
 # carry flake.nix; anything else is `failed`, because "gh exited 0" is a claim
 # and the pull request is the measurement. The pull's file list lags the push
-# by a few seconds (measured on glyph-test#124, run 38372458940: the commit
+# by a few seconds (measured on glyph-livefire#124, run 38372458940: the commit
 # was on the branch and the first read still showed go.mod,go.sum), so the
 # read is retried — a handful of times, seconds apart — before it is a verdict.
 set -uo pipefail

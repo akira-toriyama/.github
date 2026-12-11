@@ -50,7 +50,7 @@ on:
           offline): the only finding 1.31.1 adds over 1.29.0 is
           `self-repository`, on ten `./` sites in six repos, every one moved to
           `$/` by a t-e7tb pull request in that repo — the two cross-repo sites
-          in glyph-test's e2e-v2.yml carry `# zizmor: ignore[self-repository]`
+          in glyph-livefire's e2e-v2.yml carry `# zizmor: ignore[self-repository]`
           instead. The forks zmk / zmk-keyboards are red under every version
           and out of scope.
         required: false

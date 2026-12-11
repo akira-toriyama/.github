@@ -487,8 +487,8 @@ fi
 # The two merge-flow settings fleet-automerge relies on (t-5t1h): with
 # allow_auto_merge off it skips the repo whole, and under required_status_checks
 # .strict an armed pull that is BEHIND main stays open for good (measured,
-# glyph-test #99). The PATCH that lowers strict carries `strict` ALONE — measured
-# on glyph-test, that leaves the checks (app_id included) and every other
+# glyph-livefire #99). The PATCH that lowers strict carries `strict` ALONE — measured
+# on glyph-livefire, that leaves the checks (app_id included) and every other
 # protection field as they were. `behind` has both drifts; `level` is protected
 # and already strict:false; `bare` has no protection at all (a 404 is "nothing to
 # level", never drift).

@@ -390,7 +390,7 @@ jobs:
             # from_refs (a config-only repo, or one whose refs the scanner
             # classifies uses-unpinned) exits 1, and under pipefail that
             # made this assignment the silent killer of two apply runs
-            # (32863341701 died on the hub, 32864563936 on glyph-test —
+            # (32863341701 died on the hub, 32864563936 on glyph-livefire —
             # whose v3.0.0-rc.2 prerelease refs are exactly uses-unpinned).
             moves="$(printf '%s\n' "$from_refs" | grep -v '^$' | sort -u | sed "s|\$| -> $want|" | paste -sd ', ' - || true)"
             [ -n "$moves" ] || moves="(no pin moved — config only)"

@@ -438,7 +438,7 @@ record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$work/rows.tsv"; }
 # removed for the rest of the JOB, not suspended: go-bite.yml runs the gate as its
 # last step, and a caller that runs the composite inside a Go job of its own has to
 # do the same (README). Where no such matcher is registered the command changes
-# nothing. Measured on glyph-test#143, 2026-11-23:
+# nothing. Measured on glyph-livefire#143, 2026-11-23:
 # the same diff leaves the annotation without this line and none with it, a gate
 # that fails keeps its own ::error, and the command on a job that never ran
 # setup-go is silent.

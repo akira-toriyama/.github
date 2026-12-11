@@ -62,7 +62,7 @@ jobs:
 EOF
 )" "$(printf 'uses\tv0.10.2\t7\nversion\tv0.8.0\t9')"
 
-# glyph-test's spelling: the `uses:` IS the list item.
+# glyph-livefire's spelling: the `uses:` IS the list item.
 case_ "bare install item reports both pins" "$(cat <<'EOF'
 jobs:
   release:
@@ -221,7 +221,7 @@ jobs:
 EOF
 )" "$(printf 'uses-unpinned\tv0.11.0-rc.1\t3')"
 
-# The residue the v3.0.0 rollout actually left (glyph-test's pin-probe.yml):
+# The residue the v3.0.0 rollout actually left (glyph-livefire's pin-probe.yml):
 # a prerelease BINARY version under a release-pinned action. Prefix-matching
 # the value read v3.0.0 out of v3.0.0-rc.3 and reported the site as already
 # at its release, hiding the drift from the audit and the rewriter alike.

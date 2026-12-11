@@ -13,7 +13,7 @@ private ones were never audited and nothing was red.) Machine checks come first;
 This document is the **sequence**. Whether you have earned the right to run it —
 how far to verify before a change reaches the fleet at all — is
 [`fleet-change-policy.md`](fleet-change-policy.md): local → POC → live ammunition
-in `glyph-test` → canary → fleet. Step 1 below is the earliest point at which
+in `glyph-livefire` → canary → fleet. Step 1 below is the earliest point at which
 that staging is already over.
 
 Related: [`reusable-versioning.md`](reusable-versioning.md) (why pins are concrete
@@ -110,14 +110,14 @@ without it, and only then does the major ship. The record is t-85y9
 
 - **Census the whole tree, not the root file.** On t-85y9 the key sat in
   three kinds of place: (1) the root `glyph.toml` (39 of 39 repositories);
-  (2) a workflow-embedded fixture — glyph-test's `e2e-v2.yml` wrote its own
+  (2) a workflow-embedded fixture — glyph-livefire's `e2e-v2.yml` wrote its own
   `glyph.toml` carrying the line, which `gh search code` did not find and a
-  tree-wide grep did (glyph-test#127 dropped it); (3) the two harnesses'
-  frozen coordinates — glyph-test runs its walk tier in a worktree of tag
-  `v0.3.0` and glyph-monorepo-test in a checkout of `380db9d`, the
+  tree-wide grep did (glyph-livefire#127 dropped it); (3) the two harnesses'
+  frozen coordinates — glyph-livefire runs its walk tier in a worktree of tag
+  `v0.3.0` and glyph-monorepo-livefire in a checkout of `380db9d`, the
   `glyph.toml` of that day still carried the key, and both walk tiers went red
-  until each harness edited its frozen copy (glyph-test#130,
-  glyph-monorepo-test#43). So shallow-clone the default branch of every
+  until each harness edited its frozen copy (glyph-livefire#130,
+  glyph-monorepo-livefire#43). So shallow-clone the default branch of every
   non-archived, non-fork repository (`gh repo list <owner> --no-archived
   --source --limit 200`, the limit the hub's own loops pass — gh's default of
   30 listed 30 of this owner's 39 on 2026-11-03 — then
@@ -134,7 +134,7 @@ without it, and only then does the major ship. The record is t-85y9
   the title, lint clean under that repository's old and new file. Merge them
   with `scripts/merge-when-green.sh`, re-run the census to zero, then merge
   the major and roll it out by the sequence below. On t-85y9 the one-line
-  pulls opened under v5.0.0 — glyph-test#126 first, pare#55 as the canary,
+  pulls opened under v5.0.0 — glyph-livefire#126 first, pare#55 as the canary,
   then the other 36 — and before glyph#317 merged the census found the key
   only in glyph's own tree, which that pull edits, and in a task-body record.
 
@@ -153,7 +153,7 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
   repository for an uncommented `uses:` of the reusable, as "What is pinned"
   says. On 2026-12-01 eleven repositories had a caller of the reusable
   `release.yml`, each pinned at `@v7.0.0` and each granting `contents: write`
-  alone: seven fleet repositories, the two harnesses (glyph-monorepo-test in
+  alone: seven fleet repositories, the two harnesses (glyph-monorepo-livefire in
   two files) and two scratch repositories.
 - **Then the sequence.** Grant the permission in each caller under the current
   pin, the harnesses first, and merge. Check each caller with the candidate's
@@ -195,7 +195,7 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
    **release assets**; a draft or asset-less release fails every consumer at once.
 2. Bump `fleet/commit-lint.yml` and `fleet/version-preview.yml` in one PR.
    Before merging, apply to one repo and read the result:
-   `gh workflow run fleet-sync.yml -f dry-run=false -f only-repo=glyph-test`.
+   `gh workflow run fleet-sync.yml -f dry-run=false -f only-repo=glyph-livefire`.
    Nothing enforces this step — see `fleet-change-policy.md`, "Not enforced".
 3. Read the REST budget, then merge. fleet-preflight and every apply draw on
    one 5000/h core budget — `FLEET_SYNC_PAT` is the owner's account, the local
@@ -247,17 +247,17 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
    lines name the repository, not always the pull.
 
    For a major, merge every pin pull in this order ("What is pinned, and by
-   whom" says who merges them). Merge glyph-test's pull first, then
-   glyph-monorepo-test's. Read that their Release runs installed the new tag:
+   whom" says who merges them). Merge glyph-livefire's pull first, then
+   glyph-monorepo-livefire's. Read that their Release runs installed the new tag:
    each log carries `installed glyph vX.Y.Z`. From each harness's `main`, fire
-   its e2e at the tag (`-f glyph-ref=vX.Y.Z`; `e2e-v2.yml` in glyph-test,
-   `e2e.yml` in glyph-monorepo-test) and wait until both runs are green. Only
-   then list the rest. On v8.0.0 (t-jjg1, 2026-12-07) glyph-test#165 and
-   glyph-monorepo-test#54 went first, their Release runs (47766351397,
+   its e2e at the tag (`-f glyph-ref=vX.Y.Z`; `e2e-v2.yml` in glyph-livefire,
+   `e2e.yml` in glyph-monorepo-livefire) and wait until both runs are green. Only
+   then list the rest. On v8.0.0 (t-jjg1, 2026-12-07) glyph-livefire#165 and
+   glyph-monorepo-livefire#54 went first, their Release runs (47766351397,
    47766544352) installed v8.0.0, the two e2e runs (47766748821, 47766752643)
    finished green at 06:51Z and 06:52Z, and the other 22 pulls merged from
-   06:53Z on. On v6.0.0 (t-85y9, 2026-10-26) glyph-test#131 and
-   glyph-monorepo-test#44 went first, and their Release runs installed v6.0.0
+   06:53Z on. On v6.0.0 (t-85y9, 2026-10-26) glyph-livefire#131 and
+   glyph-monorepo-livefire#44 went first, and their Release runs installed v6.0.0
    (finished 09:55–09:56Z). The script then merged the other 19 while the two
    e2e runs (40303592990, 40303597047; 09:57–10:02Z) ran, and 13 of the 19
    merged before either run finished. Had an e2e run gone red, the major
@@ -339,7 +339,7 @@ step passes — disagrees with `fleet/commit-lint.yml`. Run it on demand with
 Green means level, not *finished*: the audit only sees `.github/**.yml`, so a
 glyph reference kept anywhere else is still invisible to it.
 
-**Live check, in `glyph-test`.** That repo exists to fire live ammunition — use
+**Live check, in `glyph-livefire`.** That repo exists to fire live ammunition — use
 it. Push a branch whose commit deliberately violates the new rule, open a PR, and
 watch the real `commit-lint` job reach the verdict; then fix the commit and watch
 it pass. Both halves matter: a rule that rejects everything is as broken as one
@@ -354,9 +354,9 @@ that takes away something another repo or a user can reference carries `!`):
   -> lint / lint  PASS
 ```
 
-`glyph-test` dropped its v1-acceptance window on 2026-09-25 (glyph-test #94),
+`glyph-livefire` dropped its v1-acceptance window on 2026-09-25 (glyph-livefire #94),
 so both halves fire there exactly as shown; before that the sigil-less half
-only warned there, and a windowless repo (`glyph-monorepo-test`,
+only warned there, and a windowless repo (`glyph-monorepo-livefire`,
 `zmk-hid-host`) was needed for the FAIL half.
 
 Close the PR without merging.

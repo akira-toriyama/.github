@@ -332,7 +332,7 @@ jobs:
 EOF
 )"
 
-# The pin-probe residue (glyph-test, v3.0.0 rollout): replacing only the value's
+# The pin-probe residue (glyph-livefire, v3.0.0 rollout): replacing only the value's
 # release-shaped prefix glues want onto the leftover `-rc.3`, writes the drift
 # right back, and still reports a clean rewrite — the completeness check reads
 # the result through the same truncating scanner, so nothing downstream notices.
