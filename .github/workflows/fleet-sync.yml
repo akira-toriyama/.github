@@ -176,12 +176,12 @@ jobs:
           # strangers' copies without the PATs they call for and fail there,
           # and a commit-lint caller without a glyph.toml would redden
           # glyph-pin-audit here. It carries one workflow and a README only.
-          # glyph-test and glyph-monorepo-test are worked examples (glyph
-          # t-aj0r): each shows one tool adopted as its README says, and
-          # nothing else. A standard file there is a workflow the reader cannot
-          # tell from the adoption, and the commit-lint and version-preview
-          # dests would overwrite the callers glyph's README has the reader
-          # write at those paths.
+          # glyph-usage-example and glyph-monorepo-usage-example are worked
+          # examples (glyph t-aj0r): each shows one tool adopted as its README
+          # says, and nothing else. A standard file there is a workflow the
+          # reader cannot tell from the adoption, and the commit-lint and
+          # version-preview dests would overwrite the callers glyph's README
+          # has the reader write at those paths.
           #
           # A new worked example joins this list BEFORE its first push. Nothing
           # detects a missing entry: the next scheduled run onboards the repo
@@ -192,7 +192,7 @@ jobs:
           # list: a harness pinned differently from the fleet stops rehearsing
           # it, which is why glyph-livefire, then named glyph-test, left the
           # list at the v3.0.0 canonical bump (#201).
-          EXCLUDE=".github prospector-sprite-template glyph-test glyph-monorepo-test"
+          EXCLUDE=".github prospector-sprite-template glyph-usage-example glyph-monorepo-usage-example"
 
           # The read-back step re-checks these same lists; hand it the ONE
           # definition rather than keeping a second copy to drift
