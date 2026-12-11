@@ -391,9 +391,10 @@ for line in "${REPOS[@]}"; do
   #    here: fleet-sync EXCLUDEs `.github`, and its hand-maintained
   #    self-commit-lint.yml uses job id `commit-lint` ⇒ a different context.
   #    PLUS the contexts the fleet's own callers produce — `build` (the swift
-  #    family's build.yml) and `bite / bite` (the go-bite / swift-bite callers,
-  #    job id `bite`) — but only where a check-run of that name exists on the
-  #    default branch HEAD (t-jvdr, t-a3s1). Both were hand-added per repo, so
+  #    family's build.yml), `bite / bite` (the go-bite / swift-bite callers,
+  #    job id `bite`) and `swift-latest / swift-latest` (fleet/swift-latest.yml,
+  #    t-dmjp) — but only where a check-run of that name exists on the default
+  #    branch HEAD (t-jvdr, t-a3s1). The first two were hand-added per repo, so
   #    every new repo opened the same hole: red bite/build PRs that were still
   #    mergeable. The probe is ground truth, not file inference: a required
   #    context that no run produces wedges every PR invisibly (the t-c51t shape),
@@ -419,7 +420,8 @@ for line in "${REPOS[@]}"; do
       protection_matched=$((protection_matched + 1))
       wants="lint / lint"
       probed='build
-bite / bite'
+bite / bite
+swift-latest / swift-latest'
       # Every page: a HEAD with matrix jobs and re-runs can carry more than the
       # 30 check-runs of a single page.
       if cr=$(gh api --paginate "repos/$full/commits/HEAD/check-runs" --jq '.check_runs[].name' 2>/dev/null); then
@@ -429,7 +431,7 @@ bite / bite'
           fi
         done <<<"$probed"
       else
-        echo "    warn: cannot read check-runs on $R@HEAD — 'build' and 'bite / bite' not considered this run (the next run heals)"
+        echo "    warn: cannot read check-runs on $R@HEAD — 'build', 'bite / bite' and 'swift-latest / swift-latest' not considered this run (the next run heals)"
       fi
       need=""
       while IFS= read -r w; do
