@@ -1,0 +1,75 @@
+name: swift-latest
+
+# Reusable build + test of a Swift package on the newest Xcode that a standard
+# GitHub-hosted runner label offers. The repo's own `build` job covers the
+# oldest toolchain the family supports: on macos-26 it builds with Xcode, then
+# again with CommandLineTools alone (actions/swift-build). wand v10.1.0 failed
+# its release build under Swift 6.4.2, a toolchain no job of its CI ran, and
+# its CI stayed green (t-344p). This job runs that toolchain (decision: t-50fc).
+#
+# The label pins the major version, and setup-xcode picks the newest stable
+# Xcode in the image (latest-stable). Moving to the next label is one commit
+# here, which records the toolchain change. Never an `-xlarge` label: that is a
+# larger runner, billed even on a public repository of a personal account
+# (t-hxzy).
+#
+# fleet-sync writes the caller (fleet/swift-latest.yml) VERBATIM into every repo
+# whose root has a Package.swift, so a caller cannot pass per-repo values. What
+# differs between repos is read from the checked-out tree instead: a root
+# build.sh is the build command (glance; the composite's build-cmd input names
+# that convention), and a Tests directory means the package has a test target.
+#
+# Caller skeleton (.github/workflows/swift-latest.yml, from fleet-sync):
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#   jobs:
+#     swift-latest:
+#       uses: akira-toriyama/.github/.github/workflows/swift-latest.yml@v2
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  swift-latest:
+    runs-on: xcode-27
+    # Bounded so a hung `swift build` can't burn 6 h of free macOS minutes.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Build and test only, never pushes — drop the persisted checkout
+          # token (zizmor artipacked).
+          persist-credentials: false
+
+      - name: Read the build shape from the tree
+        id: shape
+        run: |
+          set -euo pipefail
+          if [ -f build.sh ]; then build_cmd=./build.sh; else build_cmd='swift build -c release'; fi
+          if [ -d Tests ]; then run_tests=true; else run_tests=false; fi
+          echo "build-cmd: $build_cmd"
+          echo "run-tests: $run_tests"
+          {
+            echo "build-cmd=$build_cmd"
+            echo "run-tests=$run_tests"
+          } >> "$GITHUB_OUTPUT"
+
+      # `$/<path>` is GitHub's self-repository reference: the composite in the
+      # repository this workflow file lives in, at the commit the caller's pin
+      # resolved it to. The composite comes from the same commit as this file,
+      # with no second pin to move (the swift-bite reusable reaches its
+      # composite the same way).
+      #
+      # No CommandLineTools build here: this image's CLT is 27.x. The oldest
+      # toolchain the family supports is the CLT that a macOS 26 Mac is
+      # offered, 26.x (t-344p), and `build` covers it on macos-26.
+      - uses: $/actions/swift-build
+        with:
+          build-cmd: ${{ steps.shape.outputs.build-cmd }}
+          run-tests: ${{ steps.shape.outputs.run-tests }}
+          clt-build: "false"

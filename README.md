@@ -29,6 +29,7 @@ uses: akira-toriyama/.github/.github/workflows/<name>.yml@v2
 | [`go-vuln.yml`](.github/workflows/go-vuln.yml) | govulncheck (source + `-mode binary`), daily-cron capable | per-repo caller |
 | [`go-bite.yml`](.github/workflows/go-bite.yml) | Runs a pull request's new/changed Go tests against the source **before** it; fails the ones that all still pass | per-repo caller |
 | [`swift-bite.yml`](.github/workflows/swift-bite.yml) | The same gate for the Swift half of the fleet (XCTest and swift-testing alike) | per-repo caller |
+| [`swift-latest.yml`](.github/workflows/swift-latest.yml) | Build + test of a Swift package on the newest Xcode that a standard runner label offers (the label `xcode-27`); the repo's own `build` job covers the oldest toolchain the family supports | fleet-sync (repos with a root `Package.swift`) |
 | [`update-tap.yml`](.github/workflows/update-tap.yml) | Bump the Homebrew formula in `homebrew-tap` on release publish | per-repo caller (app repos) |
 
 Retired in `v2.0.0` (frozen `@v1` still serves stragglers, never moved):
@@ -63,7 +64,7 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
 
 | Action | What it does |
 |---|---|
-| [`actions/swift-build`](actions/swift-build/action.yml) | Build + test a Swift package on the pinned latest-stable Xcode (`build-cmd`, `run-tests` inputs) |
+| [`actions/swift-build`](actions/swift-build/action.yml) | Build + test a Swift package on the pinned latest-stable Xcode, then build it again with CommandLineTools alone (`build-cmd`, `run-tests`, `clt-build` inputs) |
 | [`actions/go-bite`](actions/go-bite/action.yml) | The go-bite gate as a step, for a caller that already has a Go job (the reusable above wraps it). Make it the job's last Go step: it removes setup-go's `go` problem matcher for the rest of the job, so the pre-change tree's expected compile errors do not become annotations |
 | [`actions/swift-bite`](actions/swift-bite/action.yml) | The swift-bite gate as a step (the reusable above wraps it) |
 | [`actions/bump-formula`](actions/bump-formula/action.yml) | Move a Homebrew formula to a new tag + source sha256 in place. The pure file-mutation half of `update-tap.yml`, extracted so it can be table-tested; a backward move is refused unless `allow-downgrade` |
