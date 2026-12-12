@@ -106,9 +106,10 @@ one) counts that copy stale.
 
 - `repin-vendorhash.sh` → `scripts/repin-vendorhash.sh` in each repo whose root
   carries both a `flake.nix` and a `go.sum` (the probe on its `MANIFEST` entry:
-  the Go tools furrow, glyph, cifail, pare, rundiff and prq, whose flakes pin a
-  `buildGoModule` `vendorHash`; `flake.nix` alone would also match dotfiles). The
-  one-command re-pin ritual (fakeHash → `nix build` → paste the `got:` hash →
+  the Go tools furrow, glyph, cifail, pare, rundiff and prq, and the live-fire
+  harness glyph-livefire. The flake of each of those repos pins a
+  `buildGoModule` `vendorHash`; `flake.nix` alone would also match dotfiles).
+  The one-command re-pin ritual (fakeHash → `nix build` → paste the `got:` hash →
   stamp `flake.nix`):
   [`fleet-repin`](../.github/workflows/fleet-repin.yml) runs it on every
   dependabot gomod branch, because the fixed-output hash is nothing dependabot
@@ -116,8 +117,11 @@ one) counts that copy stale.
   with auto-merge armed); a session that changes `go.sum` by hand runs it before
   pushing. The stamp is a `# go.sum sha256:` line in `flake.nix` that holds the
   sha256 of the `go.sum` that the `got:` hash was derived from. `--check`
-  compares the stamp with `go.sum` without nix, so CI can catch a `go.sum` that
-  changed without a re-pin. Table-tested against a stubbed `nix` in
+  compares the stamp with `go.sum` without nix.
+  [`go-ci.yml`](../.github/workflows/go-ci.yml) runs it in its `test` job, on
+  the Linux leg, wherever the root `flake.nix` pins a `vendorHash` beside a
+  `go.sum`, so a `go.sum` that changed without a re-pin fails that job.
+  Table-tested against a stubbed `nix` in
   [`tests/repin-vendorhash.test.sh`](../tests/repin-vendorhash.test.sh).
 
 **Edit these canonical copies, never the per-repo copies** — fleet-sync overwrites

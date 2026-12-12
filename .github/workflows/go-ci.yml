@@ -1,6 +1,7 @@
 name: go-ci
 
-# Reusable Go CI core — build / vet / race-test / module-hygiene / golangci-lint v2.
+# Reusable Go CI core — build / vet / race-test / module-hygiene / vendorHash
+# stamp / golangci-lint v2.
 # Called by each Go repo's thin build.yml. Runs in the CALLER's context: checkout
 # pulls the caller's tree and its go.mod drives the toolchain, so BASE..HEAD and
 # the module graph are the caller's. Repo-specific jobs (fuzz, smoke, schema/drift
@@ -109,6 +110,31 @@ jobs:
         run: |
           go mod tidy -diff
           go mod verify
+
+      # A root flake.nix that pins a buildGoModule vendorHash goes stale whenever
+      # go.sum moves. fleet-automerge arms a dependabot gomod pull without waiting
+      # for fleet-repin's re-pin, so a required check is what holds the merge:
+      # glyph-livefire #128 and #142 merged with a stale pin because no required
+      # check there failed on one. This job is the place because
+      # `ci / test (ubuntu-latest)` is already required in every repo it guards.
+      # The stamp (`# go.sum sha256:` in flake.nix) is read and written only by
+      # the repo's scripts/repin-vendorhash.sh, a fleet-sync canonical; the
+      # vendorHash probe is fleet-repin's. Linux only: OS-independent.
+      - name: vendorHash stamp (flake.nix re-pinned for this go.sum)
+        if: runner.os == 'Linux'
+        run: |
+          if [ ! -f flake.nix ] || [ ! -f go.sum ] || ! grep -Eq '^[[:space:]]*vendorHash = ' flake.nix; then
+            echo "no root flake.nix pins a vendorHash beside a go.sum: no stamp to check"
+            exit 0
+          fi
+          if [ ! -f scripts/repin-vendorhash.sh ]; then
+            echo "::warning::flake.nix pins a vendorHash, but scripts/repin-vendorhash.sh is absent, so the go.sum stamp went unchecked. fleet-sync ships the script to every repo with a root flake.nix and go.sum."
+            exit 0
+          fi
+          sh scripts/repin-vendorhash.sh --check || {
+            echo "::error::flake.nix's vendorHash is not stamped as re-pinned for this go.sum (the log says why). Re-pin with sh scripts/repin-vendorhash.sh, which needs nix; fleet-repin does it on dependabot's gomod pulls."
+            exit 1
+          }
 
       - run: go build ./...
       - run: go vet ./...
