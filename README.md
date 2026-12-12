@@ -25,7 +25,7 @@ uses: akira-toriyama/.github/.github/workflows/<name>.yml@v2
 | [`picture-ban.yml`](.github/workflows/picture-ban.yml) | Picture gate, tool-free — fails on a tracked picture by name or first bytes (GIF, PNG, JPEG, WebP, BMP), a sprite pack (`.spk`, the embedded `.inc`), a path naming the sprites' source or a `sprites/` directory, or a binary of 16 KiB or more; the same script is the repos' pre-commit hook (`scripts/picture-ban-check.sh --install-hook`) | per-repo caller (the sprite repos: canon, zmk-vfx-beacon, zmk-vfx-lantern) |
 | [`swift-format.yml`](.github/workflows/swift-format.yml) | `swift format lint` for Swift packages (macOS, pinned Xcode) | per-repo caller (opt-in, paths-limited) |
 | [`design-md-lint.yml`](.github/workflows/design-md-lint.yml) | `DESIGN.md` validator (`@google/design.md`); fails on broken refs | per-repo caller (DESIGN.md repos only) |
-| [`go-ci.yml`](.github/workflows/go-ci.yml) | Go build / vet / `test -race` / module-hygiene / golangci-lint v2 | per-repo caller (repo-specific jobs) |
+| [`go-ci.yml`](.github/workflows/go-ci.yml) | Go build / vet / `test -race` / module-hygiene / go.sum stamp check / golangci-lint v2 | per-repo caller (repo-specific jobs) |
 | [`go-vuln.yml`](.github/workflows/go-vuln.yml) | govulncheck (source + `-mode binary`), daily-cron capable | per-repo caller |
 | [`go-bite.yml`](.github/workflows/go-bite.yml) | Runs a pull request's new/changed Go tests against the source **before** it; fails the ones that all still pass | per-repo caller |
 | [`swift-bite.yml`](.github/workflows/swift-bite.yml) | The same gate for the Swift half of the fleet (XCTest and swift-testing alike) | per-repo caller |
@@ -59,6 +59,11 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
    [`go-bite.md`](docs/go-bite.md).
 4. Third-party actions in your own repo-specific jobs stay SHA-pinned with a
    `# vX.Y.Z` comment (Dependabot follows it); the shared core is pinned here once.
+5. A root `flake.nix` that pins a `buildGoModule` `vendorHash` needs the go.sum
+   stamp before the `ci` job passes. Once fleet-sync has shipped
+   `scripts/repin-vendorhash.sh`, run `sh scripts/repin-vendorhash.sh` (needs
+   nix) and commit the `flake.nix` it writes. See the script's entry in
+   [`fleet/README.md`](fleet/README.md).
 
 ## Composite actions
 
