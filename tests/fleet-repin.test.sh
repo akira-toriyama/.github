@@ -144,7 +144,7 @@ head_() {
   esac
   if [ "$script" = script ]; then
     case "$ritual" in
-      repin) printf '#!/bin/sh\nsed -i.bak "s/sha256-OLD=/sha256-NEW=/" flake.nix && rm -f flake.nix.bak\necho "re-pinned — vendorHash sha256-OLD= -> sha256-NEW=; no stamp line to refresh"\n' ;;
+      repin) printf '#!/bin/sh\nsed -i.bak "s/sha256-OLD=/sha256-NEW=/" flake.nix && rm -f flake.nix.bak\necho "re-pinned — vendorHash sha256-OLD= -> sha256-NEW=; go.sum stamp added"\n' ;;
       same)  printf '#!/bin/sh\necho "ok — flake.nix vendorHash stamp already matches go.sum (sha256-OLD=)"\n' ;;
       fail)  printf '#!/bin/sh\necho "error: builder failed" >&2\necho "✖ nix build printed no got: — flake.nix left untouched" >&2\nexit 1\n' ;;
     esac > "$d/scripts/repin-vendorhash.sh"
@@ -243,7 +243,7 @@ check "…authored hub-fleet-repin\[bot\] under the App bot's id-prefixed addres
   [ "$(grep -c 'author\[name\]=hub-fleet-repin\[bot\] author\[email\]=348590270+hub-fleet-repin\[bot\]@users.noreply.github.com' "$STUB_HOME/calls.log")" -eq 1 ]
 check "…with the ritual's output as the content" grep -q 'vendorHash = "sha256-NEW=";' "$STUB_HOME/written-alpha.nix"
 check "the pull is read back" [ "$(grep -c '^api  GET repos/o/alpha/pulls/1/files' "$STUB_HOME/calls.log")" -eq 2 ]
-check "repinned line carries the ritual's report" line "repinned: o/alpha#1 re-pinned — vendorHash sha256-OLD= -> sha256-NEW=; no stamp line to refresh — bump (re-pinned)"
+check "repinned line carries the ritual's report" line "repinned: o/alpha#1 re-pinned — vendorHash sha256-OLD= -> sha256-NEW=; go.sum stamp added — bump (re-pinned)"
 check "apply counts" line "done: repinned=1 would-repin=0 already-repinned=0 unchanged=0 held=0 skipped=0 failed=0 dry-run=false across 1 repo(s)"
 
 # a ritual that changes nothing writes nothing

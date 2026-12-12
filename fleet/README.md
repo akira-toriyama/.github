@@ -108,13 +108,16 @@ one) counts that copy stale.
   carries both a `flake.nix` and a `go.sum` (the probe on its `MANIFEST` entry:
   the Go tools furrow, glyph, cifail, pare, rundiff and prq, whose flakes pin a
   `buildGoModule` `vendorHash`; `flake.nix` alone would also match dotfiles). The
-  one-command re-pin ritual (fakeHash → `nix build` → paste the `got:` hash,
-  refreshing a `# go.sum sha256:` stamp where the flake carries one):
+  one-command re-pin ritual (fakeHash → `nix build` → paste the `got:` hash →
+  stamp `flake.nix`):
   [`fleet-repin`](../.github/workflows/fleet-repin.yml) runs it on every
   dependabot gomod branch, because the fixed-output hash is nothing dependabot
   can write and every bump used to wait for a hand (furrow#140, #396 — 17 days
   with auto-merge armed); a session that changes `go.sum` by hand runs it before
-  pushing. Table-tested against a stubbed `nix` in
+  pushing. The stamp is a `# go.sum sha256:` line in `flake.nix` that holds the
+  sha256 of the `go.sum` that the `got:` hash was derived from. `--check`
+  compares the stamp with `go.sum` without nix, so CI can catch a `go.sum` that
+  changed without a re-pin. Table-tested against a stubbed `nix` in
   [`tests/repin-vendorhash.test.sh`](../tests/repin-vendorhash.test.sh).
 
 **Edit these canonical copies, never the per-repo copies** — fleet-sync overwrites
