@@ -10,12 +10,12 @@
 # t-qsea (2026-07-26) found 10 of 35 repos with Dependabot alerts OFF and added a
 # daily dry-run audit that went red on drift and left the apply to a human. That
 # audit was red on 22 of the 29 days to 2026-09-24: every repo created after the
-# last hand-run (dotfiles-private, glyph-monorepo-livefire, kiln, furrow-test) was
-# born with the baseline OFF and stayed so until a hand-run 22 days later. A red
-# that waits for a human is not acted on in this fleet, so the baseline is now
-# reconciled the way the files are. The WITH_* opt-ins (token flip, branch
-# protection, immutable releases, CodeQL go) stay by hand: they need per-repo
-# judgement, and this workflow never passes them.
+# last hand-run (dotfiles-private, glyph-monorepo-livefire, kiln,
+# furrow-usage-example) was born with the baseline OFF and stayed so until a
+# hand-run 22 days later. A red that waits for a human is not acted on in this
+# fleet, so the baseline is now reconciled the way the files are. The WITH_*
+# opt-ins (token flip, branch protection, immutable releases, CodeQL go) stay by
+# hand: they need per-repo judgement, and this workflow never passes them.
 #
 # Blast radius: the seven baseline settings, each idempotent. Six are "on"
 # toggles — the worst a bad run can do is turn on what was already on. The

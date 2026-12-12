@@ -196,6 +196,11 @@ jobs:
           # list: a harness pinned differently from the fleet stops rehearsing
           # it, which is why glyph-livefire, then named glyph-test, left the
           # list at the v3.0.0 canonical bump (#201).
+          # furrow-usage-example is a worked example that stays off the list
+          # too (furrow t-eqv9). It shows a furrow board, which is its
+          # `.furrow/` directory, and no dest writes there. It has no workflow
+          # of its own for a dest to overwrite: its README says which of its
+          # files are the fleet's standard files.
           EXCLUDE=".github prospector-sprite-template glyph-usage-example glyph-monorepo-usage-example"
 
           # The read-back step re-checks these same lists; hand it the ONE
