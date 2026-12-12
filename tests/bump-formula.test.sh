@@ -159,5 +159,320 @@ else
   fail "refusal names the source version, not the resource's"
 fi
 
+# --- The copy: SOURCE_PATH set (t-nxgf) ---------------------------------------
+# Each case builds its own tarballs in the shape GitHub serves (one top directory,
+# <repo>-<tag without its v>) into a fresh STUB_DIR. The tag's tarball goes to the
+# script as SOURCE_TARBALL; any other release is fetched through curl, which a
+# stub first in PATH answers from the same directory, logging every url, so a
+# case can assert what was downloaded and that nothing was.
+ZEROSHA="0000000000000000000000000000000000000000000000000000000000000000"
+SRC_PATH="packaging/homebrew/facet.rb"
+FETCH_V1="https://github.com/akira-toriyama/facet/archive/refs/tags/v1.0.0.tar.gz"
+A='bin.install "facet"'
+B='bin.install "facet", "facet-helper"' # a release changes the body
+C='bin.install "facet" # edited in the tap'
+stub_bin="$(mktemp -d)"
+trap 'rm -rf "$stub_bin"' EXIT
+cat >"$stub_bin/curl" <<'STUB'
+#!/usr/bin/env bash
+out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+echo "$url" >>"$STUB_DIR/curl.log"
+tag="${url##*/}"; tag="${tag%.tar.gz}"
+[ -f "$STUB_DIR/$tag.tgz" ] || exit 22 # curl -f's exit on an HTTP error
+cp "$STUB_DIR/$tag.tgz" "$out"
+STUB
+chmod +x "$stub_bin/curl"
+
+# formula <url tag> <sha> <install line> [<line after sha256>]
+formula() {
+  printf '%s\n' 'class Facet < Formula' \
+    '  homepage "https://github.com/akira-toriyama/facet"' \
+    "  url \"https://github.com/akira-toriyama/facet/archive/refs/tags/$1.tar.gz\"" \
+    "  sha256 \"$2\""
+  [ -z "${4:-}" ] || printf '%s\n' "$4"
+  printf '%s\n' '  license "MIT"' '' '  def install' "    $3" '  end' 'end'
+}
+# tarball <tag> [<file to put at SRC_PATH>] — writes $STUB_DIR/<tag>.tgz
+tarball() {
+  local tree top
+  tree="$(mktemp -d)"; top="facet-${1#v}"
+  mkdir -p "$tree/$top/packaging/homebrew"
+  echo "facet" >"$tree/$top/README.md"
+  [ -z "${2:-}" ] || cp "$2" "$tree/$top/$SRC_PATH"
+  tar -czf "$STUB_DIR/$1.tgz" -C "$tree" "$top"
+  rm -rf "$tree"
+}
+# src_case — a fresh STUB_DIR and an empty WORK; the case writes both.
+src_case() {
+  STUB_DIR="$(mktemp -d)"; : >"$STUB_DIR/curl.log"; WORK="$STUB_DIR/tap.rb"
+  export STUB_DIR
+}
+# release <tag> <url tag> <sha> <install line> [<line after sha256>] — the tag's
+# tarball holding a source
+release() {
+  formula "$2" "$3" "$4" "${5:-}" >"$STUB_DIR/src.rb"; tarball "$1" "$STUB_DIR/src.rb"
+}
+# tap <formula args…> — writes WORK, and a copy to compare against for "untouched"
+tap() {
+  formula "$@" >"$WORK"; cp "$WORK" "$STUB_DIR/before.rb"
+}
+# run_src <tag> <allow_downgrade> <discard> — SOURCE_TARBALL is $STUB_DIR/<tag>.tgz
+run_src() {
+  OUT="$(PATH="$stub_bin:$PATH" TAG="$1" NEW_SHA="$NEWSHA" \
+         REPO=akira-toriyama/facet FORMULA=facet ALLOW_DOWNGRADE="$2" \
+         DISCARD_TAP_EDITS="$3" SOURCE_PATH="$SRC_PATH" \
+         SOURCE_TARBALL="$STUB_DIR/$1.tgz" bash "$script" "$WORK" 2>&1)"; RC=$?
+}
+untouched() { cmp -s "$WORK" "$STUB_DIR/before.rb"; }
+became() { formula "$@" >"$STUB_DIR/want.rb"; cmp -s "$WORK" "$STUB_DIR/want.rb"; }
+fetched() { [ "$(cat "$STUB_DIR/curl.log")" = "$1" ]; }
+src_pass() { pass "$1"; rm -rf "$STUB_DIR"; }
+src_fail() { fail "$1"; rm -rf "$STUB_DIR"; }
+
+src_case; tap v2.0.0 "$NEWSHA" "$A"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
+run_src v2.0.0 false false
+if [ "$RC" -eq 0 ] && untouched && fetched "" \
+  && printf '%s' "$OUT" | grep -q "already matches"; then
+  src_pass "copy: the tap already holds the tag's copy — no-op"
+else
+  src_fail "copy: the tap already holds the tag's copy — no-op"
+fi
+
+src_case; tap v1.0.0 "$OLDSHA" "$A"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
+run_src v2.0.0 false false
+if [ "$RC" -eq 0 ] && became v2.0.0 "$NEWSHA" "$A" && fetched ""; then
+  src_pass "copy: a release that leaves the body alone moves url+sha, fetching nothing"
+else
+  src_fail "copy: a release that leaves the body alone moves url+sha, fetching nothing"
+fi
+
+# The base release's placeholder (v3.0.0, wand's today) differs from the tag's
+# (v0.0.0): a placeholder's value must never read as an edit.
+src_case; tap v1.0.0 "$OLDSHA" "$A"
+formula v3.0.0 "$ZEROSHA" "$A" >"$STUB_DIR/base.rb"; tarball v1.0.0 "$STUB_DIR/base.rb"
+release v2.0.0 v0.0.0 "$ZEROSHA" "$B"
+run_src v2.0.0 false false
+if [ "$RC" -eq 0 ] && became v2.0.0 "$NEWSHA" "$B" && fetched "$FETCH_V1"; then
+  src_pass "copy: a body change reaches a tap that carries no edits of its own"
+else
+  src_fail "copy: a body change reaches a tap that carries no edits of its own"
+fi
+
+# The release rewrites the very line the tap edited: a conflict in the merge.
+src_case; tap v1.0.0 "$OLDSHA" "$C"
+formula v0.0.0 "$ZEROSHA" "$A" >"$STUB_DIR/base.rb"; tarball v1.0.0 "$STUB_DIR/base.rb"
+release v2.0.0 v0.0.0 "$ZEROSHA" "$B"
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched && fetched "$FETCH_V1" \
+  && printf '%s' "$OUT" | grep -qF "+    $C" \
+  && printf '%s' "$OUT" | grep -q "at or next to edits made in the tap"; then
+  src_pass "copy: an edit made in the tap is refused and shown, formula untouched"
+else
+  src_fail "copy: an edit made in the tap is refused and shown, formula untouched"
+fi
+
+# The refusal's own advice, followed: the edit moved into the source, in a
+# release that also changes another line. The tap still points at v1.0.0, whose
+# source lacks the edit, so comparing with v1.0.0 alone would refuse forever.
+DEP='  depends_on macos: :tahoe'
+src_case; tap v1.0.0 "$OLDSHA" "$C"
+formula v0.0.0 "$ZEROSHA" "$A" >"$STUB_DIR/base.rb"; tarball v1.0.0 "$STUB_DIR/base.rb"
+release v2.0.1 v0.0.0 "$ZEROSHA" "$C" "$DEP"
+run_src v2.0.1 false false
+if [ "$RC" -eq 0 ] && became v2.0.1 "$NEWSHA" "$C" "$DEP" && fetched "$FETCH_V1"; then
+  src_pass "copy: an edit moved into the source clears the refusal, other changes and all"
+else
+  src_fail "copy: an edit moved into the source clears the refusal, other changes and all"
+fi
+
+# The edit moved into the source, and the line right above it reworded in the
+# same release: the merge conflicts, so the copy is refused although it holds
+# the edit. The refusal must say that it cannot tell, and name the way through.
+src_case; tap v1.0.0 "$OLDSHA" "$C"
+formula v0.0.0 "$ZEROSHA" "$A" >"$STUB_DIR/base.rb"; tarball v1.0.0 "$STUB_DIR/base.rb"
+formula v0.0.0 "$ZEROSHA" "$C" | sed 's/^  def install$/  def install # reworded/' >"$STUB_DIR/src.rb"
+tarball v2.0.0 "$STUB_DIR/src.rb"
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched \
+  && printf '%s' "$OUT" | grep -q "at or next to edits made in the tap" \
+  && printf '%s' "$OUT" | grep -qF "+  def install # reworded" \
+  && printf '%s' "$OUT" | grep -q "If the copy holds every edit above, re-run with discard-tap-edits: true"; then
+  src_pass "copy: an edit moved into the source next to another change is refused as a conflict"
+else
+  src_fail "copy: an edit moved into the source next to another change is refused as a conflict"
+fi
+
+# A release that changes another line and not the edited one merges without a
+# conflict, yet the merge adds the edit back: the copy lacks it.
+src_case; tap v1.0.0 "$OLDSHA" "$C"
+formula v0.0.0 "$ZEROSHA" "$A" >"$STUB_DIR/base.rb"; tarball v1.0.0 "$STUB_DIR/base.rb"
+release v2.0.0 v0.0.0 "$ZEROSHA" "$A" "$DEP"
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched && printf '%s' "$OUT" | grep -qF "+    $C" \
+  && printf '%s' "$OUT" | grep -q "the copy would drop edits made in the tap" \
+  && printf '%s' "$OUT" | grep -q "discard-tap-edits: true to drop them"; then
+  src_pass "copy: a release that changes other lines but lacks the edit is refused"
+else
+  src_fail "copy: a release that changes other lines but lacks the edit is refused"
+fi
+
+src_case; tap v1.0.0 "$OLDSHA" "$C"; release v2.0.0 v0.0.0 "$ZEROSHA" "$B"
+run_src v2.0.0 false true
+if [ "$RC" -eq 0 ] && became v2.0.0 "$NEWSHA" "$B" && fetched ""; then
+  src_pass "copy: discard-tap-edits overwrites the edit without fetching the base"
+else
+  src_fail "copy: discard-tap-edits overwrites the edit without fetching the base"
+fi
+
+src_case; tap v1.0.0 "$OLDSHA" "$A"; tarball v1.0.0
+release v2.0.0 v0.0.0 "$ZEROSHA" "$B"
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched && fetched "$FETCH_V1" \
+  && printf '%s' "$OUT" | grep -q "holds no file $SRC_PATH at v1.0.0" \
+  && printf '%s' "$OUT" | grep -qF "+    $B"; then
+  src_pass "copy: a base release without the file (the first copy) is refused"
+else
+  src_fail "copy: a base release without the file (the first copy) is refused"
+fi
+
+src_case; tap v1.0.0 "$OLDSHA" "$A"; tarball v2.0.0
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched \
+  && printf '%s' "$OUT" | grep -q "holds no file $SRC_PATH at v2.0.0"; then
+  src_pass "copy: a tag without the file fails, formula untouched"
+else
+  src_fail "copy: a tag without the file fails, formula untouched"
+fi
+
+src_case; tap v1.0.0 "$OLDSHA" "$A"; release v0.9.0 v0.0.0 "$ZEROSHA" "$B"
+run_src v0.9.0 false false
+if [ "$RC" -eq 1 ] && untouched && fetched "" \
+  && printf '%s' "$OUT" | grep -q "Refusing to move facet BACKWARD (v1.0.0 → v0.9.0)"; then
+  src_pass "copy: a backward move is refused before anything is compared"
+else
+  src_fail "copy: a backward move is refused before anything is compared"
+fi
+
+# The same backward move with the body left alone: the strip comparison alone
+# would write it, so only a refusal that runs first keeps the tap where it is.
+src_case; tap v1.0.0 "$OLDSHA" "$A"; release v0.9.0 v0.0.0 "$ZEROSHA" "$A"
+run_src v0.9.0 false false
+if [ "$RC" -eq 1 ] && untouched \
+  && printf '%s' "$OUT" | grep -q "Refusing to move facet BACKWARD (v1.0.0 → v0.9.0)"; then
+  src_pass "copy: a backward move of an unchanged body is refused"
+else
+  src_fail "copy: a backward move of an unchanged body is refused"
+fi
+
+# The tap already points at TAG, so the base is the tag's own copy: comparing
+# with it must not download anything.
+src_case; tap v2.0.0 "$NEWSHA" "$C"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched && fetched "" \
+  && printf '%s' "$OUT" | grep -qF "+    $C"; then
+  src_pass "copy: same tag, an edit in the tap is refused against the tag's own copy"
+else
+  src_fail "copy: same tag, an edit in the tap is refused against the tag's own copy"
+fi
+
+src_case; tap v1.0.0 "$OLDSHA" "$A"
+formula v0.0.0 "$ZEROSHA" "$A" | sed 's#akira-toriyama/facet/archive#akira-toriyama/OTHER/archive#' >"$STUB_DIR/src.rb"
+tarball v2.0.0 "$STUB_DIR/src.rb"
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched \
+  && printf '%s' "$OUT" | grep -q "tarball URL missing in $SRC_PATH at v2.0.0"; then
+  src_pass "copy: a source whose url names another repo fails the assert, formula untouched"
+else
+  src_fail "copy: a source whose url names another repo fails the assert, formula untouched"
+fi
+
+src_case; tap v1.0.0 "$OLDSHA" "$A" "  revision 1"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
+run_src v2.0.0 false false
+if [ "$RC" -eq 0 ] && became v2.0.0 "$NEWSHA" "$A" && fetched ""; then
+  src_pass "copy: a revision the tap added is dropped on a new tag"
+else
+  src_fail "copy: a revision the tap added is dropped on a new tag"
+fi
+
+src_case; tap v2.0.0 "$NEWSHA" "$A" "  revision 1"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
+run_src v2.0.0 false false
+if [ "$RC" -eq 0 ] && untouched && fetched "" \
+  && printf '%s' "$OUT" | grep -q "already at v2.0.0"; then
+  src_pass "copy: a revision the tap added at the same tag is kept (no-op)"
+else
+  src_fail "copy: a revision the tap added at the same tag is kept (no-op)"
+fi
+
+# Same tag, same body, another sha256 (GitHub served a re-cut tarball): the url
+# alone already names the tag, so only the sha half of the no-op test sees it.
+src_case; tap v2.0.0 "$OLDSHA" "$A"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
+run_src v2.0.0 false false
+if [ "$RC" -eq 0 ] && became v2.0.0 "$NEWSHA" "$A" && fetched ""; then
+  src_pass "copy: same tag with another sha256 writes the new sha256"
+else
+  src_fail "copy: same tag with another sha256 writes the new sha256"
+fi
+
+src_case; tap v1.0.0 "$OLDSHA" "$A"; release v2.0.0 v0.0.0 "$ZEROSHA" "$B"
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched && fetched "$FETCH_V1" \
+  && printf '%s' "$OUT" | grep -q "cannot download akira-toriyama/facet v1.0.0" \
+  && printf '%s' "$OUT" | grep -qF "+    $B" \
+  && printf '%s' "$OUT" | grep -q "re-run with discard-tap-edits: true"; then
+  src_pass "copy: a failed download of the base fails, formula untouched"
+else
+  src_fail "copy: a failed download of the base fails, formula untouched"
+fi
+
+# A header that shows the placeholders quotes both lines. Only the formula's own
+# url and sha256 statements may take the new values; filling the comment would
+# leave the real lines at their placeholders, and the asserts would still pass.
+hdr() {
+  printf '%s\n' "# Placeholders that update-tap fills:" \
+    "#   url \"https://github.com/akira-toriyama/facet/archive/refs/tags/v0.0.0.tar.gz\"" \
+    "#   sha256 \"$ZEROSHA\""
+}
+src_case; { hdr; formula v1.0.0 "$OLDSHA" "$A"; } >"$WORK"; cp "$WORK" "$STUB_DIR/before.rb"
+{ hdr; formula v0.0.0 "$ZEROSHA" "$A"; } >"$STUB_DIR/src.rb"; tarball v2.0.0 "$STUB_DIR/src.rb"
+run_src v2.0.0 false false
+{ hdr; formula v2.0.0 "$NEWSHA" "$A"; } >"$STUB_DIR/want.rb"
+if [ "$RC" -eq 0 ] && cmp -s "$WORK" "$STUB_DIR/want.rb" && fetched ""; then
+  src_pass "copy: a comment that quotes the url and sha256 lines is left alone"
+else
+  src_fail "copy: a comment that quotes the url and sha256 lines is left alone"
+fi
+
+src_case
+formula v1.0.0 "$OLDSHA" "$A" | sed 's#akira-toriyama/facet/archive#akira-toriyama/OTHER/archive#' >"$WORK"
+cp "$WORK" "$STUB_DIR/before.rb"
+release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
+run_src v2.0.0 false false
+if [ "$RC" -eq 1 ] && untouched && fetched "" \
+  && printf '%s' "$OUT" | grep -q "names no akira-toriyama/facet release tarball"; then
+  src_pass "copy: a tap formula that points at no release of the repo is refused"
+else
+  src_fail "copy: a tap formula that points at no release of the repo is refused"
+fi
+
+# A variable left unset must fail. This bites under macOS /bin/bash 3.2 only
+# (posix-portability): there a set -u stop after the script's EXIT trap exists
+# exits 0, so without the check at the script's head this backward move, which
+# meets ALLOW_DOWNGRADE first in the refusal, reports success.
+WORK="$(mktemp)"; cp "$fixtures/plain.rb" "$WORK"
+OUT="$(unset ALLOW_DOWNGRADE; TAG=v0.9.0 NEW_SHA="$NEWSHA" REPO=akira-toriyama/facet \
+       FORMULA=facet bash "$script" "$WORK" 2>&1)"; RC=$?
+if [ "$RC" -ne 0 ] && diff -q "$WORK" "$fixtures/plain.rb" >/dev/null; then
+  pass "an unset ALLOW_DOWNGRADE fails, formula untouched"
+else
+  fail "an unset ALLOW_DOWNGRADE fails, formula untouched"
+fi
+
 [ "$fails" -eq 0 ] || { echo "$fails bump-formula case(s) failed"; exit 1; }
 echo "all bump-formula cases passed"

@@ -3,8 +3,10 @@ name: update-tap
 # Reusable Homebrew-tap bumper, called by each app repo's thin caller
 # workflow. When the caller publishes a Release (or is manually
 # dispatched), this bumps the formula at akira-toriyama/homebrew-tap to
-# that tag + the fresh source-tarball sha256. Idempotent — re-running on
-# the same tag is a no-op when the formula already matches.
+# that tag + the fresh source-tarball sha256 — or, with formula-source,
+# replaces it with the caller's own copy of the formula at that tag (below).
+# Idempotent — re-running on the same tag is a no-op when the formula already
+# matches.
 #
 # The logic lived byte-near-identical in facet / halo / perch / wand; it now
 # lives here once and they only `uses:` this file. chord and glance converged
@@ -13,7 +15,41 @@ name: update-tap
 # See docs/release-tap-unification.md.
 # This reusable is the BEST common form: pull-rebase retry, a 5-min timeout,
 # repo-qualified first-match seds and a no-downgrade guard are baked in for
-# everyone; the only knobs are the formula name and an explicit rollback opt-in.
+# everyone; the knobs are the formula name, the path of the formula's source,
+# and two explicit opt-ins (a rollback, discarding edits made in the tap).
+#
+# formula-source (t-nxgf) makes a file in the caller's repo the source of its
+# formula, so a formula change ships with the release that needs it, not in a
+# tap PR after it. The file is the whole formula, with placeholders where the
+# tap's copy holds the release's values:
+#
+#   url "https://github.com/<owner>/<repo>/archive/refs/tags/v0.0.0.tar.gz"
+#   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+#
+# The url must name the caller's own repo: the copy fails on any other. Each run
+# reads the file out of the release tag's source tarball, the bytes the sha256
+# is computed from (never a later ref), and writes it over Formula/<formula>.rb
+# with url and sha256 filled. An edit made in the tap is a difference between
+# the tap's formula and the source at the release the tap's formula points at.
+# When the tag's file lacks such an edit, the run refuses, leaves the tap
+# untouched and prints the edits. Move them into the source and release again,
+# or drop them with discard-tap-edits. When the release also changes a line at
+# or next to an edit, the run cannot tell whether the tag's file holds the edit
+# and says so; if the printed lines show that it does, pass discard-tap-edits.
+# A fix to the formula alone ships as a release of the app. Dispatching the
+# caller with the same tag runs that tag's copy again: after a failed push, or
+# with discard-tap-edits to put the tag's file back over edits made in the tap.
+#
+# An app moves over in one release: add the file as the tap's formula reads,
+# url and sha256 at placeholders, and set formula-source. That copy differs
+# from the tap's formula in url and sha256 only, so it passes; change the file
+# in a later release. A first file that differs in more is refused, because the
+# release the tap's formula points at holds no file to tell the tap's edits
+# from.
+#
+# allow-downgrade and discard-tap-edits are not dispatch inputs of the caller
+# skeleton below. To use one, pass it from a temporary branch of the caller and
+# dispatch the caller on that branch once.
 #
 # Cross-repo write needs a credential (GITHUB_TOKEN can only touch the caller
 # repo). The credential is the tap's WRITE deploy key, passed as the caller
@@ -38,6 +74,7 @@ name: update-tap
 #       with:
 #         formula: facet
 #         tag: ${{ github.event.inputs.tag || '' }}
+#         formula-source: packaging/homebrew/facet.rb   # optional, see above
 #       secrets:
 #         HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
 
@@ -55,6 +92,16 @@ on:
         default: ""
       allow-downgrade:
         description: "Permit bumping the formula BACKWARD (e.g. rolling back a bad release). Default false — a backward move is refused."
+        required: false
+        type: boolean
+        default: false
+      formula-source:
+        description: "Path of the formula's source in the caller's repo (e.g. packaging/homebrew/facet.rb): copy it from the tag over the tap's formula. Empty → move url and sha256 only."
+        required: false
+        type: string
+        default: ""
+      discard-tap-edits:
+        description: "With formula-source: write the copy even when it drops edits made in the tap's formula (differences from the source at the release that formula points at). Default false — such a copy is refused."
         required: false
         type: boolean
         default: false
@@ -149,8 +196,12 @@ jobs:
       # self-test can table-test it (t-kve5). It mutates the checked-out
       # tap/Formula/<name>.rb in place; the git commit/push half stays below,
       # where the fake-tap fixture a runtime smoke would need is out of scope.
+      # `$/` resolves to this repository at the commit the caller's pin
+      # resolved this reusable to (go-bite.yml says where that was measured):
+      # the composite never drifts from the reusable, and a caller that pins a
+      # branch of this repository runs that branch's composite too.
       - name: Bump Formula (mutate)
-        uses: akira-toriyama/.github/actions/bump-formula@v2
+        uses: $/actions/bump-formula
         with:
           formula-path: tap/Formula/${{ inputs.formula }}.rb
           tag: ${{ steps.tag.outputs.tag }}
@@ -158,6 +209,10 @@ jobs:
           repo: ${{ github.repository }}
           formula: ${{ inputs.formula }}
           allow-downgrade: ${{ inputs.allow-downgrade }}
+          source-path: ${{ inputs.formula-source }}
+          # Downloaded by the sha step into the workspace root.
+          source-tarball: src.tgz
+          discard-tap-edits: ${{ inputs.discard-tap-edits }}
 
       - name: Commit + push tap (only if changed)
         env:

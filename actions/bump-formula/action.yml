@@ -3,6 +3,10 @@ description: >-
   Mutate a Homebrew formula file in place to a new tag + source sha256
   (repo-qualified, first-match-only rewrite; drops a stale revision; refuses a
   backward move unless allow-downgrade, and a refusal leaves the file untouched).
+  With source-path, replace the formula with the copy the repo holds at that
+  path in the tag's source tarball instead, filled the same way; a copy that
+  would drop an edit made in the formula at formula-path is refused unless
+  discard-tap-edits (t-nxgf).
   The pure file-mutation half of update-tap.yml, extracted so self-test can
   table-test it; the git commit/push half stays in the reusable. See t-kve5.
 
@@ -26,6 +30,18 @@ inputs:
     description: "'true' permits a backward move (rollback); else a backward move is refused."
     required: false
     default: "false"
+  source-path:
+    description: "The formula's path inside repo (e.g. packaging/homebrew/facet.rb): copy it from source-tarball. Empty → move url and sha256 only."
+    required: false
+    default: ""
+  source-tarball:
+    description: "The tag's source tarball, the one sha was computed from. Read only with source-path."
+    required: false
+    default: ""
+  discard-tap-edits:
+    description: "'true' writes the copy even when it drops edits made in the formula at formula-path; else such a copy is refused. Read only with source-path."
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -39,5 +55,8 @@ runs:
         REPO: ${{ inputs.repo }}
         FORMULA: ${{ inputs.formula }}
         ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade }}
+        SOURCE_PATH: ${{ inputs.source-path }}
+        SOURCE_TARBALL: ${{ inputs.source-tarball }}
+        DISCARD_TAP_EDITS: ${{ inputs.discard-tap-edits }}
         FORMULA_PATH: ${{ inputs.formula-path }}
       run: bash "$GITHUB_ACTION_PATH/bump-formula.sh" "$FORMULA_PATH"

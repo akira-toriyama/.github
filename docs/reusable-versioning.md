@@ -82,9 +82,7 @@ New callers copy the `@v2` skeleton from each reusable's header comment. Where
 the Distribution column in [`README.md`](../README.md) names fleet-sync, the
 caller moves to a new major through its canonical copy in [`fleet/`](../fleet/)
 and `fleet-sync`; every other caller, of a reusable or of a composite action,
-moves per repo. One caller lives in this repo: `update-tap.yml` calls
-`actions/bump-formula` at `@v2`, so whoever cuts `v3` moves that line to `@v3`
-by hand.
+moves per repo.
 
 ## Notes
 

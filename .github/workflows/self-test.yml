@@ -33,7 +33,7 @@ name: self test
 #                 swift-format run via `uses: $/`. update-tap's formula-mutation
 #                 half (actions/bump-formula) is EXTRACTED into a composite and
 #                 table-tested: bump-formula-test runs the real .sh over a case
-#                 table, bump-formula-smoke runs the composite wrapper once.
+#                 table, bump-formula-smoke runs the composite wrapper.
 #                 Its I/O half — the tap git push — and fleet-sync stay lint-only:
 #                 a runtime smoke there needs a heavy fixture (fake tap / fleet),
 #                 deliberately out of scope. And because a reusable skip-passes on
@@ -313,6 +313,37 @@ jobs:
           fi
           grep -q "github.com/akira-toriyama/facet/archive/refs/tags/v1.0.0.tar.gz" tests/fixtures/tap/plain.rb
           grep -q 'sha256 "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' tests/fixtures/tap/plain.rb
+      # The three inputs of the copy (t-nxgf), which neither run above routes.
+      # The tarball is built here in the shape GitHub serves, one top directory,
+      # with with-head.rb at source-path. discard-tap-edits keeps the run off the
+      # network: without it the copy downloads the facet release plain.rb points
+      # at, to look for edits made in plain.rb.
+      - name: Build a source tarball that holds a formula
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/src/facet-3.0.0/packaging/homebrew"
+          cp tests/fixtures/tap/with-head.rb "$RUNNER_TEMP/src/facet-3.0.0/packaging/homebrew/facet.rb"
+          tar -czf "$RUNNER_TEMP/src.tgz" -C "$RUNNER_TEMP/src" facet-3.0.0
+      - name: Run the composite a third time, copying the formula
+        uses: $/actions/bump-formula
+        with:
+          formula-path: tests/fixtures/tap/plain.rb
+          tag: v3.0.0
+          sha: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+          repo: akira-toriyama/facet
+          formula: facet
+          source-path: packaging/homebrew/facet.rb
+          source-tarball: ${{ runner.temp }}/src.tgz
+          discard-tap-edits: "true"
+      # The head line is in with-head.rb and not in plain.rb, so only the copy
+      # can put it there: its presence proves that source-path and
+      # source-tarball reached the script.
+      - name: Assert the copy wrote the tarball's formula over the fixture
+        run: |
+          set -euo pipefail
+          grep -q 'head "https://github.com/akira-toriyama/facet.git", branch: "main"' tests/fixtures/tap/plain.rb
+          grep -q "github.com/akira-toriyama/facet/archive/refs/tags/v3.0.0.tar.gz" tests/fixtures/tap/plain.rb
+          grep -q 'sha256 "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"' tests/fixtures/tap/plain.rb
 
   # RUN the pin extractor over a case table (the real .sh). glyph-pin-audit.yml
   # reads every workflow in every owned repo through this script, and it is the only
