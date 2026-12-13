@@ -29,18 +29,6 @@ point to it.
    copy that rots against the original. Existing stored translations are
    **deleted**, not maintained.
 
-   **Exception — declared review copies** (ruled 2026-08-25). A repo may, by
-   explicit per-repo decision, keep a **non-canonical translation for a human
-   reader**, provided its opening lines are a header declaring the terms: the
-   original is canonical, the copy is updated **only on the user's
-   instruction** (never in the same change as the original), and it may
-   therefore **lag** — staleness is tolerated, declared, and pinned to the
-   base commit of the original it renders. Invention is not tolerated: a copy
-   that states a rule its original does not is a defect, however fresh it is.
-   A declared copy is not a canonical surface, so the language matrix below
-   does not judge it. The reference shape is the header on the `*.ja.md`
-   files in `projects` (an HTML comment naming the original, the base commit,
-   and the no-co-update rule).
 4. **Stale docs are a cost, not a gap.** Anything that *can* drift is either
    bound by a machine guard (a drift check, a generated block) or removed. A
    check that keeps a claim honest is worth more than the claim written twice.
@@ -72,12 +60,10 @@ path first** — a tracked basename containing `.ja.`, or a README carrying a
 language suffix (`README.en.md`, `README_ja.md`: two letters, an optional
 region or script, then one of the extensions the check lists, `.md` first —
 so the pair that keeps the English in the suffixed file is held too), fails
-the PR unless the file's first ten lines carry the declared-review-copy header
-(principle 3's exception): the gate greps that head for the declaration's
-load-bearing words — 和訳, 正本, 基準 — and reads nothing else of the content.
+the PR.
 Should a file whose *canonical* language is Japanese ever be wanted, name it
-outside those patterns (e.g. `docs/design-jp/…`) — the gate reads names and a
-declared head, never the body, on purpose. Deeper code-first
+outside those patterns (e.g. `docs/design-jp/…`) — the gate reads names,
+never the content, on purpose. Deeper code-first
 cleanup is **opportunistic** — done as each repo is touched, not as a separate
 campaign — so a repo is never blocked on a full rewrite to drop a stale
 translation. Each repo's `CLAUDE.md` gains a one-line pointer to this policy as

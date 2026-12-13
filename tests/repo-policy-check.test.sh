@@ -84,51 +84,6 @@ canonical Japanese, escape-hatch naming
 EOF
 run_case "ja look-alikes and the -jp escape hatch are clean" 0 "repo-policy: clean"
 
-# The declared-review-copy exception (doc-consistency-policy, ruled
-# 2026-08-25): a .ja. file whose first ten lines carry all three header words
-# (和訳 / 正本 / 基準) is a declared non-canonical copy, not a violation. The
-# fixture is the verbatim header shape from akira-toriyama/projects.
-repo ja-declared
-add_file "docs/guide.ja.md" <<'EOF'
-<!--
-この文書は docs/guide.md（英語・正本）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ 6ec65d76。
-同時更新はしない — 人間の指示があった時に、基準 commit からの差分を訳して基準を進める。
--->
-
-# ガイド
-EOF
-run_case "a declared review copy is clean" 0 "repo-policy: clean"
-
-# A partial declaration is not one: without the base-commit word the copy has
-# no pin to lag against, so it still reads as a parallel translation.
-repo ja-partial-header
-add_file "docs/guide.ja.md" <<'EOF'
-<!-- この文書は docs/guide.md（正本）の和訳です。 -->
-# ガイド
-EOF
-run_case "a header without the base-commit pin is still a violation" 1 \
-  'docs/guide\.ja\.md: translation file'
-
-# The ten-line window is the contract — a declaration buried below it does
-# not count (a header is a header because it opens the file).
-repo ja-buried-header
-add_file "docs/guide.ja.md" <<'EOF'
-# ガイド
-1
-2
-3
-4
-5
-6
-7
-8
-9
-<!-- 和訳・正本は英語版・基準: 英語版 @ 6ec65d76 -->
-EOF
-run_case "a declaration below the first ten lines does not count" 1 \
-  'docs/guide\.ja\.md: translation file'
-
 # An UNTRACKED translation file is invisible: the check reads git ls-files,
 # never the working tree (scratch files must not fail CI).
 repo ja-untracked
@@ -218,28 +173,16 @@ only a README gets the shape: the stem must be README itself
 EOF
 add_file "docs/policy.md" <<'EOF'
 The rule's own prose names README.ja.md and README.en.md; the check reads
-paths and a flagged file's head, never the tree's content.
+paths, never the tree's content.
 EOF
 run_case "README look-alikes, two-letter file types and prose mentions are clean" 0 "repo-policy: clean"
 
-# The carve-out is the header's, not the name's: a declared review copy
-# passes under the second shape as it does under the first.
-repo readme-declared
-add_file "README_ja.md" <<'EOF'
-<!--
-この文書は README.md（英語・正本）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ 6ec65d76。
--->
-EOF
-run_case "a declared review copy named by the README shape is clean" 0 "repo-policy: clean"
-
-# A path git would quote hides neither shape. Listed newline-separated, a
-# path with a non-ASCII byte, a double quote or a backslash comes out quoted
-# and escaped: the suffixed README then matched nothing, and a declared
-# copy's head could not be opened, so it failed. Two repos, because in one
-# the two errors cancel into the expected count. quotePath is pinned in each
-# fixture: with a developer's global quotePath=false the non-ASCII half
-# would pass whatever the script does (the quote and the backslash would not).
+# A path git would quote does not hide the README shape. Listed
+# newline-separated, a path with a non-ASCII byte, a double quote or a
+# backslash comes out quoted and escaped, and the suffixed README then matched
+# nothing. quotePath is pinned in the fixture: with a developer's global
+# quotePath=false the non-ASCII case would pass whatever the script does (the
+# quote and the backslash would not).
 repo quoted-path-readme
 git -C "$casedir" config core.quotePath true
 add_file "ドキュメント/README.en.md" <<'EOF'
@@ -253,21 +196,6 @@ add_file 'back\slash/README.en.md' <<'EOF'
 EOF
 run_case "a path git would quote does not hide a suffixed README" 1 \
   'repo-policy: 3 violation'
-
-repo quoted-path-declared
-git -C "$casedir" config core.quotePath true
-add_file 'q"ドキュメント/guide.ja.md' <<'EOF'
-<!--
-この文書は guide.md（英語・正本）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ 6ec65d76。
--->
-EOF
-# The leading space is for `IFS=` on the loop's read: without it the name
-# loses the space, opens no file, and the declared copy fails.
-add_file ' lead/guide.ja.md' <<'EOF'
-<!-- この文書は guide.md（英語・正本）の和訳です。基準: 英語版 @ 6ec65d76。 -->
-EOF
-run_case "a declared review copy at a path git would quote is clean" 0 "repo-policy: clean"
 
 # README.ja.md has both shapes; it is one file and one violation. The second
 # `.ja.` file sits between its two listings, so only a real dedupe counts two.

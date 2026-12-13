@@ -33,16 +33,6 @@
 # takes a name outside both shapes (e.g. docs/design-jp/) — the policy doc
 # records that escape hatch.
 #
-# One carve-out (the policy's declared-review-copy exception, ruled
-# 2026-08-25): a flagged file whose FIRST TEN LINES carry the non-canonical
-# declaration header passes, whichever shape flagged it. The header's
-# load-bearing words — 和訳 (this is a translation), 正本 (the original is
-# canonical), 基準 (pinned to a base commit of the original) — must all
-# appear; an equal-looking parallel translation carries none of them.
-# Reference shape: the header on the *.ja.md files in akira-toriyama/projects.
-# Only the flagged file's own head is read, so the no-content-grep rationale
-# above still holds.
-#
 # Check 2 — a #available/@available(macOS …) gate at or below the repo's own
 # declared floor is dead code: the floor already guarantees the API, so the
 # gate is always-true and its else-branch (the workaround for older macOS) can
@@ -74,25 +64,15 @@ readme_lang='(^|/)readme[._-][a-z]{2}([_-][a-z]{2,4})?\.(md|markdown|mdx|txt|rst
 # NUL-separated from git to the loop: only under -z does git print a path
 # verbatim. A newline-separated listing quotes and escapes any path holding a
 # non-ASCII byte, a double quote, a backslash or a control character — the
-# name then ends in `"`, which the README shape's `$` never matches, and it
-# names no file the header read below can open.
+# name then ends in `"`, which the README shape's `$` never matches.
 tracked() { git -C "$dir" ls-files -z; }
 while IFS= read -r -d '' f; do
-  # Declared review copy: all three header words within the first ten lines.
-  # A missing file (tracked but absent from this tree) reads as undeclared —
-  # fail closed, never silently pass.
-  head10="$(head -n 10 -- "$dir/$f" 2>/dev/null || true)"
-  if printf '%s' "$head10" | grep -q '和訳' \
-    && printf '%s' "$head10" | grep -q '正本' \
-    && printf '%s' "$head10" | grep -q '基準'; then
-    continue
-  fi
   if printf '%s\n' "$f" | LC_ALL=C grep -qE "$ja_infix"; then
-    echo "$f: translation file — the fleet stores no translations; fold the content into the English original, or open it with the declared-review-copy header (docs/doc-consistency-policy.md)"
+    echo "$f: translation file — the fleet stores no translations; fold the content into the English original and delete this file (docs/doc-consistency-policy.md)"
   else
     # Its own wording: here the suffixed file may BE the English text, and
     # "fold it into the English original" would send the reader the wrong way.
-    echo "$f: language-suffixed README — the fleet stores no translations, and the README without a suffix is the English one; move the English text there and delete this file, or open a copy kept for a human reader with the declared-review-copy header (docs/doc-consistency-policy.md)"
+    echo "$f: language-suffixed README — the fleet stores no translations, and the README without a suffix is the English one; move the English text there and delete this file (docs/doc-consistency-policy.md)"
   fi
   violations=$((violations + 1))
 done < <(
