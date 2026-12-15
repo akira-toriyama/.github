@@ -146,7 +146,13 @@ jobs:
           # executable it stops: the six family apps (t-ez8m).
           # A src's git mode is part of the canonical: an executable src lands
           # 100755 and everything else 100644 (scripts/fleet-file-mode.sh).
-          MANIFEST="fleet/task-status.yml:.github/workflows/task-status.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars"
+          # The five fleet/vale* entries are the prose lint (docs/prose-lint.md):
+          # the caller, the .vale.ini it reads, the Fleet style's two rules and
+          # the shared word list. They go to every repo, as one set, except
+          # where HOLD below holds them back. Each repo's own word list
+          # (.github/vale/config/vocabularies/Repo/accept.txt) is not a dest:
+          # it is that repo's file, and this job never writes it.
+          MANIFEST="fleet/task-status.yml:.github/workflows/task-status.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars fleet/vale.yml:.github/workflows/vale.yml fleet/vale.ini:.vale.ini fleet/vale-spelling.yml:.github/vale/Fleet/Spelling.yml fleet/vale-sentence-length.yml:.github/vale/Fleet/SentenceLength.yml fleet/vale-accept.txt:.github/vale/config/vocabularies/Repo/fleet/accept.txt"
 
           # PRUNE: paths to DELETE from every target repo if present — how a canonical
           # is retired. Renaming one (fleet/x.yml -> fleet/y.yml) otherwise leaves the
@@ -203,12 +209,29 @@ jobs:
           # files are the fleet's standard files.
           EXCLUDE=".github prospector-sprite-template glyph-usage-example glyph-monorepo-usage-example"
 
+          # HOLD: canonicals this job does not yet write to one repo
+          # (space-separated `repo:src-glob`; scripts/fleet-held.sh decides).
+          # EXCLUDE takes a repo out for good; HOLD keeps a NEW canonical out
+          # of a repo that is not ready for it yet, and every entry is owed a
+          # removal. The repo's own task names the change that makes it ready,
+          # and its last step is the hub PR that deletes the entry (fleet/README.md,
+          # "Holding a canonical back", has the dispatch that follows it). A
+          # held pair is neither written nor read back as missing: the
+          # read-back counts it as held. tests/fleet-manifest.test.sh fails an entry
+          # whose glob matches no MANIFEST src.
+          #
+          # The Vale set (t-4a9x) waits in four repos whose committed
+          # Markdown still has findings: glyph (t-vxy1), zmk-vfx-lantern
+          # (t-g0fv), canon (t-e4cp) and zmk-vfx-beacon (t-3rdj), all on the
+          # furrow board in akira-toriyama/projects.
+          HOLD="glyph:fleet/vale* zmk-vfx-lantern:fleet/vale* canon:fleet/vale* zmk-vfx-beacon:fleet/vale*"
+
           # The read-back step re-checks these same lists; hand it the ONE
           # definition rather than keeping a second copy to drift
           # (tests/fleet-manifest.test.sh and glyph-pin-rewrite.yml read the
           # assignments above out of this file, which is why they stay shell
           # assignments here and not step or job env).
-          { echo "MANIFEST=$MANIFEST"; echo "PRUNE=$PRUNE"; echo "EXCLUDE=$EXCLUDE"; } >> "$GITHUB_ENV"
+          { echo "MANIFEST=$MANIFEST"; echo "PRUNE=$PRUNE"; echo "EXCLUDE=$EXCLUDE"; echo "HOLD=$HOLD"; } >> "$GITHUB_ENV"
 
           # REUSABLE-COLLISION GUARD. glyph is inside this fleet, and the workflows it
           # ships as reusable DEFINITIONS live at the same kind of path a caller syncs
@@ -319,6 +342,9 @@ jobs:
             changed_pairs=()
             for pair in $MANIFEST $dep_pair; do
               IFS=: read -r src dest probe <<<"$pair"
+              if bash scripts/fleet-held.sh "$HOLD" "$repo" "$src"; then
+                echo "hold: $full $dest"; continue
+              fi
               # A probed entry ships only where EVERY probe path exists at the
               # target's root. 404 is the normal "not this repo"; any other
               # answer is counted like a dependabot probe failure — misreading
@@ -386,7 +412,9 @@ jobs:
 
             for pair in ${fallback_pairs[@]+"${fallback_pairs[@]}"}; do
               IFS=: read -r src dest _ <<<"$pair"
-              destbase="$(basename "$dest")"
+              # A leading dot goes first: `.vale.ini` would otherwise name the
+              # branch fleet-sync/.vale, which git refuses as a ref.
+              destbase="$(basename "$dest")"; destbase="${destbase#.}"
               branch="fleet-sync/${destbase%.*}"
               if ! gh api "repos/$full/git/ref/heads/$branch" >/dev/null 2>/dev/null; then
                 bsha="$(gh api "repos/$full/git/ref/heads/$db" --jq .object.sha)" \
@@ -665,6 +693,8 @@ jobs:
           # is the sync step dying before it defined the list at all.
           [ -n "${PRUNE+defined}" ] || { echo "::error::read-back: PRUNE not inherited from the sync step — refusing a vacuous pass."; exit 1; }
           [ -n "${EXCLUDE:-}" ] || { echo "::error::read-back: EXCLUDE not inherited from the sync step — the hub would be misread as a stale fleet repo."; exit 1; }
+          # HOLD empties as the repos it names get ready, like PRUNE.
+          [ -n "${HOLD+defined}" ] || { echo "::error::read-back: HOLD not inherited from the sync step — a held repo would be misread as stale."; exit 1; }
 
           # Every per-file verdict is also recorded as one JSON line, so the
           # canary-evidence recorder below can quote what was actually READ
@@ -677,7 +707,7 @@ jobs:
             --json name,isFork -q '.[] | select(.isFork==false) | .name' | sort)
           [ "${#REPOS[@]}" -ge 1 ] || { echo "::error::read-back: empty repo list from gh repo list — cannot verify anything."; exit 1; }
 
-          ok=0; pending=0; stale=0; unreadable=0; na=0; audited=0
+          ok=0; pending=0; stale=0; unreadable=0; na=0; held=0; audited=0
           for repo in "${REPOS[@]}"; do
             case " $EXCLUDE " in *" $repo "*) continue;; esac
             if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
@@ -703,6 +733,10 @@ jobs:
 
             for pair in $MANIFEST $dep_pair; do
               IFS=: read -r src dest probe <<<"$pair"
+              if bash scripts/fleet-held.sh "$HOLD" "$repo" "$src"; then
+                record "$full" "$dest" "held"
+                held=$((held + 1)); continue
+              fi
               err="$RUNNER_TEMP/readback.err"
               # A probed canonical is owed only where every probe exists; a
               # probe this step cannot read is unreadable, never "not
@@ -740,7 +774,7 @@ jobs:
               # Missing or different on the default branch, in bytes or in mode:
               # acceptable ONLY as an open PR whose branch carries the canonical
               # bytes at the canonical mode.
-              destbase="$(basename "$dest")"
+              destbase="$(basename "$dest")"; destbase="${destbase#.}"
               branch="fleet-sync/${destbase%.*}"
               branch_tree="$RUNNER_TEMP/readback-branch-tree.json"
               if bjson="$(gh api "repos/$full/contents/$dest?ref=$branch" 2>/dev/null)" \
@@ -794,9 +828,9 @@ jobs:
             done
           done
 
-          echo "read-back: $audited repo(s) verified / ${#REPOS[@]} listed; $ok ok, $pending pending(pr), $stale stale, $unreadable unreadable, $na not-applicable"
+          echo "read-back: $audited repo(s) verified / ${#REPOS[@]} listed; $ok ok, $pending pending(pr), $stale stale, $unreadable unreadable, $na not-applicable, $held held"
           {
-            echo "## read-back: $audited repo(s) — $ok ok, $pending pending (PR), $stale stale, $unreadable unreadable, $na not applicable (probe absent)"
+            echo "## read-back: $audited repo(s) — $ok ok, $pending pending (PR), $stale stale, $unreadable unreadable, $na not applicable (probe absent), $held held (HOLD)"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$stale" -gt 0 ] || [ "$unreadable" -gt 0 ]; then
             echo "::error::read-back: the fleet does NOT hold what this apply run claims ($stale stale, $unreadable unreadable). Success above was a claim; this is the measurement."

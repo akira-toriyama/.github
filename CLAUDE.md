@@ -37,8 +37,10 @@ consumer index.
   `on` / `permissions` / `secrets` — identical to `fleet/task-status.yml`; only the
   top provenance comment differs. Bump the furrow pin in **both**.
   `.github/workflows/self-commit-lint.yml` is the second such twin: its glyph pin
-  must move with `fleet/commit-lint.yml`. Both pairs, and the furrow pin's three
-  scattered call sites, are now checked by
+  must move with `fleet/commit-lint.yml`. The hub's Vale config (`.vale.ini`,
+  `.github/vale/Fleet/*.yml` and the shared word list) is the third: each file
+  is byte-identical to its `fleet/vale-*` canonical. All three, and the furrow
+  pin's three scattered call sites, are now checked by
   [`tests/fleet-manifest.test.sh`](tests/fleet-manifest.test.sh) — the rule used to
   live only in the files' own comments, and drifted anyway.
 - **Fleet-distributed files: edit only the canonical copy in [`fleet/`](fleet/)** —

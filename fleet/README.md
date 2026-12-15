@@ -76,11 +76,27 @@ one) counts that copy stale.
   local-hook assumptions, so it fits hook-less repos too).
 - `repo-policy.yml` → each repo's `.github/workflows/repo-policy.yml` (caller
   stub for the shared [`repo-policy`](../.github/workflows/repo-policy.yml)
-  reusable — the tool-free house-policy PR gate: no translation files
-  (`*.ja.*` paths; [doc-consistency-policy](../docs/doc-consistency-policy.md)),
-  and no `available(macOS …)` gate at or below the repo's own `Package.swift`
-  floor. Repos without a `Package.swift` skip the floor check automatically,
-  so the stub is safe on non-Swift repos).
+  reusable — the tool-free house-policy PR gate: no translation files, and no
+  `available(macOS …)` gate at or below the repo's own `Package.swift` floor.
+  Which file names count as a translation is
+  [`scripts/repo-policy-check.sh`](../scripts/repo-policy-check.sh)'s to say,
+  and why is the [doc-consistency-policy](../docs/doc-consistency-policy.md).
+  Repos without a `Package.swift` skip the floor check automatically, so the
+  stub is safe on non-Swift repos).
+
+- The prose lint, five files that ship as one set
+  ([`docs/prose-lint.md`](../docs/prose-lint.md) has the rules and how to add a
+  word): `vale.yml` → `.github/workflows/vale.yml` (caller stub for the shared
+  [`vale`](../.github/workflows/vale.yml) reusable, which runs Vale over the
+  committed Markdown and fails on any finding), `vale.ini` → `.vale.ini`,
+  `vale-spelling.yml` → `.github/vale/Fleet/Spelling.yml`,
+  `vale-sentence-length.yml` → `.github/vale/Fleet/SentenceLength.yml`, and
+  `vale-accept.txt` → `.github/vale/config/vocabularies/Repo/fleet/accept.txt`
+  (the shared word list). Each repo's own word list,
+  `.github/vale/config/vocabularies/Repo/accept.txt`, is that repo's file and is
+  never written. The hub lints itself with byte-identical copies of the four
+  config files, which `tests/fleet-manifest.test.sh` compares. The set is held
+  back from the repos named in `HOLD` (see "Holding a canonical back" below).
 
 - `swift-latest.yml` → `.github/workflows/swift-latest.yml` in each repo whose
   root carries a `Package.swift` (the probe on its `MANIFEST` entry). Caller
@@ -133,14 +149,12 @@ them on the next run.
 merging a canonical is the deploy. It also runs daily (cron `06:00Z`, onboarding
 new repos and repairing drift) and on demand via **Run workflow**.
 
-The scheduled run starts 4–6 h after its cron, every day — measured over
-2026-09-01..14 (starts 10:17Z–12:18Z); the pin workflows queued behind it
-(`glyph-pin-rewrite` 06:20Z, `glyph-pin-audit` 06:30Z, `furrow-pin-audit` 06:45Z)
-are delayed by the same amount and kept their relative order on all 14 days, so
-the cron minute is not the cause and a "daily" apply means "some time that
-afternoon UTC", not 06:00Z. This delay is why the push trigger exists: a merged
-canonical used to wait most of a day for a timer. It is **dormant** until its
-secrets exist:
+GitHub starts a scheduled run when it gets to it, hours after the cron minute
+on a busy day, so a "daily" apply promises a day and not a time of day; the pin
+workflows queued behind it (`glyph-pin-rewrite`, `glyph-pin-audit`,
+`furrow-pin-audit`) wait the same way. That wait is why the push trigger
+exists: a merged canonical used to wait most of a day for a timer. It is
+**dormant** until its secrets exist:
 
 | Secret (on this `.github` repo) | What it is |
 |---|---|
@@ -149,6 +163,23 @@ secrets exist:
 | `HOMEBREW_TAP_DEPLOY_KEY` | private half of `homebrew-tap`'s **write deploy key** — the cask-push credential every releasing repo uses (t-6bhz). Fanned out to each repo whose release-channel workflow (`release.yml`, `update-tap.yml`, or `goreleaser.yml`) references it. No expiry by design: a deploy key has no rotation calendar to miss, and a leak grants git push to the one tap repo, not an account-scoped API surface. |
 
 Manual runs **default to dry-run** (log only). Use `only-repo` to target one repo.
+
+## Holding a canonical back
+
+`EXCLUDE` in `fleet-sync.yml` takes a repo out of the fleet for good. `HOLD`
+keeps a new canonical out of a repo that is not ready for it yet, for example a
+lint whose findings that repo has not fixed. An entry is `repo:src-glob`
+(`canon:fleet/vale*`), matched by
+[`scripts/fleet-held.sh`](../scripts/fleet-held.sh). A held file is neither
+written nor counted stale: the read-back reports it as held.
+
+Every entry is owed a removal. The repo's own task names the work that makes it
+ready, and its last step is the hub PR that deletes the entry. That PR changes
+no file under `fleet/`, so its merge starts no apply: dispatch the workflow
+with `only-repo` set to the repo and dry-run off, and the read-back of that run
+confirms the files landed (the daily run would write them too). `HOLD` is a list a
+person edits, not a status: nothing removes an entry by itself, and nothing
+notices one that stayed too long.
 
 ## Notes
 
