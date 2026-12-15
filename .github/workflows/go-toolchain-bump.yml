@@ -35,12 +35,21 @@
 # GitHub for that pair before it writes, so a wrong id fails every landing
 # (its exit 4) and writes nothing.
 #
+# THE SCHEDULE IS THE CANARY, AND ONLY THE CANARY. When the writer was ready
+# (2026-12-15) no repo in the fleet was behind its minor's newest patch, so
+# no canary could be fired by hand: the next Go patch is the first real
+# write. Until then the daily schedule applies to ONE repo, cifail (the
+# `scope` step below), and to no other. A run with nothing to raise prints
+# one `up-to-date:` line and writes nothing. Once a Go patch has gone through
+# cifail — the pull opened, its checks green, merged, the next run on
+# cifail's main green — a pull request of its own removes the limit and adds
+# the push trigger. A dispatch is not limited: it takes its inputs as given.
+#
 # Stages (docs/fleet-change-policy.md): 0 local — the tables. 1 POC — a
-# fleet-wide dry run from main, which reads only (run 49450637296). Stages 2
-# to 4 have not been performed: this file is dispatch-only so that they can
-# run from main (the #245 and #259 shape) — live fire on glyph-livefire, a
-# canary repo, then the fleet. The schedule and the push trigger are added
-# after the canary, in a pull request of their own.
+# fleet-wide dry run from main, which reads only (run 49450637296). 2 live
+# fire on glyph-livefire, both directions, on 2026-12-15 (the run ids are in
+# the t-ernq task body). 3 canary — held by the schedule above; not performed
+# with a real write yet. 4 fleet — not performed.
 
 name: go-toolchain-bump
 
@@ -55,6 +64,10 @@ on:
         description: Limit to a single repo name (optional).
         type: string
         default: ''
+  schedule:
+    # Daily. Go's releases reach proxy.golang.org between 20:30Z and 22:30Z,
+    # and no other hub schedule runs at this minute. Canary only (header).
+    - cron: '30 23 * * *'
 
 concurrency:
   group: go-toolchain-bump
@@ -69,7 +82,32 @@ jobs:
     # API calls and one small download; nothing is cloned. Bounded because
     # cancel-in-progress is false: a wedged run would hold the slot.
     timeout-minutes: 20
+    outputs:
+      # The scope this run resolved, handed to the automerge job below so the
+      # two can never disagree about it.
+      only-repo: ${{ steps.scope.outputs.only-repo }}
     steps:
+      # The one place that says which repos a run may touch. A dispatch takes
+      # its only-repo input as given (empty = the fleet). A schedule is the
+      # canary stage (header): cifail and nothing else. First, before the
+      # checkout, so the automerge job reads a resolved scope even when a later
+      # step of this job fails.
+      - name: Resolve the scope of this run
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          ONLY_REPO: ${{ inputs.only-repo }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "schedule" ]; then ONLY_REPO=cifail; fi
+          # The value becomes a step output: one repo name or nothing, so a
+          # typed input can never add a line to the output file.
+          case "$ONLY_REPO" in
+            *[!A-Za-z0-9._-]*) echo "::error::only-repo is not a repo name: refusing to run."; exit 1 ;;
+          esac
+          echo "only-repo=$ONLY_REPO" >> "$GITHUB_OUTPUT"
+          echo "event=$EVENT only-repo=${ONLY_REPO:-<all>}"
+
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
@@ -84,7 +122,7 @@ jobs:
           OWNER: akira-toriyama
           EVENT: ${{ github.event_name }}
           DRY_RUN: ${{ inputs.dry-run }}
-          ONLY_REPO: ${{ inputs.only-repo }}
+          ONLY_REPO: ${{ steps.scope.outputs.only-repo }}
           # The user id of hub-go-toolchain-bump[bot] (header). The script
           # refuses to apply without it.
           BOT_ID: '369284637'
@@ -106,23 +144,24 @@ jobs:
           echo "token sees $private_n private repo(s)"
 
           # Only a dispatch carries inputs; any other event applies (the
-          # fleet-sync shape). Today a dispatch is the only event.
+          # fleet-sync shape), in the scope the step above resolved.
           DRY="${DRY_RUN:-false}"
           [ "$EVENT" = "workflow_dispatch" ] || DRY=false
           echo "event=$EVENT dry-run=$DRY only-repo=${ONLY_REPO:-<all>}"
           APPLY="$([ "$DRY" = "true" ] && echo 0 || echo 1)" bash scripts/go-toolchain-bump.sh "$OWNER" "$ONLY_REPO"
 
   # The pulls this run just opened are armed before it ends (fleet-automerge.yml:
-  # a patch, by the repo's required checks, with the same PAT). dry-run and
-  # only-repo pass through, so a dry-run dispatch here arms nothing there. Runs
-  # whatever the outcome above short of a cancel: the pulls already open are
-  # independent of whether this run could add to them.
+  # a patch, by the repo's required checks, with the same PAT). dry-run passes
+  # through, so a dry-run dispatch here arms nothing there, and only-repo is
+  # the scope the bump job resolved, so a scheduled run arms in the canary
+  # repo alone. Runs whatever the outcome above short of a cancel: the pulls
+  # already open are independent of whether this run could add to them.
   automerge:
     needs: bump
     if: ${{ !cancelled() }}
     uses: $/.github/workflows/fleet-automerge.yml
     with:
       dry-run: ${{ inputs.dry-run == true }}
-      only-repo: ${{ inputs.only-repo }}
+      only-repo: ${{ needs.bump.outputs.only-repo }}
     secrets:
       FLEET_SYNC_PAT: ${{ secrets.FLEET_SYNC_PAT }}
