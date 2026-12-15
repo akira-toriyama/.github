@@ -1,16 +1,17 @@
-# Prose lint — Vale for the English Markdown of every repo
+# Prose lint — Vale for English Markdown, textlint for Japanese
 
 **Decision (2026-12-15, t-d6hq; the user chose each point below): Vale checks
-the committed English Markdown of every repo, and textlint for Japanese waits.**
-The rollout is t-4a9x. Until it lands, Vale runs on this repository alone
-(`self-vale.yml`), with the configuration described under
-[The configuration](#the-configuration).
+the committed English Markdown of every repo.** The rollout is t-4a9x. Until it
+lands, Vale runs on this repository alone (`self-vale.yml`), with the
+configuration described under [The configuration](#the-configuration).
+Japanese has its own section below: textlint checks it in claude-memory, the
+one repo whose Markdown holds Japanese prose.
 
 ## The decisions
 
 | # | Point | Decision | Why |
 |---|---|---|---|
-| 1 | Tool per language | Vale for English. textlint for Japanese, later | Vale does not split Japanese into sentences or words. textlint's English rules were slower and its default term list fights the house style (see Measurements). |
+| 1 | Tool per language | Vale for English. textlint for Japanese | Vale does not split Japanese into sentences or words. textlint's English rules were slower and its default term list fights the house style (see Measurements). |
 | 2 | Files | Committed `*.md` only | Task bodies drew 18,846 textlint findings with quotations removed, and the rules quiet enough to ship found 4 real problems. Spelling in code comments flagged identifiers. glyph already lints commit subjects. |
 | 3 | Distribution | A hub reusable plus a thin caller in [`fleet/`](../fleet/) that fleet-sync copies to every repo (the `taplo` shape). The caller runs on pull requests and pushes that change `**/*.md` | Every repo has English Markdown, so no repo gets a dead caller. |
 | 4 | Where the rules live | fleet-sync copies `.vale.ini` and the shared style into every repo, as it copies zizmor's config. The canonical copy is in `fleet/`. A repo's own vocabulary is a file that fleet-sync never writes | Claude Code can run `vale <file>` in any checkout, a cloud session included, with no setup. Vale finds `.vale.ini` by walking up from the working directory. |
@@ -127,13 +128,45 @@ text is at least 3% Japanese characters.
   glyph and sill gave 1,027 to 2,421 findings per repo, almost all
   identifiers.
 
-## Japanese, deferred
+## Japanese: textlint in claude-memory
 
-The user put English first (2026-12-15). Committed Japanese Markdown sits in
-two private repos and in public files that predate
-[doc-consistency-policy.md](doc-consistency-policy.md); those public files are
-due for English, not for a Japanese lint. The task board holds the most
-Japanese, and it was left out (decision 2). textlint's tool choice, rules and
-dependencies are decided again when Japanese comes back (t-6ag3). Until then
-Vale reads Japanese Markdown as well (decision 9). Decision 1 gives a document
-one tool, so which tool reads a Japanese file is settled again then.
+**Decision (2026-12-15, t-6ag3; the user chose each point): textlint checks
+the Japanese sentences of claude-memory's committed Markdown, and nothing else
+in the fleet.** It lives in that repo, as resume's textlint for its YAML does:
+`.textlintrc.yml`, a root `package.json` with its lockfile (fleet-sync adds
+Dependabot's npm block because the file is there), and the repo's own
+`textlint.yml` workflow. There is no hub reusable, no fleet-sync copy and no
+`v2` tag. claude-memory#10 landed it.
+
+- **Where.** On 2026-12-15 claude-memory held 3,493 Japanese sentences in 288
+  of its 387 Markdown files. The life-plan and resume files that looked
+  Japanese by character count are English documents that use Japanese terms
+  and quote Japanese examples: 0 and 2 Japanese sentences. A plan to
+  distribute textlint from the hub to all three repos was dropped once that
+  was measured. Public Japanese files that predate
+  [doc-consistency-policy.md](doc-consistency-policy.md) are due for English,
+  not for a Japanese lint. The task board, which holds the most Japanese, is
+  left out (decision 2).
+- **What counts as Japanese.** A sentence with hiragana and with 、 or 。,
+  once 「…」 and 『…』 quotations are removed (`sentence-length`'s
+  `skipPatterns`). Without that test, 70 of the 79 sentences over 200
+  characters in the three repos were English, and English sentence length is
+  Vale's (decision 1). A Japanese bullet with neither 、 nor 。 is therefore
+  not checked for length.
+- **Rules.** `preset-ja-technical-writing` with 200 characters as the sentence
+  limit, plus the eleven rules that found nothing: `ja-no-abusage`,
+  `ja-no-redundant-expression`, `ja-unnatural-alphabet`,
+  `no-double-negative-ja`, `no-doubled-conjunction`,
+  `no-doubled-conjunctive-particle-ga`, `no-dropping-the-ra`,
+  `no-hankaku-kana`, `no-invalid-control-character`, `no-nfd` and
+  `no-zero-width-spaces`. The preset's other rules are off. On a sample they
+  fired against the house style or wrongly: on a bullet with no 。, a
+  `**…**:` lead, a quotation, a list of hex values, or a fact stated as
+  uncertain. The 63 sentences over 200 characters were split before the
+  check landed.
+- **Failing and running it.** As for Vale (decisions 5 and 7): any finding
+  turns CI red, and `npm ci && npm run lint` runs it in a checkout. Whether
+  the dotfiles hook runs textlint too is decided in t-ts4a.
+- **Vale reads these files too** (decision 9). It flags only the English
+  words in them: it flags no Japanese word and checks the length of no
+  Japanese sentence (see Measurements).
