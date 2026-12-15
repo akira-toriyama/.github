@@ -6,7 +6,8 @@
 # What a live run cannot show and these cases pin: a dry run reads everything
 # and arms NOTHING; a repo with allow_auto_merge=false is skipped and counted,
 # never merged blind; every person-owned shape (major, draft, `hold`, conflict,
-# foreign author, unclassifiable) is one held / major-left line and no arm; an
+# foreign author, a go-toolchain/ pull with a commit its bot did not author,
+# unclassifiable) is one held / major-left line and no arm; an
 # arm that gh reports as success is READ BACK, and an arm the API refuses is
 # either the counted "unprotected" skip or a failure that reds the run.
 set -uo pipefail
@@ -28,6 +29,8 @@ trap 'rm -rf "$stub_dir"' EXIT
 #   prs-<r>.json          the open pull list (gh pr list); absent = []
 #   prs-<r>.fail          present = listing fails
 #   commits-<r>-<n>.txt   commit message(s) for pulls/<n>/commits; absent = 500
+#   authors-<r>-<n>       one commit author name per line for pulls/<n>/commits
+#                         (wins over commits-…txt; an EMPTY file = no commits)
 #   merge-<r>-<n>         arm outcome: armed (default) | merged | unprotected |
 #                         noauto | boom | ghost (arm "succeeds", read-back shows nothing) |
 #                         clean (--auto refused "in clean status", outright merge lands) |
@@ -67,9 +70,13 @@ case "$cmd $sub $verb" in
     case "$path" in
       repos/*/pulls/*/commits)
         p="${path#repos/*/}"; rr="${p%%/*}"; n="${path##*/pulls/}"; n="${n%%/*}"
-        f="$STUB_HOME/commits-$rr-$n.txt"
-        [ -e "$f" ] || { echo "gh: HTTP 500" >&2; exit 1; }
-        emit "$(jq -Rs '[{commit:{message: .}}]' "$f")" ;;
+        f="$STUB_HOME/commits-$rr-$n.txt"; a="$STUB_HOME/authors-$rr-$n"
+        if [ -e "$a" ]; then
+          emit "$(jq -R '{commit:{author:{name: .}, message: "m"}}' "$a" | jq -s .)"
+        else
+          [ -e "$f" ] || { echo "gh: HTTP 500" >&2; exit 1; }
+          emit "$(jq -Rs '[{commit:{message: .}}]' "$f")"
+        fi ;;
       repos/*/compare/*)
         p="${path#repos/*/}"; rr="${p%%/*}"; sha="${path##*...}"
         emit "{\"behind_by\": $(cat "$STUB_HOME/behind-$rr-$sha" 2>/dev/null || echo 0)}" ;;
@@ -393,6 +400,76 @@ repo alpha true
 run_script o; rc=$?
 check "an unlistable pull list is exit 1" [ "$rc" -eq 1 ]
 check "…as failed" line "failed: o/alpha cannot list its open pull requests"
+
+# ── go-toolchain/: the tier, then the commit-author gate (t-ernq) ───────────
+GT=':arrow_up:(deps)~ raise the Go toolchain to go1.26.12 (go1.26.11 -> go1.26.12)'
+BOT='hub-go-toolchain-bump[bot]'
+authors() { local r="$1" n="$2"; shift 2; if [ "$#" -eq 0 ]; then : > "$STUB_HOME/authors-$r-$n"; else printf '%s\n' "$@" > "$STUB_HOME/authors-$r-$n"; fi; }
+
+fresh
+repo alpha true
+pr alpha 1 go-toolchain/go1.26.12 o "$GT"
+authors alpha 1 "$BOT"
+pr alpha 2 go-toolchain/go1.26.12 o "$GT by hand"
+authors alpha 2 'Some Person'
+pr alpha 3 go-toolchain/go1.26.12 o "$GT with a person's commit on top"
+authors alpha 3 "$BOT" 'Some Person' "$BOT" 'Another One'
+pr alpha 4 go-toolchain/go1.26.12 o "$GT signed by another hub bot"
+authors alpha 4 'hub-glyph-pin-rewrite[bot]'
+pr alpha 5 go-toolchain/go1.27.5 o 'raise (go1.26.10 -> go1.27.5)'
+authors alpha 5 "$BOT"
+pr alpha 6 go-toolchain/go1.26.12 someone-else "$GT by a stranger"
+authors alpha 6 "$BOT"
+pr alpha 7 go-toolchain/go1.26.12 o "$GT with no commits"
+authors alpha 7
+pr alpha 8 go-toolchain/go1.26.12 o "$GT (draft)" true
+pr alpha 9 go-toolchain/go1.26.12 o "$GT in conflict" false DIRTY
+authors alpha 9 "$BOT"
+pr alpha 10 go-toolchain/go1.26.12 o "$GT with unreadable commits"
+pr alpha 11 glyph-pin/v3.3.1 o 'pin (v3.3.0 -> v3.3.1) by hand on a family without the gate'
+APPLY=1 run_script o; rc=$?
+check "the bot's own go-toolchain pull is armed" line "armed: o/alpha#1 go-toolchain go1.26.11 -> go1.26.12 (patch) — "
+check "…after its commits were read, every page" [ "$(grep -c '^api  GET repos/o/alpha/pulls/1/commits  --paginate$' "$STUB_HOME/calls.log")" -eq 1 ]
+check "a go-toolchain pull opened by hand is held, with the author it carries" \
+  line "held: o/alpha#2 go-toolchain carries commit(s) not authored by hub-go-toolchain-bump[bot] (Some Person) — "
+check "one foreign commit among the bot's is enough, and each stranger is named once" \
+  line "held: o/alpha#3 go-toolchain carries commit(s) not authored by hub-go-toolchain-bump[bot] (Another One, Some Person) — "
+check "another hub bot is not this family's bot" \
+  line "held: o/alpha#4 go-toolchain carries commit(s) not authored by hub-go-toolchain-bump[bot] (hub-glyph-pin-rewrite[bot]) — "
+check "a tier hold comes first, and its commits are never read" \
+  [ "$(out 'held: o/alpha#5 go-toolchain go1.26.10 -> go1.27.5 crosses a minor — ')" -eq 1 -a "$(grep -c 'pulls/5/commits' "$STUB_HOME/calls.log")" -eq 0 ]
+check "a pull not opened by the PAT user is held before any commit is read" \
+  [ "$(out "held: o/alpha#6 go-toolchain author someone-else is not the hub's PAT user o — ")" -eq 1 -a "$(grep -c 'pulls/6/commits' "$STUB_HOME/calls.log")" -eq 0 ]
+check "a pull with no commit to read is held, not armed" line "held: o/alpha#7 go-toolchain has no commit to read an author from — "
+check "a draft go-toolchain pull is held" line "held: o/alpha#8 go-toolchain draft — "
+check "a conflict is still held after the gate passes" line "held: o/alpha#9 go-toolchain merge conflict — "
+check "unreadable commits is failed, never armed" line "failed: o/alpha#10 go-toolchain cannot read its commits — "
+check "a family without the gate is armed without reading commits (unchanged)" \
+  [ "$(out 'armed: o/alpha#11 glyph-pin v3.3.0 -> v3.3.1 (patch) — ')" -eq 1 -a "$(grep -c 'pulls/11/commits' "$STUB_HOME/calls.log")" -eq 0 ]
+check "exactly the two armable pulls reached gh pr merge" \
+  [ "$(merges)" -eq 2 -a "$(grep -c '^pr merge GET o/alpha 1 --auto --squash' "$STUB_HOME/calls.log")" -eq 1 -a "$(grep -c '^pr merge GET o/alpha 11 --auto --squash' "$STUB_HOME/calls.log")" -eq 1 ]
+check "the unreadable one reds the run" [ "$rc" -eq 1 ]
+check "go-toolchain counts" line "done: armed=2 merged-now=0 would-arm=0 major-left=0 held=8 already-armed=0 rebase-asked=0 would-rebase=0 skipped-no-auto-merge=0 skipped-unprotected=0 failed=1 dry-run=false across 1 repo(s)"
+
+# dry: the gate is read (a read, not a write) and the verdict is would-arm
+fresh
+repo alpha true
+pr alpha 1 go-toolchain/go1.26.12 o "$GT"
+authors alpha 1 "$BOT"
+pr alpha 2 go-toolchain/go1.26.12 o "$GT by hand"
+authors alpha 2 'Some Person'
+run_script o; rc=$?
+check "a dry run would-arm the bot's go-toolchain pull and arms nothing" \
+  [ "$rc" -eq 0 -a "$(out 'would-arm: o/alpha#1 go-toolchain go1.26.11 -> go1.26.12 (patch) — ')" -eq 1 -a "$(merges)" -eq 0 ]
+check "…and holds the hand-opened one in a dry run too" line "held: o/alpha#2 go-toolchain carries commit(s) not authored by hub-go-toolchain-bump[bot] (Some Person) — "
+
+# glyph-pin: a move down is held now (it was armed as a patch until t-ernq)
+fresh
+repo alpha true
+pr alpha 1 glyph-pin/v3.3.1 o ':arrow_up:(ci)= pin glyph v3.3.1 (v3.3.2 -> v3.3.1)'
+APPLY=1 run_script o; rc=$?
+check "a glyph-pin move DOWN is held and never armed" \
+  [ "$rc" -eq 0 -a "$(out 'held: o/alpha#1 glyph-pin v3.3.2 -> v3.3.1 moves down — ')" -eq 1 -a "$(merges)" -eq 0 ]
 
 # only-repo: the fleet is never listed, and only that repo is read
 fresh

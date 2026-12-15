@@ -1,6 +1,7 @@
 # Fleet auto-merge: arm `gh pr merge --auto --squash` on the bot pull requests a
-# person never reads — glyph-pin/ and fleet-sync/ pulls this hub opened, and
-# dependabot/ bumps below a major — so a repo's own required checks merge them.
+# person never reads — glyph-pin/, go-toolchain/ and fleet-sync/ pulls this hub
+# opened, and dependabot/ bumps below a major — so a repo's own required checks
+# merge them.
 # The third fleet writer, in the shape of the other two: dispatch defaults to
 # dry-run, the scheduled and chained runs apply, every arm is read back, and a
 # refusal is counted, never swallowed (scripts/fleet-automerge.sh, table-tested
@@ -22,7 +23,8 @@
 # person happened to be sitting there, 8 minutes. The difference was never the
 # review. What a person keeps: every major (the tier is read from the title's
 # `(vA -> vB)` or dependabot's `update-type:` trailer — scripts/automerge-tier.sh),
-# drafts, conflicts, a pull labelled `hold`, and anything unclassifiable.
+# drafts, conflicts, a pull labelled `hold`, a go-toolchain/ pull carrying a
+# commit its writer did not author, and anything unclassifiable.
 #
 # The reviewer is the repository's required checks: GitHub refuses to arm on an
 # unprotected branch (counted as skipped(unprotected)), and a repo whose

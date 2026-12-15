@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Arm auto-merge on the fleet's bot pull requests that a person never reads:
-# glyph-pin/ and fleet-sync/ pulls the hub itself opened, and dependabot/ bumps
-# below a major. fleet-automerge.yml runs this with FLEET_SYNC_PAT.
+# glyph-pin/, go-toolchain/ and fleet-sync/ pulls the hub itself opened, and
+# dependabot/ bumps below a major. fleet-automerge.yml runs this with
+# FLEET_SYNC_PAT.
 #
 #   usage:  fleet-automerge.sh <owner> [only-repo]
 #   env:    APPLY=1 arms; anything else is a dry run that reads everything and
@@ -45,8 +46,22 @@
 #
 # WHAT A PERSON KEEPS. A major (either family), anything automerge-tier.sh cannot
 # classify, a draft, a merge conflict, a pull labelled `hold`, a pull whose
-# author is not the family's bot, and a pull not aimed at the default branch.
+# author is not the family's bot, a go-toolchain/ pull carrying a commit its
+# writer did not author, and a pull not aimed at the default branch.
 # Each is one log line with the title, so the daily log IS the list to read.
+#
+# THE COMMIT-AUTHOR GATE (t-ernq). The hub's own families are opened with the
+# PAT, so their pull-request author is the account's login — the same login a
+# person, or a session typing `gh pr create` for one, opens a pull with. On a
+# family branch with a title of the right shape such a pull would be armed
+# whatever it carries. A family listed in family_bot is therefore armed only
+# when EVERY commit on the pull is authored by that family's bot, the name
+# scripts/fleet-branch-land.sh signs with and refuses to rebuild over. Today
+# that is go-toolchain/ alone: glyph-pin/ and fleet-sync/ were left as they
+# run (decided 2026-12-15 — no pull has been wrongly armed through the gap, and
+# how many of their past pulls the gate would have held was not measured).
+# The gate reads names, as the lander's own guard does: it stops a pull opened
+# by hand, not someone who forges an author.
 #
 # READ-BACK. An arm that gh reports as success is re-read: the pull must now
 # show an auto-merge request or be MERGED; anything else is `failed`, because
@@ -80,6 +95,16 @@ if [ -z "$owner" ]; then
 fi
 apply="${APPLY:-0}"
 dry=true; [ "$apply" = "1" ] && dry=false
+
+# family_bot <family> — the one author every commit of that family's pull must
+# carry to be armed; empty for a family with no such gate (header: THE
+# COMMIT-AUTHOR GATE).
+family_bot() {
+  case "$1" in
+    go-toolchain) printf '%s' 'hub-go-toolchain-bump[bot]' ;;
+    *) printf '' ;;
+  esac
+}
 
 here="$(cd "$(dirname "$0")" && pwd)"
 tier="$here/automerge-tier.sh"
@@ -158,7 +183,7 @@ else
   [ -n "$repos" ] || { echo "::error::fleet-automerge: the repository list is empty — refusing to call that a fleet run" >&2; exit 1; }
 fi
 
-candidates='[.[] | select(.headRefName | test("^(glyph-pin|fleet-sync|dependabot)/"))] | sort_by(.number) | .[]
+candidates='[.[] | select(.headRefName | test("^(glyph-pin|go-toolchain|fleet-sync|dependabot)/"))] | sort_by(.number) | .[]
   | [.number, .headRefName, .baseRefName, .author.login, .isDraft, .mergeStateStatus,
      (.autoMergeRequest != null), ([.labels[].name] | index("hold") != null), .headRefOid, .title] | @tsv'
 
@@ -221,6 +246,21 @@ while IFS= read -r -u 4 name; do
       auto) ;;
       *)     echo "held: $tag $detail — $title"; held=$((held + 1)); continue ;;
     esac
+    # Read only for a pull every other test would arm: the gate is the last
+    # question, and an unreadable answer is a failure, never an arm.
+    bot="$(family_bot "$family")"
+    if [ -n "$bot" ]; then
+      if ! authors="$(gh api --paginate "repos/$full/pulls/$num/commits" --jq '.[].commit.author.name' 2>/dev/null </dev/null)"; then
+        fail "$tag cannot read its commits — $title"; continue
+      fi
+      if [ -z "$authors" ]; then
+        echo "held: $tag has no commit to read an author from — $title"; held=$((held + 1)); continue
+      fi
+      foreign="$(printf '%s\n' "$authors" | grep -vxF -- "$bot" | sort -u | paste -sd ',' - | sed 's/,/, /g')"
+      if [ -n "$foreign" ]; then
+        echo "held: $tag carries commit(s) not authored by $bot ($(oneline "$foreign")) — $title"; held=$((held + 1)); continue
+      fi
+    fi
     if [ "$ms" = "DIRTY" ]; then echo "held: $tag merge conflict — $title"; held=$((held + 1)); continue; fi
     if [ "$apply" != "1" ]; then echo "would-arm: $tag $detail — $title"; would_arm=$((would_arm + 1)); continue; fi
 
