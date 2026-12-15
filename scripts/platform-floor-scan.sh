@@ -17,9 +17,12 @@
 # COMMENTS ARE IGNORED, and that is load-bearing, not hygiene: sill's own
 # Package.swift carries `.macOS("26.0")` inside a // comment (the line that
 # explains why the string form is used), and several consumers narrate historical
-# floors in prose. Matching those produces eternal false floors. Swift comments
-# are `//…` and `/*…*/`; the `//` strip must NOT eat the `://` inside the
-# dependency URLs it exists to preserve.
+# floors in prose. Matching those produces eternal false floors. The stripping
+# is scripts/swift-strip-comments.awk, shared with repo-policy-check.sh: it
+# knows strings, so the `://` of a dependency URL is text, and a `/*` inside a
+# string or a `//` comment opens nothing (its header has what the copy that
+# lived here got wrong — a path glob in the prose above `platforms:` made this
+# scan answer nothing at all, which reads as "no floor declared").
 #
 # BOTH floor spellings are matched: the family standardized on the string form
 # (`.macOS("26.0")` — see sill's Package.swift for why), but `.macOS(.v13)` is
@@ -54,41 +57,21 @@ if [ "${1:-}" = "cmp" ]; then
   exit "$?"
 fi
 
-awk '
+here="$(cd "$(dirname "$0")" && pwd)"
+strip="$here/swift-strip-comments.awk"
+[ -f "$strip" ] || { echo "platform-floor-scan: missing $strip" >&2; exit 2; }
+
+# Comments out first (one line out per line in, so NR below is the source
+# line), then the records.
+awk -f "$strip" | awk '
 BEGIN {
   # A dynamic regex, because a literal quote cannot be written inside the
-  # single-quoted awk program this script passes to the shell. \x01 is the
-  # stand-in that keeps `://` alive while `//…` comments are stripped.
+  # single-quoted awk program this script passes to the shell.
   qre = "[" sprintf("%c%c", 39, 34) "]"
-  hide = sprintf("%c", 1)
-  inblock = 0
 }
 
 {
   line = $0
-
-  # /* … */ block comments: strip closed blocks in place, then track the open
-  # state across lines. Runs BEFORE the // strip so `/* http:// */` cannot
-  # resurrect a URL scheme, and before matching so a commented-out dependency
-  # block reads as documentation, not drift.
-  while (inblock) {
-    if (match(line, /\*\//)) { line = substr(line, RSTART + 2); inblock = 0 }
-    else next
-  }
-  while (match(line, /\/\*/)) {
-    head = substr(line, 1, RSTART - 1)
-    tail = substr(line, RSTART + 2)
-    if (match(tail, /\*\//)) line = head substr(tail, RSTART + 2)
-    else { line = head; inblock = 1 }
-  }
-
-  # //… line comments, with the URL scheme protected: hide `://`, strip from
-  # the first remaining `//`, restore. Without the hide, stripping a trailing
-  # comment from the sill url line truncates it at `https:` and the dependency
-  # silently vanishes from the audit.
-  gsub(/:\/\//, hide, line)
-  sub(/\/\/.*$/, "", line)
-  gsub(hide, "://", line)
 
   if (line ~ /^[ \t]*$/) next
   gsub(qre, "", line)                # a quoted floor/url reads like a bare one

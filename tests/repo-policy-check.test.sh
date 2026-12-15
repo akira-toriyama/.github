@@ -273,6 +273,144 @@ let url = "https://example.com" // #available(macOS 12, *)
 EOF
 run_case "commented-out gates are not violations" 0 "repo-policy: clean"
 
+# t-003k D1: a `/*` that is text — inside a string, or inside a `//` comment —
+# used to open a block comment that never closed, and every gate after it in
+# the file went unseen (8 of the fleet's 727 Swift files, 1,647 lines,
+# measured 2026-08-27).
+repo gate-after-string-glob
+floor_pkg
+add_file "Sources/App/Paths.swift" <<'EOF'
+let cellar = "/opt/homebrew/Cellar/chord/*/"
+if #available(macOS 14, *) { f() }
+EOF
+run_case "a gate after a /* inside a string is still seen" 1 \
+  'Paths\.swift:2: available\(macOS 14\) gate is dead code'
+
+repo gate-after-comment-glob
+floor_pkg
+add_file "Sources/App/Paths.swift" <<'EOF'
+// paths like ~/.config/*/settings
+if #available(macOS 14, *) { f() }
+EOF
+run_case "a gate after a /* inside a // comment is still seen" 1 \
+  'Paths\.swift:2: available\(macOS 14\) gate is dead code'
+
+# t-003k D2: the same false block in Package.swift hid the FLOOR, and a repo
+# with no floor skips check 2 whole — indistinguishable from the legitimate
+# skip. With the floor read, the gate below is a violation again.
+repo floor-behind-comment-glob
+add_file "Package.swift" <<'EOF'
+// swift-tools-version: 6.0
+// Resources are copied from Sources/*/Resources by the build plugin.
+let package = Package(
+    platforms: [.macOS("26.0")],
+)
+EOF
+add_file "Sources/App/Old.swift" <<'EOF'
+if #available(macOS 14, *) { f() }
+EOF
+run_case "a glob in the prose above platforms: no longer skips the check" 1 \
+  'Old\.swift:1: available\(macOS 14\) gate is dead code'
+
+# t-003k D3: two more spellings of the same gate.
+repo gate-unavailable
+floor_pkg
+add_file "Sources/App/Early.swift" <<'EOF'
+func f() {
+    if #unavailable(macOS 14) { return }
+    guard #unavailable(macOS 27) else { return }
+}
+EOF
+run_case "#unavailable at or below the floor is dead code, in its own words" 1 \
+  "Early\.swift:2: unavailable\(macOS 14\) gate is dead code — the declared floor 26\.0 already guarantees it, so the gate's own branch can never run"
+run_case "#unavailable above the floor is not reported" 1 'repo-policy: 1 violation'
+
+repo gate-introduced
+floor_pkg
+add_file "Sources/App/Long.swift" <<'EOF'
+@available(macOS, introduced: 14)
+func old() {}
+@available(macOS, introduced: 10.15, deprecated: 27, message: "use new()")
+func older() {}
+@available(macOS, introduced: 27)
+func adopted() {}
+EOF
+run_case "the long form's introduced: is read" 1 'Long\.swift:1: available\(macOS 14\) gate is dead code'
+run_case "introduced: is read beside deprecated: and message:" 1 'Long\.swift:3: available\(macOS 10\.15\) gate is dead code'
+run_case "introduced: above the floor is not reported" 1 'repo-policy: 2 violation'
+
+# The long form's other arguments are not gates. The first seven attributes
+# passed before `introduced:` was read and must keep passing. The last three
+# were false violations until then: the shorthand pattern read the `macOS 14`
+# that a `message:` spells as the gate's own version.
+repo long-form-not-gates
+floor_pkg
+add_file "Sources/App/Marks.swift" <<'EOF'
+@available(*, unavailable)
+func a() {}
+@available(macOS, unavailable)
+func b() {}
+@available(macOS, deprecated: 14)
+func c() {}
+@available(macOS, obsoleted: 14)
+func d() {}
+@available(*, deprecated, renamed: "e2()")
+func e() {}
+@available(iOS, introduced: 14)
+func g() {}
+@available(swift 5.9)
+func h() {}
+@available(*, deprecated, message: "needs macOS 14 or newer")
+func i() {}
+@available(macOS, deprecated: 13, message: "removed in macOS 15")
+func j() {}
+@available(iOS, introduced: 14, message: "macOS 12 has no such API")
+func k() {}
+EOF
+run_case "unavailable, deprecated:, obsoleted:, renamed:, another platform and a message's version are not gates" 0 "repo-policy: clean"
+
+# t-003k D4: a gate whose parenthesis closes on a later line.
+repo gate-wrapped
+floor_pkg
+add_file "Sources/App/Wrapped.swift" <<'EOF'
+func f() {
+    if #available(macOS 14,
+                  *) { g() }
+    if #available(
+        iOS 26,
+        macOS 15.0, // the one that matters
+        *
+    ) { g() }
+    if #available(macOS 27,
+                  *) { g() }
+    let x = (1) + 2; if #available(macOS 13, *) { g() }
+}
+EOF
+run_case "a wrapped gate is reported at the line it begins on" 1 'Wrapped\.swift:2: available\(macOS 14\) gate is dead code'
+run_case "a gate wrapped over several lines, a comment among them" 1 'Wrapped\.swift:4: available\(macOS 15\.0\) gate is dead code'
+run_case "a gate after wrapped ones keeps its own line" 1 'Wrapped\.swift:11: available\(macOS 13\) gate is dead code'
+run_case "a wrapped gate above the floor is not reported" 1 'repo-policy: 3 violation'
+
+# A gate that never closes is given up on, and the file after it is read.
+repo gate-never-closed
+floor_pkg
+add_file "Sources/App/Open.swift" <<'EOF'
+let doc = [
+    "#available(macOS 14, *",
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+]
+if #available(macOS 13, *) { g() }
+EOF
+run_case "a gate after an unclosed one is still seen" 1 'Open\.swift:13: available\(macOS 13\) gate is dead code'
+
 # One-off scripts OUTSIDE the package tree (packaging/icon/*.swift) build
 # standalone and inherit no floor — deliberately out of scope.
 repo gate-outside
