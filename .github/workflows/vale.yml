@@ -1,0 +1,99 @@
+name: vale
+
+# Prose lint (Vale) over the caller repository's committed Markdown, as a hard
+# gate: a finding fails the job. Runs in the CALLER's context: actions/checkout
+# pulls the caller's tree, and Vale reads the caller's own .vale.ini, its styles
+# and its vocabularies. What the rules are and why: docs/prose-lint.md.
+#
+# Vale ships no first-party action that this fleet pins, so this downloads the
+# release binary and SHA256-verifies it before running, as actionlint.yml does.
+# VERSION and SHA256 live HERE once and move TOGETHER (the hash is in the
+# release's vale_<version>_checksums.txt); they are deliberately not caller
+# inputs, for the reasons actionlint.yml gives. Dependabot does not track this
+# pin; bump it by hand. On a bump, run the new binary over the fleet's docs
+# first: the shared vocabulary sits one folder below the one .vale.ini names,
+# and Vale reads it only because Vale reads every accept.txt under a vocabulary
+# folder (measured on 3.31.0, not documented).
+#
+# The files are `git ls-files '*.md'`, the committed Markdown and nothing else
+# (prose-lint decision 2). .vale.ini's IgnoredPaths drops furrow's board and
+# license files.
+#
+# Caller skeleton (.github/workflows/vale.yml in each repo):
+#   on:
+#     pull_request:
+#       paths: ['**/*.md', '.vale.ini', '.github/vale/**', '!.furrow/**']
+#     push:
+#       paths: ['**/*.md', '.vale.ini', '.github/vale/**', '!.furrow/**']
+#   permissions:
+#     contents: read
+#   jobs:
+#     vale:
+#       uses: akira-toriyama/.github/.github/workflows/vale.yml@v2
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  vale:
+    runs-on: ubuntu-latest
+    # A few seconds over a repo's Markdown; bound it anyway (house rule).
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Lint-only, never pushes — drop the persisted checkout token (the
+          # zizmor artipacked finding).
+          persist-credentials: false
+
+      - name: Run Vale (pinned binary, checksum verified)
+        env:
+          VERSION: 3.31.0
+          SHA256: 78a1eb4c3ba135e90867cad31d4c3833aa14fb996a1ac1c8c15b1bdadf95c407
+        run: |
+          set -euo pipefail
+          workdir="$(mktemp -d)"
+          tarball="$workdir/vale.tar.gz"
+          url="https://github.com/vale-cli/vale/releases/download/v${VERSION}/vale_${VERSION}_Linux_64-bit.tar.gz"
+          curl --fail --silent --show-error --location "$url" -o "$tarball"
+          echo "${SHA256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" -C "$workdir" vale
+
+          mapfile -d '' files < <(git ls-files -z -- '*.md')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No committed Markdown."
+            exit 0
+          fi
+          echo "Vale ${VERSION} over ${#files[@]} Markdown files."
+
+          # Exit 1 means findings at error level. Any other non-zero exit is
+          # Vale itself failing, for example a vocabulary that .vale.ini names
+          # and the repo lacks, or front matter that is not valid YAML; its
+          # output then explains, and the job fails with that code.
+          rc=0
+          "$workdir/vale" --no-global --output=JSON "${files[@]}" > "$workdir/alerts.json" || rc=$?
+          if [ "$rc" -gt 1 ]; then
+            cat "$workdir/alerts.json"
+            echo "::error title=vale::Vale exited $rc before it could lint (see the log above)."
+            exit "$rc"
+          fi
+
+          # One plain line per finding for the log, then the same findings as
+          # annotations on the lines they name. A workflow command needs `%`,
+          # CR and LF escaped in its message, and `,` and `:` too in a property.
+          jq -r 'to_entries[] | .key as $f | .value[]
+            | "\($f):\(.Line):\(.Span[0]): \(.Check): \(.Message)"' "$workdir/alerts.json"
+          jq -r 'def msg: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+                 def prop: msg | gsub(":"; "%3A") | gsub(","; "%2C");
+            to_entries[] | .key as $f | .value[]
+            | "::error file=\($f | prop),line=\(.Line),col=\(.Span[0]),title=\(.Check | prop)::\(.Message | msg)"' \
+            "$workdir/alerts.json"
+          count="$(jq '[.[] | length] | add // 0' "$workdir/alerts.json")"
+          if [ "$rc" -ne 0 ] || [ "$count" -ne 0 ]; then
+            echo "Vale found ${count} problem(s). Each one is an error; fix them or, for a word that is spelled right, add it to .github/vale/config/vocabularies/Repo/accept.txt."
+            exit 1
+          fi
+          echo "Vale found nothing."

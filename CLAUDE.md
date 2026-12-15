@@ -14,6 +14,7 @@ consumer index.
 - **Commit convention** (sigil-driven — `<:code:>[(scope)]<sigil> <subject>`; the sigil `= ~ ^ ! %` is the version signal and the gitmoji decides nothing; enforced/consumed by glyph) → [`CONTRIBUTING.md`](CONTRIBUTING.md) (single source of truth).
 - **Documentation consistency** (code-first, no duplicated facts, no stored translations / `README.ja.md`, and the public-English / private-author-language matrix) → [`docs/doc-consistency-policy.md`](docs/doc-consistency-policy.md) (fleet-wide; furrow is the reference implementation).
 - **Ref policy + cutting a release** (moving `v2`, immutable `v2.x.y`, next major for breaking; `v1` frozen at `v1.5.0`) → [`docs/reusable-versioning.md`](docs/reusable-versioning.md).
+- **Prose lint** (Vale over every repo's committed Markdown: the rules, the vocabularies, adding a word, running `vale <file>`) → [`docs/prose-lint.md`](docs/prose-lint.md).
 - **fleet-sync mechanism + PAT rotation** → [`fleet/README.md`](fleet/README.md).
 - **Fleet-wide repo settings** (`apply-repo-settings.sh`) → [`docs/repo-settings.md`](docs/repo-settings.md).
 - **Why the retired `release.yml` was shaped as it was** (immutable-release hardening; glyph's release reusable inherits it) → [`docs/immutable-releases-hardening.md`](docs/immutable-releases-hardening.md).

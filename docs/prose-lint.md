@@ -2,8 +2,10 @@
 
 **Decision (2026-12-15, t-d6hq; the user chose each point below): Vale checks
 the committed English Markdown of every repo.** The rollout is t-4a9x. Until it
-lands, Vale runs nowhere. Japanese has its own section below: textlint checks
-it in claude-memory, the one repo whose Markdown holds Japanese prose.
+lands, Vale runs on this repository alone (`self-vale.yml`), with the
+configuration described under [The configuration](#the-configuration).
+Japanese has its own section below: textlint checks it in claude-memory, the
+one repo whose Markdown holds Japanese prose.
 
 ## The decisions
 
@@ -17,10 +19,74 @@ it in claude-memory, the one repo whose Markdown holds Japanese prose.
 | 6 | Dependency | The reusable pins Vale's version and SHA256 and checks the release binary, as [`actionlint.yml`](../.github/workflows/actionlint.yml) does | Vale is one static binary. A repo gains no node and no `package.json`. |
 | 7 | Running it locally | A Claude Code `PostToolUse` hook in dotfiles runs Vale on a Markdown file right after a Write or Edit. dotfiles installs `vale` | The user chose a hook over a line in CLAUDE.md: a hook stops the finding, a line only asks. Cloud sessions carry no dotfiles hooks, so CI catches what they miss. |
 | 8 | First rules | `Vale.Spelling` with vocabularies, `Vale.Repetition`, and a limit of 100 words per sentence | Each one is a check that the writing skill leaves to a machine (below). The current docs reach zero with the changes listed under Measurements. |
+| 9 | Japanese Markdown | Vale reads it as it is. The words it flags there go in the vocabularies (the user chose this on 2026-12-15, t-4a9x) | Vale flags no Japanese sentence and no Japanese word, only the English words in them: 604 findings over 193 files. Leaving them out would need a test of each file's language in both CI and the local hook. |
 
 The writing skill (`deliverable-prose` in dotfiles) lists spelling, a sentence
 that is too long, and a repeated word as checks for a machine. None of its ten
 rules covers them, so no rule is held in both places.
+
+## The configuration
+
+Every file below sits in each repository. In the hub they are the hub's own
+copies.
+
+| File | What it holds |
+|---|---|
+| `.vale.ini` | `StylesPath`, the `Repo` vocabulary, the paths Vale skips (furrow's board and `LICENSE.md` files), and the rules for `*.md` |
+| `.github/vale/Fleet/Spelling.yml` | Spelling against Vale's built-in en_US dictionary |
+| `.github/vale/Fleet/SentenceLength.yml` | More than 100 words in one sentence |
+| `.github/vale/config/vocabularies/Repo/accept.txt` | The repository's own words |
+| `.github/vale/config/vocabularies/Repo/fleet/accept.txt` | The words that two or more repositories use, one of them public |
+
+Repetition is Vale's built-in `Vale.Repetition`, set to `error` in
+`.vale.ini`. Every rule is `error`, so `vale` exits 1 on any finding (decision
+5). The reusable [`vale.yml`](../.github/workflows/vale.yml) runs the pinned
+binary over `git ls-files '*.md'` and turns each finding into an annotation on
+its line.
+
+### Running it
+
+`vale <file>` from anywhere in a checkout. Vale finds `.vale.ini` by walking up
+from the working directory, so it needs no flags. Only `error` sets a non-zero
+exit, and `--output=JSON` gives a parseable result.
+
+### Adding a word
+
+When Vale flags a word that is spelled right, add it to
+`.github/vale/config/vocabularies/Repo/accept.txt`, one word per line. A line
+that starts with `# ` is a comment. An entry also accepts the word's possessive
+and any capitalization, so `glyph` covers `glyph's` and `Glyph`. Code belongs in
+backticks, where Vale does not read it, rather than in the vocabulary.
+
+### Why it is built this way
+
+Measured with Vale 3.31.0 on 2026-12-15 (t-4a9x):
+
+- **A vocabulary, not a spelling ignore file.** A vocabulary entry is a
+  regular expression that Vale matches as a whole word and without regard to
+  case, so it accepts `ZMK's`, `Zmk` and `zmk` for `ZMK`. An ignore file is a
+  Hunspell word list and accepted none of the three.
+- **The repository's words at the top, the shared words one folder down.** Vale
+  stops with an error when `.vale.ini` names a vocabulary that has no folder.
+  The shared list that fleet-sync writes keeps the `Repo` folder present, so a
+  repository with no words of its own needs no file. Vale reads every
+  `accept.txt` under a vocabulary folder. Its documentation shows only the top
+  file, so this is measured behaviour and is checked again on each Vale bump.
+- **A word that only private repositories use stays out of the shared
+  list.** The shared list is in every repository, the public ones included,
+  so such a word goes in the lists of the private repositories that use it.
+  Seven words moved for that.
+- **Spelling is a rule of our own.** It does what `Vale.Spelling` does, with a
+  message that says where to add a word. Its `split` option stays off: it
+  checks every part of an identifier, every acronym and every commit hash, and
+  it raised the unknown words from 1,195 to 1,627.
+- **A license file is skipped.** Two vendored licenses (sill's SimpleIcons and
+  the crypto library zmk-hid-host vendors) held a sentence of more than 100
+  words, and their text is not the repository's to rewrite.
+- **Front matter must be valid YAML.** Vale stops with exit 2 on a file whose
+  front matter does not parse, and then reports nothing for any file in the
+  run. One file in claude-memory did this, a `description` that starts with a
+  backtick.
 
 ## Measurements (2026-12-15)
 
@@ -56,6 +122,12 @@ text is at least 3% Japanese characters.
 - **Vale on Japanese**: a `scope: sentence` length rule never fires on a
   Japanese sentence. An `existence` rule matches a Japanese word only with
   `nonword: true`. Japanese can be checked only with regular expressions.
+- **Vocabularies** (measured again for t-4a9x): 509 committed Markdown files
+  in 42 repos, 316 English and 193 Japanese. Vale flagged 1,316 distinct
+  words, which make 1,218 vocabulary entries once a possessive folds into its
+  word and case is ignored. 252 of them appear in two or more repos, a public
+  one among them. The other 966 sit in the lists of 36 repos. With them in place, the docs hold 117
+  sentences over 100 words in 11 repos and 5 repetitions, and no unknown word.
 - **Code comments**: `Vale.Spelling` over the Go and Swift sources of furrow,
   glyph and sill gave 1,027 to 2,421 findings per repo, almost all
   identifiers.
@@ -99,3 +171,6 @@ Dependabot's npm block because the file is there), and the repo's own
 - **Failing and running it.** As for Vale (decisions 5 and 7): any finding
   turns CI red, and `npm ci && npm run lint` runs it in a checkout. Whether
   the dotfiles hook runs textlint too is decided in t-ts4a.
+- **Vale reads these files too** (decision 9). It flags only the English
+  words in them: it flags no Japanese word and checks the length of no
+  Japanese sentence (see Measurements).
