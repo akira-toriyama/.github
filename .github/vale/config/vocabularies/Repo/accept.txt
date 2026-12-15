@@ -1,0 +1,22 @@
+# Words this repository uses that Vale does not know, one per line.
+alex
+apply's
+basename
+canonical's
+cron's
+dests
+EXCLUDEs
+executable's
+fakeHash
+metacharacters
+PATCHed
+prereleases
+proselint
+rewriter's
+sourcekitd
+sourcekitten
+standardizer
+tarball's
+thresholded
+toolchain's
+typedefs
