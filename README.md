@@ -185,11 +185,15 @@ needs none — and no one else's. Merging releases nothing: the `~` in the
 title asks for a patch release at the repo's next tag. To stop a bump, label
 its pull `hold`. Orchestration:
 [`scripts/go-toolchain-bump.sh`](scripts/go-toolchain-bump.sh), table-tested
-with a stubbed `gh` and `curl`. **It is dispatch-only**: its commits are
-authored by the App `hub-go-toolchain-bump`, registered for attribution only
-(no permission, no key, installed nowhere), and the script refuses to write
-without that bot's id. The schedule is added after the canary
-([`docs/fleet-change-policy.md`](docs/fleet-change-policy.md)).
+with a stubbed `gh` and `curl`. Its commits are authored by the App
+`hub-go-toolchain-bump`, registered for attribution only (no permission, no
+key, installed nowhere), and the script refuses to write without that bot's
+id. **Its daily schedule is the canary and reaches one repo, cifail**: no
+repo was behind when the writer was ready, so the next Go patch is the first
+real write, and the limit comes off in a pull request of its own once that
+patch has gone through cifail
+([`docs/fleet-change-policy.md`](docs/fleet-change-policy.md)). A dispatch
+is not limited.
 
 ## Versioning the reusables
 
