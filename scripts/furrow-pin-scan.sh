@@ -61,7 +61,7 @@ BEGIN {
     else if (line ~ /go[ \t]+install/) kind = "go-install"
     # A concrete release tag, and nothing else: not `@main`, not `@latest`, not
     # a SHA, not a moving `@v1`, not a prerelease. The convention is that the
-    # sync-task-status reusable installs the furrow binary of its own tag
+    # sync-task-lane reusable installs the furrow binary of its own tag
     # (skew-free), so anything that can move out from under the audit is drift
     # by definition.
     if (tag ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) print kind "\t" tag "\t" NR

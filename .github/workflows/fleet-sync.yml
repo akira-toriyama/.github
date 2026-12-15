@@ -4,7 +4,7 @@ name: fleet-sync
 # every owned, non-fork, non-archived repo, and distributes the per-repo secrets
 # the fleet's workflows need. New repos are picked up automatically (the repo list
 # is fetched at run time), so there is never a "this repo has it / that one
-# doesn't" gap. `task-status` is the first managed file, but this is deliberately
+# doesn't" gap. `task-lane` is the first managed file, but this is deliberately
 # GENERAL — add more (src:dest) pairs to MANIFEST to standardize more files.
 #
 # Secrets to set on THIS repo (.github) — fleet-sync is DORMANT until FLEET_SYNC_PAT exists:
@@ -152,7 +152,7 @@ jobs:
           # where HOLD below holds them back. Each repo's own word list
           # (.github/vale/config/vocabularies/Repo/accept.txt) is not a dest:
           # it is that repo's file, and this job never writes it.
-          MANIFEST="fleet/task-status.yml:.github/workflows/task-status.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars fleet/vale.yml:.github/workflows/vale.yml fleet/vale.ini:.vale.ini fleet/vale-spelling.yml:.github/vale/Fleet/Spelling.yml fleet/vale-sentence-length.yml:.github/vale/Fleet/SentenceLength.yml fleet/vale-accept.txt:.github/vale/config/vocabularies/Repo/fleet/accept.txt"
+          MANIFEST="fleet/task-lane.yml:.github/workflows/task-lane.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars fleet/vale.yml:.github/workflows/vale.yml fleet/vale.ini:.vale.ini fleet/vale-spelling.yml:.github/vale/Fleet/Spelling.yml fleet/vale-sentence-length.yml:.github/vale/Fleet/SentenceLength.yml fleet/vale-accept.txt:.github/vale/config/vocabularies/Repo/fleet/accept.txt"
 
           # PRUNE: paths to DELETE from every target repo if present — how a canonical
           # is retired. Renaming one (fleet/x.yml -> fleet/y.yml) otherwise leaves the
@@ -162,14 +162,19 @@ jobs:
           # gh login does not. Entries are removed from this list once a run reports
           # every repo already clean.
           #
-          # Empty today. `.github/workflows/pr-verdict.yml` (the caller renamed to
-          # version-preview.yml after it overwrote glyph's reusable — see the
-          # collision guard) left the list on 2026-11-24: no repo carried the
-          # caller any more (46 of 46 read), so the one file the entry could still
-          # reach was glyph's reusable DEFINITION at that path, and that day the
-          # prune deleted it when the guard misread it (scripts/contents-has.sh
-          # has the mechanism).
-          PRUNE=""
+          # `.github/workflows/task-status.yml` is the furrow caller renamed to
+          # task-lane.yml with furrow v11.0.0, whose reusable is sync-task-lane.yml
+          # and whose footer keyword is SetLane-task (t-7yax). The old caller pins
+          # v10 and keeps running beside the new one until this deletes it. Take
+          # it off the list the same way `.github/workflows/pr-verdict.yml` left
+          # on 2026-11-24 (the caller renamed to version-preview.yml after it
+          # overwrote glyph's reusable — see the collision guard): once no repo
+          # carries the caller (46 of 46 read then). A stale entry is not
+          # harmless: the one file pr-verdict's entry could still reach was
+          # glyph's reusable DEFINITION at that path, and that day the prune
+          # deleted it when the guard misread it (scripts/contents-has.sh has the
+          # mechanism).
+          PRUNE=".github/workflows/task-status.yml"
 
           # EXCLUDE: repos this job writes nothing to, neither file nor secret
           # (space-separated). In a repo named here a MANIFEST dest is the
@@ -550,7 +555,7 @@ jobs:
             done
 
             # 3) fan out the tracker-write PAT — ONLY to repos that actually carry
-            #    the task-status stub on their default branch (idempotent overwrite).
+            #    the task-lane stub on their default branch (idempotent overwrite).
             #    Least privilege: a repo holds the tracker-write PAT only once it
             #    runs the workflow that needs it. A stub that landed as a PR (a
             #    protected default branch) is not yet on the default branch, so its
@@ -558,8 +563,8 @@ jobs:
             #    NEW fan-out; it does not prune an already-set secret.
             if [ -z "${WRITE_PAT:-}" ]; then
               echo "::warning::PROJECTS_WRITE_PAT not set on .github; skipping secret fan-out for $full"
-            elif ! gh api "repos/$full/contents/.github/workflows/task-status.yml" >/dev/null 2>/dev/null; then
-              echo "skip-secret(no task-status stub on default branch): $full"
+            elif ! gh api "repos/$full/contents/.github/workflows/task-lane.yml" >/dev/null 2>/dev/null; then
+              echo "skip-secret(no task-lane stub on default branch): $full"
             elif [ "$DRY" = "true" ]; then
               echo "would-set-secrets: $full (PROJECTS_WRITE_PAT)"
             else

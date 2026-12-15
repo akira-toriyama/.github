@@ -39,13 +39,13 @@ expect "want: a missing source is a usage error" 2 "" /dev/null -- want "$work/a
 cat > "$work/tree.json" <<'JSON'
 {"sha": "t", "truncated": false, "tree": [
   {"path": ".github", "mode": "040000", "type": "tree"},
-  {"path": ".github/workflows/task-status.yml", "mode": "100644", "type": "blob"},
+  {"path": ".github/workflows/task-lane.yml", "mode": "100644", "type": "blob"},
   {"path": "stop.sh", "mode": "100755", "type": "blob"},
   {"path": "link.sh", "mode": "120000", "type": "blob"}
 ]}
 JSON
 expect "held: an executable file reads 100755" 0 100755 /dev/null -- held "$work/tree.json" stop.sh
-expect "held: a nested plain file reads 100644" 0 100644 /dev/null -- held "$work/tree.json" .github/workflows/task-status.yml
+expect "held: a nested plain file reads 100644" 0 100644 /dev/null -- held "$work/tree.json" .github/workflows/task-lane.yml
 expect "held: a symlink reads 120000, never a file mode" 0 120000 /dev/null -- held "$work/tree.json" link.sh
 expect "held: an absent path exits 4" 4 "" /dev/null -- held "$work/tree.json" app.vars
 expect "held: a directory is not a file" 4 "" /dev/null -- held "$work/tree.json" .github

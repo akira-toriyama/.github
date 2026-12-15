@@ -8,10 +8,11 @@ second list to fall out of date (it already had: it named seven reusables when
 there were eight, and two composites when there were three).
 
 > `sync-task-status` RETIRED from this repo (2026-07-02): it ships with furrow
-> itself (`akira-toriyama/furrow/.github/workflows/sync-task-status.yml`) and is
-> pinned to a **concrete furrow release tag**, NOT a moving major — the workflow
-> installs the furrow release binary of the same version, so workflow and binary
-> cannot skew, and moving tags would collide with GoReleaser's semver tag space.
+> itself, as `akira-toriyama/furrow/.github/workflows/sync-task-lane.yml` from
+> furrow v11.0.0 (`sync-task-status.yml` before it), and is pinned to a
+> **concrete furrow release tag**, NOT a moving major — the workflow installs the
+> furrow release binary of the same version, so workflow and binary cannot skew,
+> and moving tags would collide with GoReleaser's semver tag space.
 >
 > There are no stragglers left to serve here, and there is no `@v1` fallback for
 > this one: `sync-task-status.yml` was last present at `v1.0.2` and is **absent

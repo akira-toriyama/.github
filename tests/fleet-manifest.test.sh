@@ -7,7 +7,7 @@
 # default to dry-run, so a MANIFEST that names a file that does not exist shows up
 # (at best) a day later in a log nobody opens — and a canonical that nobody
 # documented simply lands in ~36 repos unannounced. The hand-maintained hub copy
-# of task-status.yml is worse still: fleet-sync EXCLUDEs `.github`, so there is no
+# of task-lane.yml is worse still: fleet-sync EXCLUDEs `.github`, so there is no
 # sync to correct a drift, ever. A PR-time check is the only moment any of this is
 # cheap to fix.
 #
@@ -188,24 +188,24 @@ else
   fi
 fi
 
-# 6. The hub's hand-maintained task-status caller matches the canonical.
+# 6. The hub's hand-maintained task-lane caller matches the canonical.
 #
-# fleet-sync EXCLUDEs `.github` (it IS the hub), so fleet/task-status.yml never
+# fleet-sync EXCLUDEs `.github` (it IS the hub), so fleet/task-lane.yml never
 # syncs onto the hub and the hub's own copy is maintained BY HAND. The two must
 # agree below their provenance headers — most importantly on the furrow pin, which
 # has to be bumped in BOTH files. Only the leading comment block may differ.
-canonical="$root/fleet/task-status.yml"
-hub="$root/.github/workflows/task-status.yml"
+canonical="$root/fleet/task-lane.yml"
+hub="$root/.github/workflows/task-lane.yml"
 # Drop the leading run of `#` lines (the provenance header) and compare the rest.
 # Only the LEADING run: a comment further down is part of the caller body and must
 # match like everything else.
 strip_header() { awk 'started { print; next } !/^#/ { started = 1; print }' "$1"; }
 if [ ! -f "$canonical" ] || [ ! -f "$hub" ]; then
-  bad "hub task-status caller matches the canonical" "missing $canonical or $hub"
+  bad "hub task-lane caller matches the canonical" "missing $canonical or $hub"
 elif diff_out="$(diff -u <(strip_header "$canonical") <(strip_header "$hub"))"; then
-  ok "hub task-status caller matches the canonical"
+  ok "hub task-lane caller matches the canonical"
 else
-  bad "hub task-status caller matches the canonical" \
+  bad "hub task-lane caller matches the canonical" \
     "fleet-sync EXCLUDEs .github, so nothing will ever reconcile these two by itself" \
     "$(printf '%s' "$diff_out" | head -30)"
 fi
@@ -216,7 +216,7 @@ fi
 # The SECOND hand-maintained twin, and the one CLAUDE.md's invariants list does
 # not mention. .github/workflows/self-commit-lint.yml says in its own header
 # "Keep the glyph pin below in LOCKSTEP with fleet/commit-lint.yml", for the same
-# reason as task-status: fleet-sync EXCLUDEs the hub. Its job id differs on
+# reason as task-lane: fleet-sync EXCLUDEs the hub. Its job id differs on
 # purpose (`commit-lint`, so main's required check keeps its context), so this
 # compares the PIN rather than the file.
 pin_of() { # $1 = file — the tag of the first akira-toriyama `uses:` in it
