@@ -53,7 +53,7 @@ answers 403 ("Upgrade to GitHub Pro") to every protection endpoint, so auto-merg
 can never arm there and there is nothing to level (`n/a:` lines, never drift).
 `strict=false` is the one baseline setting that loosens rather than tightens — the
 pull still needs every required check green; what it no longer needs is a re-run
-against the newest `main`, and the bot pulls rebase themselves (glyph-pin-land
+against the newest `main`, and the bot pulls rebase themselves (glyph-pin-rewrite
 nightly, dependabot on its own).
 
 **Contract for every setting, in both modes** (pinned by

@@ -265,7 +265,7 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
 
    A pull request that a later fleet-sync push left `BEHIND` catches up on the
    next scheduled run — the branch is rebuilt on the current tip
-   (`scripts/glyph-pin-land.sh`) — so a stale one is a reason to wait for the
+   (`scripts/fleet-branch-land.sh`) — so a stale one is a reason to wait for the
    nightly, not to update it by hand.
 6. Verify with the audit and the live check below.
 

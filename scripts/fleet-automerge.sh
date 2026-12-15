@@ -40,7 +40,7 @@
 # Any other refusal is a failure that reds the run — a new message is a new fact
 # to read, not a case to wave through.
 # Under `required_status_checks.strict` a BEHIND pull stays armed and waits
-# (measured, #99); glyph-pin-land rebuilds its branches nightly, dependabot
+# (measured, #99); glyph-pin-rewrite rebuilds its branches nightly, dependabot
 # rebases its own, and apply-repo-settings levels strict to false.
 #
 # WHAT A PERSON KEEPS. A major (either family), anything automerge-tier.sh cannot
@@ -67,7 +67,7 @@
 # and reads the comment back — once per head: any such comment newer than the
 # head commit, a person's included, is the nudge already in. A base without
 # classic protection (a ruleset repo) is left alone and said so. glyph-pin/
-# pulls need none of this: glyph-pin-land rebuilds them nightly.
+# pulls need none of this: glyph-pin-rewrite rebuilds them nightly.
 #
 # `hold` is a plain label — nothing creates it; put it on a pull request and
 # this leaves that pull alone until it is removed.

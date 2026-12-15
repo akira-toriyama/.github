@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Table-test scripts/merge-when-green.sh — the hand-merge loop a rollout's
 # person-owned pulls go through. Runs the REAL script (drift-free) against a
-# stubbed `gh` on PATH, the glyph-pin-land.test.sh pattern. Needs bash + awk.
+# stubbed `gh` on PATH, the fleet-branch-land.test.sh pattern. Needs bash + awk.
 #
 # What a live run cannot show and these cases pin: a pending pull is polled
 # until it settles and merged only once it is green; a failed check never

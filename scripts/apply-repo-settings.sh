@@ -256,7 +256,7 @@ for line in "${REPOS[@]}"; do
   #    checks. Under strict an armed pull that is BEHIND main stays open for good
   #    (measured, glyph-livefire #99: 150 s past green, no merge) — the fleet's
   #    auto-merge trusts the required checks, not a re-run against the newest main,
-  #    and the bot pulls rebase themselves (glyph-pin-land nightly, dependabot on
+  #    and the bot pulls rebase themselves (glyph-pin-rewrite nightly, dependabot on
   #    its own). The reference protection (the PUT template in 6) is strict:false;
   #    six repos carried true by hand. The PATCH carries `strict` ALONE — measured
   #    on glyph-livefire, that leaves the checks (with their app_id) and every other

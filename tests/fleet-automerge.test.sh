@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Table-test scripts/fleet-automerge.sh — the orchestrator that arms auto-merge
 # on the fleet's bot pull requests. Runs the REAL script (drift-free) against a
-# stubbed `gh` on PATH, the glyph-pin-land.test.sh pattern. Needs bash + jq.
+# stubbed `gh` on PATH, the fleet-branch-land.test.sh pattern. Needs bash + jq.
 #
 # What a live run cannot show and these cases pin: a dry run reads everything
 # and arms NOTHING; a repo with allow_auto_merge=false is skipped and counted,

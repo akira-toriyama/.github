@@ -66,7 +66,7 @@
 # THE BRANCH IS REBUILT, NEVER ADOPTED. Each apply run re-derives the
 # `glyph-pin/vX.Y.Z` branch as ONE commit on the repo's current default-branch
 # tip and force-moves the ref onto it — or writes nothing when the branch
-# already is that (scripts/glyph-pin-land.sh, table-tested). Until t-xr4k it
+# already is that (scripts/fleet-branch-land.sh, table-tested). Until t-xr4k it
 # wrote each file with the Contents API onto whatever the branch held: that API
 # commits on every PUT, identical bytes included, so the nightly stacked one
 # EMPTY commit per night on every open pull request, and the branch never
@@ -412,8 +412,11 @@ jobs:
             # ONE commit per repo on the tip this pass read from, the branch
             # rebuilt onto it — or left alone when it already is that. exit 3
             # is a person's commit on the branch: theirs now, not rebuilt over.
+            # The first two arguments are this writer's bot (login, user id):
+            # the commit's author and the key of that guard. The lander checks
+            # the pair against GitHub before it writes (exit 4, the `*` arm).
             set +e
-            land_out="$(bash scripts/glyph-pin-land.sh "$full" "$base" "$branch" \
+            land_out="$(bash scripts/fleet-branch-land.sh 'hub-glyph-pin-rewrite[bot]' 348594492 "$full" "$base" "$branch" \
               "$title"$'\n\n'"$(for p in $changed_paths; do printf '%s\n' "$p"; done)" "${pairs[@]}" 2>"$RUNNER_TEMP/land.err")"
             land_rc=$?
             set -e
