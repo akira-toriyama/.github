@@ -146,7 +146,10 @@ script with `APPLY=1` every day (07:15Z) and on every push to `main` that touche
 the script or the workflow — the fleet-sync shape: merging the change *is* the
 deploy, a dispatch defaults to dry-run, and `-f only-repo=<repo>` is the canary.
 It passes no `WITH_*` flag, so the opt-ins stay a hand-run with per-repo
-judgement. A new repo is level within a day of its creation.
+judgement. A new repo is level once the first scheduled run after its creation
+has finished. The cron's time is the earliest GitHub may start that run, not
+when it does, so no interval is promised; to level a repo at once, dispatch the
+workflow with `-f only-repo=<repo> -f dry-run=false`.
 
 It landed in two steps, because GitHub registers a workflow for dispatch from the
 default branch alone (measured 2026-09-25): #240 put the file on `main` with
