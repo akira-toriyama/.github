@@ -36,7 +36,7 @@ copies.
 | `.github/vale/Fleet/Spelling.yml` | Spelling against Vale's built-in en_US dictionary |
 | `.github/vale/Fleet/SentenceLength.yml` | More than 100 words in one sentence |
 | `.github/vale/config/vocabularies/Repo/accept.txt` | The repository's own words |
-| `.github/vale/config/vocabularies/Repo/fleet/accept.txt` | The words that two or more repositories use |
+| `.github/vale/config/vocabularies/Repo/fleet/accept.txt` | The words that two or more repositories use, one of them public |
 
 Repetition is Vale's built-in `Vale.Repetition`, set to `error` in
 `.vale.ini`. Every rule is `error`, so `vale` exits 1 on any finding (decision
@@ -72,6 +72,10 @@ Measured with Vale 3.31.0 on 2026-12-15 (t-4a9x):
   repository with no words of its own needs no file. Vale reads every
   `accept.txt` under a vocabulary folder. Its documentation shows only the top
   file, so this is measured behaviour and is checked again on each Vale bump.
+- **A word that only private repositories use stays out of the shared
+  list.** The shared list is in every repository, the public ones included,
+  so such a word goes in the lists of the private repositories that use it.
+  Seven words moved for that.
 - **Spelling is a rule of our own.** It does what `Vale.Spelling` does, with a
   message that says where to add a word. Its `split` option stays off: it
   checks every part of an identifier, every acronym and every commit hash, and
@@ -121,8 +125,8 @@ text is at least 3% Japanese characters.
 - **Vocabularies** (measured again for t-4a9x): 509 committed Markdown files
   in 42 repos, 316 English and 193 Japanese. Vale flagged 1,316 distinct
   words, which make 1,218 vocabulary entries once a possessive folds into its
-  word and case is ignored. 259 of them appear in two or more repos. The other
-  959 sit in the lists of 36 repos. With them in place, the docs hold 117
+  word and case is ignored. 252 of them appear in two or more repos, a public
+  one among them. The other 966 sit in the lists of 36 repos. With them in place, the docs hold 117
   sentences over 100 words in 11 repos and 5 repetitions, and no unknown word.
 - **Code comments**: `Vale.Spelling` over the Go and Swift sources of furrow,
   glyph and sill gave 1,027 to 2,421 findings per repo, almost all

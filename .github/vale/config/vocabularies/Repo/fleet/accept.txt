@@ -1,4 +1,5 @@
-# Words two or more repositories use.
+# Words two or more repositories use, one of them public. This file is public:
+# a word that only private repositories use goes in their own lists.
 ack
 actionlint
 Adafruit
@@ -22,7 +23,6 @@ blobless
 bool
 bootloader
 borderless
-caffeinate
 CALayer
 canonicalizes
 CGEvent
@@ -64,14 +64,11 @@ diff's
 diffable
 dirs
 dnc
-dockerd
 dogfood
 dogfooded
 dotfiles
 dracula
-drawdown
 dtsi
-Elecom
 env
 epic_stuck
 errexit
@@ -223,11 +220,9 @@ topdir
 tunables
 typo'd
 ui
-uid
 unbuilt
 underglow
 unexported
-unhedged
 unparsed
 unpushed
 unscii
@@ -250,7 +245,6 @@ Waveshare
 wikilink
 wikilinks
 write's
-xattr
 XCTest
 XIAOs
 yabai
