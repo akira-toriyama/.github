@@ -1,0 +1,125 @@
+# Fleet repair: raise the `toolchain` line of the fleet's go.mod files to the
+# newest patch of the Go minor each one is on. The fifth fleet writer, in the
+# shape of glyph-pin-rewrite: one line rewritten in a file the repo owns, one
+# pull request per repo, merged by the repo's own required checks once
+# fleet-automerge has armed it (scripts/go-toolchain-bump.sh, table-tested in
+# tests/go-toolchain-bump.test.sh).
+#
+# WHAT IT FIXES. Dependabot's gomod updater never moves the toolchain line,
+# and a Go standard-library advisory raises no Dependabot alert (the header
+# of scripts/go-toolchain-rewrite.sh). So a stdlib vulnerability reddens
+# govulncheck on the main of every repo whose line names the affected patch,
+# and stays red until a person raises one line per repo: prq on 2026-11-30,
+# then glyph, cifail and prq on 2026-12-11 (t-ernq).
+#
+# WHAT IT WRITES, AND WHAT IT LEAVES. Only a repo whose root go.mod carries a
+# toolchain line in the one shape `go mod tidy` writes, behind the newest
+# patch of its own minor on proxy.golang.org. The line moves and nothing else
+# (scripts/go-toolchain-rewrite.sh refuses otherwise). A minor is never
+# crossed. A go.mod with no toolchain line is out of scope, and a line in any
+# other shape is a warning left to a person. The script's header has the rest:
+# the target's source, the stale pulls this writer closes, how to stop a bump.
+#
+# WHY A PULL REQUEST, AND WHO MERGES IT. go.mod is the repo's own file; a pull
+# request puts that repo's required checks between the rewrite and its default
+# branch. fleet-automerge (chained below as this run's last job) arms a
+# `go-toolchain/` pull when its title carries one upward patch pair, its head
+# branch names the same target, and every commit on it is authored by this
+# writer's bot.
+#
+# THE BOT, AND WHY AN APPLY RUN FAILS TODAY. Commits are authored by
+# hub-go-toolchain-bump[bot], an App registered for attribution only. The App
+# is not registered yet (t-ernq step 5), so BOT_ID below is empty and the
+# script refuses an apply run before it reads anything (exit 2). A dry run
+# needs no bot.
+#
+# Stages (docs/fleet-change-policy.md): 0 local — the tables. Stages 1 to 4
+# have not been performed: this file is dispatch-only so that they can run
+# from main (the #245 and #259 shape) — a fleet-wide dry run, live fire on
+# glyph-livefire, a canary repo, then the fleet. The schedule and the push
+# trigger are added after the canary, in a pull request of their own.
+
+name: go-toolchain-bump
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Log what would be raised and closed without writing anything.
+        type: boolean
+        default: true
+      only-repo:
+        description: Limit to a single repo name (optional).
+        type: string
+        default: ''
+
+concurrency:
+  group: go-toolchain-bump
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    # API calls and one small download; nothing is cloned. Bounded because
+    # cancel-in-progress is false: a wedged run would hold the slot.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Raise the Go toolchain line across the fleet
+        env:
+          # fleet-sync's credential, NOT github.token: the pull request must be
+          # the PAT user's so its pull_request checks run, and fleet-automerge
+          # arms only pulls that user opened. The `repo` scope is enough:
+          # go.mod is outside .github/workflows.
+          GH_TOKEN: ${{ secrets.FLEET_SYNC_PAT }}
+          OWNER: akira-toriyama
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          ONLY_REPO: ${{ inputs.only-repo }}
+          # The user id of hub-go-toolchain-bump[bot]. Empty until the App is
+          # registered; the script refuses to apply without it (header).
+          BOT_ID: ''
+        run: |
+          set -euo pipefail
+
+          # Fail loud, not open: without the PAT the token sees no private repos
+          # and writes as the wrong actor.
+          [ -n "${GH_TOKEN:-}" ] || { echo "::error::FLEET_SYNC_PAT is not set — refusing to run as github.token (wrong actor, public-only view)."; exit 1; }
+
+          # The private-repo canary — the SHAPE of the list, not its size
+          # (glyph-pin-audit's 29-of-35 incident).
+          private_n="$(gh repo list "$OWNER" --no-archived --source --limit 200 \
+            --json visibility -q '[.[] | select(.visibility=="PRIVATE")] | length')"
+          if [ "${private_n:-0}" -eq 0 ]; then
+            echo "::error::the repo list contains no private repos — the token's view is degraded; refusing to call this a fleet run."
+            exit 1
+          fi
+          echo "token sees $private_n private repo(s)"
+
+          # Only a dispatch carries inputs; any other event applies (the
+          # fleet-sync shape). Today a dispatch is the only event.
+          DRY="${DRY_RUN:-false}"
+          [ "$EVENT" = "workflow_dispatch" ] || DRY=false
+          echo "event=$EVENT dry-run=$DRY only-repo=${ONLY_REPO:-<all>}"
+          APPLY="$([ "$DRY" = "true" ] && echo 0 || echo 1)" bash scripts/go-toolchain-bump.sh "$OWNER" "$ONLY_REPO"
+
+  # The pulls this run just opened are armed before it ends (fleet-automerge.yml:
+  # a patch, by the repo's required checks, with the same PAT). dry-run and
+  # only-repo pass through, so a dry-run dispatch here arms nothing there. Runs
+  # whatever the outcome above short of a cancel: the pulls already open are
+  # independent of whether this run could add to them.
+  automerge:
+    needs: bump
+    if: ${{ !cancelled() }}
+    uses: $/.github/workflows/fleet-automerge.yml
+    with:
+      dry-run: ${{ inputs.dry-run == true }}
+      only-repo: ${{ inputs.only-repo }}
+    secrets:
+      FLEET_SYNC_PAT: ${{ secrets.FLEET_SYNC_PAT }}

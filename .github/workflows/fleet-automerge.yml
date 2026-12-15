@@ -61,11 +61,11 @@ on:
         description: Limit to a single repo name (optional).
         type: string
         default: ''
-  # Chained by the two producers (glyph-pin-rewrite.yml, fleet-sync.yml) as the
-  # last job of their runs, so a pull they just opened is armed in the same
-  # minute and merges the moment its checks pass. The caller passes its own
-  # dry-run / only-repo through, so a dry-run dispatch of a producer stays a dry
-  # run here.
+  # Chained by the three producers (glyph-pin-rewrite.yml, go-toolchain-bump.yml,
+  # fleet-sync.yml) as the last job of their runs, so a pull they just opened is
+  # armed in the same minute and merges the moment its checks pass. The caller
+  # passes its own dry-run / only-repo through, so a dry-run dispatch of a
+  # producer stays a dry run here.
   workflow_call:
     inputs:
       dry-run:

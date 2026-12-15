@@ -130,8 +130,9 @@ anything unclassifiable stay a person's, one log line each. It runs here with
 auto-merge that `GITHUB_TOKEN` armed lands as github-actions[bot]'s merge and
 raises no `on: push` workflow in the repo (measured on glyph-livefire, t-ksee).
 Orchestration: [`scripts/fleet-automerge.sh`](scripts/fleet-automerge.sh). It
-runs as the last job of every glyph-pin-rewrite and fleet-sync run, four times a
-day on its own, and on a push that changes it; a dispatch defaults to dry-run.
+runs as the last job of every glyph-pin-rewrite, go-toolchain-bump and
+fleet-sync run, four times a day on its own, and on a push that changes it; a
+dispatch defaults to dry-run.
 The same run asks an armed dependabot pull to rebase when the pull stays BLOCKED
 because a required check is red on a head the base has since fixed. It asks once
 per head and reads the comment back. GitHub never calls such a pull BEHIND
@@ -162,6 +163,33 @@ commit must be a user's for the bump's checks to re-run. Orchestration:
 [`tests/repin-vendorhash.test.sh`](tests/repin-vendorhash.test.sh). It runs
 twenty minutes before each fleet-automerge pass, on a push that changes it, and
 a dispatch defaults to dry-run.
+
+## go-toolchain-bump — the fifth fleet writer
+
+Dependabot's gomod updater never moves a go.mod's `toolchain` line, and a Go
+standard-library advisory raises no Dependabot alert, so a stdlib fix reached a
+repo only when a person raised that one line — and until then `govulncheck` was
+red on its main (prq on 2026-11-30; glyph, cifail and prq on 2026-12-11).
+[`go-toolchain-bump.yml`](.github/workflows/go-toolchain-bump.yml) reads the
+root go.mod of every repo, and where the line is behind the newest patch of
+its own minor on proxy.golang.org it opens one `go-toolchain/go1.N.P` pull
+request that moves that line and nothing else
+([`scripts/go-toolchain-rewrite.sh`](scripts/go-toolchain-rewrite.sh) refuses
+otherwise). A minor is never crossed; a go.mod with no toolchain line is out
+of scope; a line in any other shape is a warning left to a person. The branch
+is one commit on the repo's default-branch tip, rebuilt on every run
+([`scripts/fleet-branch-land.sh`](scripts/fleet-branch-land.sh)), and
+fleet-automerge arms the pull so the repo's required checks merge it. The
+writer closes its own stale pulls — an older target's, or any once the repo
+needs none — and no one else's. Merging releases nothing: the `~` in the
+title asks for a patch release at the repo's next tag. To stop a bump, label
+its pull `hold`. Orchestration:
+[`scripts/go-toolchain-bump.sh`](scripts/go-toolchain-bump.sh), table-tested
+with a stubbed `gh` and `curl`. **It is dispatch-only and cannot apply yet**:
+its commits are authored by the App `hub-go-toolchain-bump`, which is not
+registered, and the script refuses to write without that bot's id. The
+schedule is added after the canary
+([`docs/fleet-change-policy.md`](docs/fleet-change-policy.md)).
 
 ## Versioning the reusables
 

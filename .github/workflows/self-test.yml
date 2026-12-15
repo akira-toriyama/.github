@@ -561,6 +561,25 @@ jobs:
       - name: Table-test go-toolchain-rewrite
         run: bash tests/go-toolchain-rewrite.test.sh
 
+  # RUN the go-toolchain orchestrator over a case table (the real .sh and the
+  # real rewriter, a stubbed gh, curl and lander). It opens pull requests in
+  # other repos' go.mod with the PAT and closes its own stale ones, so the
+  # table holds it to: a dry run writes nothing; the target is the newest
+  # patch of the line's own minor, compared as numbers; an apply without the
+  # bot's id is refused before the first read; only this writer's own stale
+  # pulls are closed, and a repo whose new branch could not be written keeps
+  # its older ones.
+  go-toolchain-bump-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Runs a script against a stubbed gh; never pushes (zizmor artipacked). t-2nh8
+          persist-credentials: false
+      - name: Table-test go-toolchain-bump
+        run: bash tests/go-toolchain-bump.test.sh
+
   # RUN the two rollout hand-tools over a case table (the real .sh, stubbed gh
   # and glyph). glyph-config-drop opens a one-line glyph.toml pull in a repo
   # the hub does not own, and merge-when-green squash-merges the pulls a
@@ -723,6 +742,7 @@ jobs:
           bash tests/contents-has.test.sh
           bash tests/fleet-branch-land.test.sh
           bash tests/go-toolchain-rewrite.test.sh
+          bash tests/go-toolchain-bump.test.sh
           bash tests/glyph-config-drop.test.sh
           bash tests/merge-when-green.test.sh
           bash tests/automerge-tier.test.sh
