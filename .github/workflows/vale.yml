@@ -16,7 +16,8 @@ name: vale
 # folder (measured on 3.31.0, not documented).
 #
 # The files are `git ls-files '*.md'`, the committed Markdown and nothing else
-# (prose-lint decision 2). .vale.ini's IgnoredPaths drops furrow's board.
+# (prose-lint decision 2). .vale.ini's IgnoredPaths drops furrow's board and
+# license files.
 #
 # Caller skeleton (.github/workflows/vale.yml in each repo):
 #   on:

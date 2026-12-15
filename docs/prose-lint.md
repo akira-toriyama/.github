@@ -31,7 +31,7 @@ copies.
 
 | File | What it holds |
 |---|---|
-| `.vale.ini` | `StylesPath`, the `Repo` vocabulary, `IgnoredPaths = .furrow`, and the rules for `*.md` |
+| `.vale.ini` | `StylesPath`, the `Repo` vocabulary, the paths Vale skips (furrow's board and `LICENSE.md` files), and the rules for `*.md` |
 | `.github/vale/Fleet/Spelling.yml` | Spelling against Vale's built-in en_US dictionary |
 | `.github/vale/Fleet/SentenceLength.yml` | More than 100 words in one sentence |
 | `.github/vale/config/vocabularies/Repo/accept.txt` | The repository's own words |
@@ -75,6 +75,9 @@ Measured with Vale 3.31.0 on 2026-12-15 (t-4a9x):
   message that says where to add a word. Its `split` option stays off: it
   checks every part of an identifier, every acronym and every commit hash, and
   it raised the unknown words from 1,195 to 1,627.
+- **A license file is skipped.** Two vendored licenses (sill's SimpleIcons and
+  the crypto library zmk-hid-host vendors) held a sentence of more than 100
+  words, and their text is not the repository's to rewrite.
 - **Front matter must be valid YAML.** Vale stops with exit 2 on a file whose
   front matter does not parse, and then reports nothing for any file in the
   run. One file in claude-memory did this, a `description` that starts with a
