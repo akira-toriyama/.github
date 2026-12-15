@@ -27,17 +27,20 @@
 # branch names the same target, and every commit on it is authored by this
 # writer's bot.
 #
-# THE BOT, AND WHY AN APPLY RUN FAILS TODAY. Commits are authored by
-# hub-go-toolchain-bump[bot], an App registered for attribution only. The App
-# is not registered yet (t-ernq step 5), so BOT_ID below is empty and the
-# script refuses an apply run before it reads anything (exit 2). A dry run
-# needs no bot.
+# THE BOT. Commits are authored by hub-go-toolchain-bump[bot], an App
+# registered on this account for attribution only (2026-12-15, t-ernq step 5):
+# it holds no permission, has no private key and is installed nowhere, and the
+# PAT does the writing. BOT_ID below is that bot's user id, the `id` of
+# https://api.github.com/users/hub-go-toolchain-bump%5Bbot%5D. The lander asks
+# GitHub for that pair before it writes, so a wrong id fails every landing
+# (its exit 4) and writes nothing.
 #
-# Stages (docs/fleet-change-policy.md): 0 local — the tables. Stages 1 to 4
-# have not been performed: this file is dispatch-only so that they can run
-# from main (the #245 and #259 shape) — a fleet-wide dry run, live fire on
-# glyph-livefire, a canary repo, then the fleet. The schedule and the push
-# trigger are added after the canary, in a pull request of their own.
+# Stages (docs/fleet-change-policy.md): 0 local — the tables. 1 POC — a
+# fleet-wide dry run from main, which reads only (run 49450637296). Stages 2
+# to 4 have not been performed: this file is dispatch-only so that they can
+# run from main (the #245 and #259 shape) — live fire on glyph-livefire, a
+# canary repo, then the fleet. The schedule and the push trigger are added
+# after the canary, in a pull request of their own.
 
 name: go-toolchain-bump
 
@@ -82,9 +85,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           DRY_RUN: ${{ inputs.dry-run }}
           ONLY_REPO: ${{ inputs.only-repo }}
-          # The user id of hub-go-toolchain-bump[bot]. Empty until the App is
-          # registered; the script refuses to apply without it (header).
-          BOT_ID: ''
+          # The user id of hub-go-toolchain-bump[bot] (header). The script
+          # refuses to apply without it.
+          BOT_ID: '369284637'
         run: |
           set -euo pipefail
 
