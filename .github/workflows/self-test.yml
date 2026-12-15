@@ -542,6 +542,25 @@ jobs:
       - name: Table-test fleet-branch-land
         run: bash tests/fleet-branch-land.test.sh
 
+  # RUN the go.mod toolchain-line rewriter over a case table (the real .sh).
+  # It will move one line in other repos' go.mod files, so the table holds it
+  # to exact bytes: the one shape `go mod tidy` writes moves, a trailing
+  # comment and every other line stay, and each shape `go` itself treats
+  # differently (two lines, the block form, an indent, `default`, a custom or
+  # prerelease toolchain, another minor, a newer patch) is refused with
+  # nothing written. Its two runtime guards — only that line moved, and the
+  # read-back answers the target — are pinned by mutation.
+  go-toolchain-rewrite-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Runs a script over fixtures; never pushes (zizmor artipacked). t-2nh8
+          persist-credentials: false
+      - name: Table-test go-toolchain-rewrite
+        run: bash tests/go-toolchain-rewrite.test.sh
+
   # RUN the two rollout hand-tools over a case table (the real .sh, stubbed gh
   # and glyph). glyph-config-drop opens a one-line glyph.toml pull in a repo
   # the hub does not own, and merge-when-green squash-merges the pulls a
@@ -703,6 +722,7 @@ jobs:
           bash tests/token-expiry-probe.test.sh
           bash tests/contents-has.test.sh
           bash tests/fleet-branch-land.test.sh
+          bash tests/go-toolchain-rewrite.test.sh
           bash tests/glyph-config-drop.test.sh
           bash tests/merge-when-green.test.sh
           bash tests/automerge-tier.test.sh
