@@ -2,7 +2,7 @@
 # Table-test scripts/glyph-config-drop.sh — the writer that opens one pull
 # request dropping one exact line from a repository's glyph.toml. Runs the REAL
 # script (drift-free) against a stubbed `gh` on PATH and a stubbed GLYPH, the
-# glyph-pin-land.test.sh pattern. Needs bash + jq; no network, no glyph.
+# fleet-branch-land.test.sh pattern. Needs bash + jq; no network, no glyph.
 #
 # What a live run cannot show and these cases pin: the line is matched as
 # written (zero or two matches, a regex-alike, a backslash or a numeric-looking

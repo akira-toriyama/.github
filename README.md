@@ -105,7 +105,7 @@ rather than intended — [`scripts/glyph-pin-rewrite.sh`](scripts/glyph-pin-rewr
 writes nothing at all if any other line moves. The branch behind each pull
 request is rebuilt on the repo's current default-branch tip on every run — one
 commit, and none when the branch already holds it
-([`scripts/glyph-pin-land.sh`](scripts/glyph-pin-land.sh)) — so a pull request
+([`scripts/fleet-branch-land.sh`](scripts/fleet-branch-land.sh)) — so a pull request
 that a later fleet-sync push left behind catches up by itself. A pull request
 below a major is merged by fleet-automerge (next section) once the repo's
 required checks pass; a major pin is merged by hand. Sequence:
