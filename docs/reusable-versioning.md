@@ -55,15 +55,22 @@ which also fixed the six `swift-build@main` stragglers (t-mxnm) to `@v2`.
 After the change is on `main` and you've verified it (a caller PR is green):
 
 ```sh
-# from a clean checkout of this repo, on the commit you want to release
-git tag -a v2.1.0 -m "release: <what changed>"   # immutable, never reused
-git push origin v2.1.0
-
-git tag -f v2 v2.1.0                              # move the major tag
+# name the commit: a tag without one lands on whatever HEAD the checkout has
+git fetch origin && \
+git tag -a v2.1.0 <commit> -m "release: <what changed>" && \
+git push origin v2.1.0 && \
+git tag -f v2 v2.1.0 && \
 git push -f origin v2                             # force-push ONLY the moving tag
+git ls-remote origin 'refs/tags/v2^{}' 'refs/tags/v2.1.0^{}'   # both = <commit>
 ```
 
-`@v2` callers pick it up on their next run. To **roll back**, move `v2` back to a
+`@v2` callers pick it up on their next run.
+
+**`v2.14.0` is a mis-cut: do not pin it.** It was meant for b410696 (the
+`vale` reusable) and was tagged on a checkout whose HEAD was still at
+`v2.12.0`'s commit (835717e), so it holds what `v2.12.0` holds, and `v2` moved
+back with it. `v2.15.0` is the release it was meant to be. Like every
+`vX.Y.Z`, it stays where it is. To **roll back**, move `v2` back to a
 known-good `v2.x.y` the same way (`git tag -f v2 v2.0.0 && git push -f origin v2`).
 
 Immutable `vX.Y.Z` tags are never force-pushed or deleted — only `v2` moves.

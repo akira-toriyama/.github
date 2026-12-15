@@ -1,9 +1,10 @@
 # Prose lint — Vale for English Markdown, textlint for Japanese
 
 **Decision (2026-12-15, t-d6hq; the user chose each point below): Vale checks
-the committed English Markdown of every repo.** The rollout is t-4a9x. Until it
-lands, Vale runs on this repository alone (`self-vale.yml`), with the
-configuration described under [The configuration](#the-configuration).
+the committed English Markdown of every repo.** fleet-sync gives each repo the
+configuration described under [The configuration](#the-configuration), and the
+hub lints itself with its own copies (`self-vale.yml`). A few repos wait for it
+(see [Distribution](#distribution)).
 Japanese has its own section below: textlint checks it in claude-memory, the
 one repo whose Markdown holds Japanese prose.
 
@@ -57,6 +58,29 @@ When Vale flags a word that is spelled right, add it to
 that starts with `# ` is a comment. An entry also accepts the word's possessive
 and any capitalization, so `glyph` covers `glyph's` and `Glyph`. Code belongs in
 backticks, where Vale does not read it, rather than in the vocabulary.
+
+The shared list (`Repo/fleet/accept.txt`) is fleet-sync's copy in every repo
+but the hub, and the next run overwrites an edit made there. A word goes in it
+by a hub PR that changes both [`fleet/vale-accept.txt`](../fleet/vale-accept.txt)
+and the hub's own copy; `tests/fleet-manifest.test.sh` fails when the two
+differ. The same holds for `.vale.ini` and the two rules.
+
+### Distribution
+
+fleet-sync writes the four configuration files and the caller
+(`.github/workflows/vale.yml`) into every repo it manages, a new repo included:
+the daily run lists it like any other. A repo's own word list is not among
+them, so a new repo starts with none and adds one when Vale first flags a word
+there.
+
+Four repos wait: glyph (t-vxy1), zmk-vfx-lantern (t-g0fv), canon (t-e4cp) and
+zmk-vfx-beacon (t-3rdj). Their Markdown still has findings, and the `HOLD` list
+in [`fleet-sync.yml`](../.github/workflows/fleet-sync.yml) keeps the set out of
+them until each repo's task fixes them and removes its entry
+([`fleet/README.md`](../fleet/README.md), "Holding a canonical back").
+
+The caller is not a required check, so a red Vale run does not stop a merge by
+itself.
 
 ### Why it is built this way
 

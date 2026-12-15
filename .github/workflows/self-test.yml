@@ -122,6 +122,7 @@ jobs:
         fleet/swift-latest.yml
         fleet/task-status.yml
         fleet/taplo.yml
+        fleet/vale.yml
         fleet/version-preview.yml
         fleet/zizmor.yml
 
@@ -534,6 +535,21 @@ jobs:
           persist-credentials: false
       - name: Table-test fleet-file-mode
         run: bash tests/fleet-file-mode.test.sh
+
+  # RUN the HOLD matcher over a case table (the real .sh). fleet-sync's sync
+  # step and its read-back both ask it whether a canonical is held back from a
+  # repo, so a wrong answer either withholds a file or writes a lint into a
+  # repo that is not ready for it.
+  fleet-held-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Runs a script with no fixtures beyond a temp dir; never pushes. t-2nh8
+          persist-credentials: false
+      - name: Table-test fleet-held
+        run: bash tests/fleet-held.test.sh
 
   # RUN the bot-branch writer over a case table (the real .sh, stubbed gh).
   # glyph-pin-rewrite lands every repo's pin move through this script, and the
