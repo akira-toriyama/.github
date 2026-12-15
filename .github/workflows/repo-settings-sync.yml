@@ -63,7 +63,7 @@ on:
       - 'scripts/apply-repo-settings.sh'
       - '.github/workflows/repo-settings-sync.yml'
   schedule:
-    - cron: '15 7 * * *' # daily, after fleet-sync (06:00) and furrow-pin-audit (06:45) — a new repo is level within a day
+    - cron: '15 7 * * *' # daily, after fleet-sync (06:00) and furrow-pin-audit (06:45) — levels a new repo whenever GitHub starts the run
 
 concurrency:
   group: repo-settings-sync

@@ -238,13 +238,23 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
 
    Below a major the pulls merge on their own: the run's last job, `automerge`,
    arms auto-merge and each repo's required checks do the rest. Read that
-   job's log for the lines that name what it did not arm — `major-left:`,
-   `skipped(no-auto-merge):` and `skipped(unprotected):` — and merge those
-   pulls with `scripts/merge-when-green.sh`, which squash-merges a pull only
-   once every check passed or skipped, or the head reports no checks. Write
-   its list by pull number, one `<owner/repo> <pull>` per line
-   (`gh pr list --repo <r> --head glyph-pin/vX.Y.Z` names the pull): those log
-   lines name the repository, not always the pull.
+   job's log for the lines that name what it did not arm. There are three
+   kinds.
+
+   - `major-left:`, `skipped(no-auto-merge):` and `skipped(unprotected):` are
+     pulls to merge with `scripts/merge-when-green.sh`, which squash-merges a
+     pull only once every check passed or skipped, or the head reports no
+     checks. Write its list by pull number, one `<owner/repo> <pull>` per line
+     (`gh pr list --repo <r> --head glyph-pin/vX.Y.Z` names the pull): those
+     log lines name the repository, not always the pull.
+   - `held:` carries its reason after the pull: a draft, a `hold` label, a
+     base that is not the default branch, an author that is not the hub's PAT
+     user, a title the tier cannot read, a pin that moves down, a merge
+     conflict. Settle the reason, and the next fleet-automerge run arms the
+     pull.
+   - `fleet-automerge: failed:` is a read or an arm that failed, and it makes
+     the job red. The next run tries again: four times a day by schedule, or
+     `gh workflow run fleet-automerge.yml -f dry-run=false`.
 
    For a major, merge every pin pull in this order ("What is pinned, and by
    whom" says who merges them). Merge glyph-livefire's pull first, then
