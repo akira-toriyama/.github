@@ -1,0 +1,69 @@
+# Prose lint — Vale for the English Markdown of every repo
+
+**Decision (2026-12-15, t-d6hq; the user chose each point below): Vale checks
+the committed English Markdown of every repo, and textlint for Japanese waits.**
+The rollout is t-4a9x. Until it lands, none of this runs anywhere.
+
+## The decisions
+
+| # | Point | Decision | Why |
+|---|---|---|---|
+| 1 | Tool per language | Vale for English. textlint for Japanese, later | Vale does not split Japanese into sentences or words. textlint's English rules were slower and its default term list fights the house style (see Measurements). |
+| 2 | Files | Committed `*.md` only | Task bodies drew 18,846 textlint findings with quotations removed, and the rules quiet enough to ship found 4 real problems. Spelling in code comments flagged identifiers. glyph already lints commit subjects. |
+| 3 | Distribution | A hub reusable plus a thin caller in [`fleet/`](../fleet/) that fleet-sync copies to every repo (the `taplo` shape). The caller runs on pull requests and pushes that change `**/*.md` | Every repo has English Markdown, so no repo gets a dead caller. |
+| 4 | Where the rules live | fleet-sync copies `.vale.ini` and the shared style into every repo, as it copies zizmor's config. The canonical copy is in `fleet/`. A repo's own vocabulary is a file that fleet-sync never writes | Claude Code can run `vale <file>` in any checkout, a cloud session included, with no setup. Vale finds `.vale.ini` by walking up from the working directory. |
+| 5 | Failing | Every shipped rule is `error`, so a finding turns CI red. A rule that fires on the current docs ships only after they reach zero findings | `cifail` reads failed runs only. A warning on a green run never reaches the agent that waits on CI. |
+| 6 | Dependency | The reusable pins Vale's version and SHA256 and checks the release binary, as [`actionlint.yml`](../.github/workflows/actionlint.yml) does | Vale is one static binary. A repo gains no node and no `package.json`. |
+| 7 | Running it locally | A Claude Code `PostToolUse` hook in dotfiles runs Vale on a Markdown file right after a Write or Edit. dotfiles installs `vale` | The user chose a hook over a line in CLAUDE.md: a hook stops the finding, a line only asks. Cloud sessions carry no dotfiles hooks, so CI catches what they miss. |
+| 8 | First rules | `Vale.Spelling` with vocabularies, `Vale.Repetition`, and a limit of 100 words per sentence | Each one is a check that the writing skill leaves to a machine (below). The current docs reach zero with the changes listed under Measurements. |
+
+The writing skill (`deliverable-prose` in dotfiles) lists spelling, a sentence
+that is too long, and a repeated word as checks for a machine. None of its ten
+rules covers them, so no rule is held in both places.
+
+## Measurements (2026-12-15)
+
+Vale 3.31.0, textlint 16.1.4 and typos 1.53.0 ran over the default branch of
+the 42 repos that are neither archived nor forks. The English corpus is 242
+committed Markdown files. Task boards are left out, and so is any file whose
+text is at least 3% Japanese characters.
+
+- **Off-the-shelf Vale styles** (Vale, Google, Microsoft, write-good,
+  proselint, alex, Readability): 115,784 findings from 139 rules. None of
+  these styles ships as it is.
+- **Spelling**: `Vale.Spelling` flagged 964 words 3,896 times. A read of the
+  150 most frequent words and the roughly 600 that appear at most twice found
+  no real typo: they are technical terms, identifiers and names. 201 of the
+  words appear in two or more repos (2,458 findings) and go in the shared
+  vocabulary. The other 763 belong to a single repo's vocabulary. typos, the
+  spelling checker dotfiles runs, flagged 20 words 61 times, again with no
+  real typo.
+- **Repetition**: `Vale.Repetition` fired 4 times, and none was a mistake:
+  three sentences repeat a word on purpose (`had had`, `IS is`, `A a`), and
+  one is the identifier `Module.Module`. The 4 lines are rewritten before
+  rollout.
+- **Sentence length**, in words per sentence: over 40, 1,784; over 50, 1,022;
+  over 60, 626; over 80, 242; over 100, 113 in 9 repos; over 120, 52. Every
+  sample read above 80 words was one long sentence, not a misread table or
+  list. The 113 sentences over 100 words are rewritten before rollout. A
+  lower limit is measured after it.
+- **textlint on English** (write-good, terminology, alex, en-capitalization,
+  no-unmatched-pair, a 300-character sentence limit): 12,709 findings in 170
+  seconds, against 70 seconds for all seven Vale styles. Its default term
+  list rewrites `repo` to `repository` 419 times and `README` to `readme` 152
+  times.
+- **Vale on Japanese**: a `scope: sentence` length rule never fires on a
+  Japanese sentence. An `existence` rule matches a Japanese word only with
+  `nonword: true`. Japanese can be checked only with regular expressions.
+- **Code comments**: `Vale.Spelling` over the Go and Swift sources of furrow,
+  glyph and sill gave 1,027 to 2,421 findings per repo, almost all
+  identifiers.
+
+## Japanese, deferred
+
+The user put English first (2026-12-15). Committed Japanese Markdown sits in
+two private repos and in public files that predate
+[doc-consistency-policy.md](doc-consistency-policy.md); those public files are
+due for English, not for a Japanese lint. The task board holds the most
+Japanese, and it was left out (decision 2). textlint's tool choice, rules and
+dependencies are decided again when Japanese comes back (t-6ag3).
