@@ -108,6 +108,47 @@ run_case "no platforms means no floor record" \
         .package(url: "https://github.com/akira-toriyama/sill.git", from: "5.0.0"),
 SWIFT
 
+# t-003k D2: a path glob in the prose above `platforms:` used to open a block
+# comment that never closed, and the scan answered nothing at all — which
+# repo-policy-check reads as "no floor declared" and skips its gate check on.
+run_case "a path glob in a // comment above platforms: hides nothing" \
+"$(printf 'macos-floor\t26.0\t5\nsill-dep\turl\t7')" <<'SWIFT'
+// swift-tools-version: 6.0
+// Resources are copied from Sources/*/Resources by the build plugin.
+let package = Package(
+    name: "tool",
+    platforms: [.macOS("26.0")],
+    dependencies: [
+        .package(url: "https://github.com/akira-toriyama/sill.git", from: "5.0.0"),
+    ]
+)
+SWIFT
+
+run_case "a path glob in a string above platforms: hides nothing" \
+"$(printf 'macos-floor\t26.0\t3')" <<'SWIFT'
+let cellar = "/opt/homebrew/Cellar/tool/*/"
+let package = Package(
+    platforms: [.macOS("26.0")],
+)
+SWIFT
+
+# The other direction must still hold: a real block comment hides its floor,
+# a nested one included, and the code after it is read again.
+run_case "a nested block comment hides its floor; the floor after it is read" \
+"$(printf 'macos-floor\t26.0\t5')" <<'SWIFT'
+/* history:
+   /* platforms: [.macOS(.v13)] */
+   platforms: [.macOS("14.0")]
+*/
+    platforms: [.macOS("26.0")],
+SWIFT
+
+run_case "comment markers inside a string do not hide the floor after it" \
+"$(printf 'macos-floor\t26.0\t2')" <<'SWIFT'
+let note = "see https://example.com/a//b /* not a comment"
+    platforms: [.macOS("26.0")],
+SWIFT
+
 # cmp: the comparison the audit makes, both directions plus the numeric trap
 cmp_case "cmp: equal floors comply"            26.0 26.0 0
 cmp_case "cmp: a higher consumer floor complies" 26.1 26.0 0

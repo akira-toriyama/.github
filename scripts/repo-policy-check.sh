@@ -36,7 +36,12 @@
 # Check 2 — a #available/@available(macOS …) gate at or below the repo's own
 # declared floor is dead code: the floor already guarantees the API, so the
 # gate is always-true and its else-branch (the workaround for older macOS) can
-# never run. The floor is read from the repo's root Package.swift via
+# never run. Three more spellings of the same gate are read (t-003k):
+# `#unavailable(macOS 14)`, whose own branch is the one that never runs;
+# the long form `@available(macOS, introduced: 14)`; and a gate whose
+# parenthesis closes on a later line. `deprecated:`, `obsoleted:`, `renamed:`
+# and `unavailable` in the long form are not gates and are not read.
+# The floor is read from the repo's root Package.swift via
 # platform-floor-scan.sh — never hardcoded to "the latest macOS", so raising
 # the floor tightens this check automatically and a gate ABOVE the floor (a
 # new-API adoption gate) passes as legitimate. Scope is the PACKAGE'S OWN
@@ -51,11 +56,13 @@ set -uo pipefail
 dir="${1:-.}"
 here="$(cd "$(dirname "$0")" && pwd)"
 floorscan="$here/platform-floor-scan.sh"
+strip="$here/swift-strip-comments.awk"
 violations=0
 broken=0
 
 [ -d "$dir" ] || { echo "repo-policy: no such directory: $dir" >&2; exit 2; }
 [ -f "$floorscan" ] || { echo "repo-policy: missing $floorscan" >&2; exit 2; }
+[ -f "$strip" ] || { echo "repo-policy: missing $strip" >&2; exit 2; }
 
 # Check 1: translation files, by tracked path
 ja_infix='(^|/)[^/]+\.ja\.[^/]+$'
@@ -93,16 +100,20 @@ fi
 if [ -n "$floor" ]; then
   while IFS= read -r src; do
     # Comment-stripped scan for `…available(… macOS <ver> …)`, one record per
-    # gate as "<line>\t<ver>". The stripper mirrors platform-floor-scan.sh's
-    # (same hazards: a gate quoted in a // comment or a /* block is
-    # documentation, not code, and `://` inside a string must not open a
-    # false comment).
-    while IFS=$'\t' read -r lineno ver; do
+    # gate as "<line>\t<ver>\t<kind>", kind being `available` or
+    # `unavailable`. The comments come out through swift-strip-comments.awk,
+    # the stripper platform-floor-scan.sh uses (a gate quoted in a // comment
+    # or a /* block is documentation, not code).
+    while IFS=$'\t' read -r lineno ver kind; do
       rc=0
       bash "$floorscan" cmp "$floor" "$ver" 2>/dev/null || rc=$?
       case "$rc" in
         0)
-          echo "$src:$lineno: available(macOS $ver) gate is dead code — the declared floor $floor already guarantees it; drop the gate and its fallback branch"
+          if [ "$kind" = "unavailable" ]; then
+            echo "$src:$lineno: unavailable(macOS $ver) gate is dead code — the declared floor $floor already guarantees it, so the gate's own branch can never run; drop the gate and that branch"
+          else
+            echo "$src:$lineno: available(macOS $ver) gate is dead code — the declared floor $floor already guarantees it; drop the gate and its fallback branch"
+          fi
           violations=$((violations + 1))
           ;;
         1) ;; # gate above the floor: a legitimate new-API adoption gate
@@ -111,39 +122,52 @@ if [ -n "$floor" ]; then
           broken=$((broken + 1))
           ;;
       esac
-    done < <(awk '
-      BEGIN {
-        hide = sprintf("%c", 1)
-        inblock = 0
+    done < <(awk -f "$strip" "$dir/$src" | awk '
+      # One gate: `#available(…)`, `#unavailable(…)` or `@available(…)`, up to
+      # its first `)`. Two forms, told apart by the first argument:
+      #   shorthand  `macOS 14, *` / `iOS 26, macOS 14.0, *` — the version
+      #              beside `macOS`;
+      #   long form  a bare platform (or `*`) and a comma first. Only
+      #              `macOS, introduced: 14` is a gate. Nothing else in a long
+      #              form is read: not `deprecated:`, `obsoleted:`,
+      #              `renamed:` or `unavailable`, and not a `macOS 15` that
+      #              its `message:` happens to spell.
+      function report(seg, lineno,    kind, ver) {
+        kind = (seg ~ /^#unavailable/) ? "unavailable" : "available"
+        if (seg ~ /^[#@](un)?available\([ \t]*([A-Za-z]+|\*)[ \t]*,/) {
+          if (seg ~ /^[#@](un)?available\([ \t]*macOS[ \t]*,/ && match(seg, /introduced:[ \t]*[0-9][0-9.]*/)) {
+            ver = substr(seg, RSTART, RLENGTH)
+            sub(/^introduced:[ \t]*/, "", ver)
+            print lineno "\t" ver "\t" kind
+          }
+          return
+        }
+        if (match(seg, /macOS[ \t]+[0-9][0-9.]*/)) {
+          ver = substr(seg, RSTART, RLENGTH)
+          sub(/^macOS[ \t]+/, "", ver)
+          print lineno "\t" ver "\t" kind
+        }
       }
+      BEGIN { carry = ""; carry_line = 0 }
       {
-        line = $0
-        while (inblock) {
-          if (match(line, /\*\//)) { line = substr(line, RSTART + 2); inblock = 0 }
-          else next
+        rest = $0
+        # A gate left open by an earlier line is closed here: it is reported
+        # at the line it began on. Given up after 8 lines without a `)`.
+        if (carry != "") {
+          if (match(rest, /\)/)) {
+            report(carry " " substr(rest, 1, RSTART), carry_line)
+            rest = substr(rest, RSTART + 1); carry = ""
+          } else if (NR - carry_line < 8) { carry = carry " " rest; next }
+          else carry = ""
         }
-        while (match(line, /\/\*/)) {
-          head = substr(line, 1, RSTART - 1)
-          tail = substr(line, RSTART + 2)
-          if (match(tail, /\*\//)) line = head substr(tail, RSTART + 2)
-          else { line = head; inblock = 1 }
-        }
-        gsub(/:\/\//, hide, line)
-        sub(/\/\/.*$/, "", line)
-        gsub(hide, "://", line)
-
-        rest = line
-        while (match(rest, /[#@]available\([^)]*\)/)) {
+        while (match(rest, /[#@](un)?available\([^)]*\)/)) {
           seg = substr(rest, RSTART, RLENGTH)
           rest = substr(rest, RSTART + RLENGTH)
-          if (match(seg, /macOS[ \t]+[0-9][0-9.]*/)) {
-            ver = substr(seg, RSTART, RLENGTH)
-            sub(/^macOS[ \t]+/, "", ver)
-            print NR "\t" ver
-          }
+          report(seg, NR)
         }
+        if (match(rest, /[#@](un)?available\([^)]*$/)) { carry = substr(rest, RSTART); carry_line = NR }
       }
-    ' "$dir/$src")
+    ')
   done < <(git -C "$dir" ls-files -- Sources Tests | grep '\.swift$' || true)
 fi
 

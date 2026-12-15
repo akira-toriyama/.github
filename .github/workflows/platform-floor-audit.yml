@@ -37,6 +37,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/platform-floor-scan.sh'
+      - 'scripts/swift-strip-comments.awk'
       - '.github/workflows/platform-floor-audit.yml'
 
 concurrency:

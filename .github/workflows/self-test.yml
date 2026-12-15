@@ -468,6 +468,22 @@ jobs:
       - name: Table-test platform-floor-scan
         run: bash tests/platform-floor-scan.test.sh
 
+  # The comment stripper both Swift scanners above read through
+  # (scripts/swift-strip-comments.awk). When it is wrong it drops code, and a
+  # scanner that sees less reads like a repo with nothing to report: a `/*`
+  # inside a string or a `//` comment used to hide the rest of the file from
+  # both (t-003k). The table compares whole outputs, line for line.
+  swift-strip-comments-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Feeds Swift to an awk program on stdin; never pushes (zizmor artipacked). t-2nh8
+          persist-credentials: false
+      - name: Table-test swift-strip-comments
+        run: bash tests/swift-strip-comments.test.sh
+
   # RUN the pin REWRITER over a case table (the real .sh). The scan test above
   # guards what the fleet is SEEN through; this guards what it is WRITTEN with —
   # glyph-pin-rewrite.yml edits files in ~36 repos that the hub cannot
@@ -738,6 +754,7 @@ jobs:
           bash tests/fleet-manifest.test.sh
           bash tests/apply-repo-settings.test.sh
           bash tests/platform-floor-scan.test.sh
+          bash tests/swift-strip-comments.test.sh
           bash tests/token-expiry-probe.test.sh
           bash tests/contents-has.test.sh
           bash tests/fleet-branch-land.test.sh
