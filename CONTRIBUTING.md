@@ -55,9 +55,20 @@ What stays convention here, above any pattern file:
   such commit lands that commit's own subject instead, so its title gets a
   notice and no verdict (glyph v7.0.0).
   The version comes from the pull request's own commits, except in two cases
-  in which glyph reads the title instead.
+  in which glyph reads the title instead, so the title's sigil is the highest
+  among those commits. Write `?` where the sigil goes
+  (`:sparkles:(cli)? add the thing`), or any sigil: the fleet's
+  `version-preview.yml` rewrites that one character to the commits' highest
+  each time it runs, and `lint --pr` judges a `?` as that sigil (glyph v8.1.0;
+  glyph's `TestPreviewComputesTheTitleToWrite`,
+  `TestPRVerdictWritesTheTitleGlyphComputed` and
+  `TestLintPRJudgesAMarkedTitleByItsComputedSigil` pin the three). Where that
+  job does not run, the title lands as written, so write the sigil yourself:
+  on a pull request from a fork, and in this repository, which fleet-sync
+  leaves without the caller.
   [glyph's README, step 4](https://github.com/akira-toriyama/glyph#getting-started-in-your-repository)
-  names both cases and, because of them, the sigil to give the title.
+  names both cases, the titles glyph leaves as written, and when no sigil can
+  be computed.
 - **A commit that only answers review is `=`.** The notes list each commit of
   a pull request, as the bump folds them, so a `~` or `^` on a commit that
   repairs what the same pull request introduced prints a release-note line for
