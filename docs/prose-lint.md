@@ -13,14 +13,14 @@ one repo whose Markdown holds Japanese prose.
 | # | Point | Decision | Why |
 |---|---|---|---|
 | 1 | Tool per language | Vale for English. textlint for Japanese | Vale does not split Japanese into sentences or words. textlint's English rules were slower and its default term list fights the house style (see Measurements). |
-| 2 | Files | Committed `*.md` only | Task bodies drew 18,846 textlint findings with quotations removed, and the rules quiet enough to ship found 4 real problems. Spelling in code comments flagged identifiers. glyph already lints commit subjects. |
+| 2 | Files | Committed `*.md` only, and not the documents written for Claude: every `CLAUDE.md`, every `.claude` folder, and `chezmoi/private_dot_claude` in dotfiles (the user chose this on 2026-12-17, t-3jna) | Task bodies drew 18,846 textlint findings with quotations removed, and the rules quiet enough to ship found 4 real problems. Spelling in code comments flagged identifiers. glyph already lints commit subjects. The documents for Claude are written in Japanese (t-3jna), and Vale checks English (decision 1). |
 | 3 | Distribution | A hub reusable plus a thin caller in [`fleet/`](../fleet/) that fleet-sync copies to every repo (the `taplo` shape). The caller runs on pull requests and pushes that change `**/*.md` | Every repo has English Markdown, so no repo gets a dead caller. |
 | 4 | Where the rules live | fleet-sync copies `.vale.ini` and the shared style into every repo, as it copies zizmor's config. The canonical copy is in `fleet/`. A repo's own vocabulary is a file that fleet-sync never writes | Claude Code can run `vale <file>` in any checkout, a cloud session included, with no setup. Vale finds `.vale.ini` by walking up from the working directory. |
 | 5 | Failing | Every shipped rule is `error`, so a finding turns CI red. A rule that fires on the current docs ships only after they reach zero findings | `cifail` reads failed runs only. A warning on a green run never reaches the agent that waits on CI. |
 | 6 | Dependency | The reusable pins Vale's version and SHA256 and checks the release binary, as [`actionlint.yml`](../.github/workflows/actionlint.yml) does | Vale is one static binary. A repo gains no node and no `package.json`. |
 | 7 | Running it locally | A Claude Code `PostToolUse` hook in dotfiles runs Vale on a Markdown file right after a Write or Edit. dotfiles installs `vale` | The user chose a hook over a line in CLAUDE.md: a hook stops the finding, a line only asks. Cloud sessions carry no dotfiles hooks, so CI catches what they miss. |
 | 8 | First rules | `Vale.Spelling` with vocabularies, `Vale.Repetition`, and a limit of 100 words per sentence | Each one is a check that the writing skill leaves to a machine (below). The current docs reach zero with the changes listed under Measurements. |
-| 9 | Japanese Markdown | Vale reads it as it is. The words it flags there go in the vocabularies (the user chose this on 2026-12-15, t-4a9x) | Vale flags no Japanese sentence and no Japanese word, only the English words in them: 604 findings over 193 files. Leaving them out would need a test of each file's language in both CI and the local hook. |
+| 9 | Japanese Markdown | Vale reads it as it is, except the documents for Claude (decision 2). The words it flags there go in the vocabularies (the user chose this on 2026-12-15, t-4a9x) | Vale flags no Japanese sentence and no Japanese word, only the English words in them: 604 findings over 193 files. Leaving such a file out would need a test of its language in both CI and the local hook. Decision 2 leaves the documents for Claude out by their paths, which needs no such test. |
 
 The writing skill (`deliverable-prose` in dotfiles) lists spelling, a sentence
 that is too long, and a repeated word as checks for a machine. None of its ten
@@ -33,7 +33,7 @@ copies.
 
 | File | What it holds |
 |---|---|
-| `.vale.ini` | `StylesPath`, the `Repo` vocabulary, the paths Vale skips (furrow's board and `LICENSE.md` files), and the rules for `*.md` |
+| `.vale.ini` | `StylesPath`, the `Repo` vocabulary, the paths Vale skips (furrow's board, `LICENSE.md` files and the documents for Claude), and the rules for `*.md` |
 | `.github/vale/Fleet/Spelling.yml` | Spelling against Vale's built-in en_US dictionary |
 | `.github/vale/Fleet/SentenceLength.yml` | More than 100 words in one sentence |
 | `.github/vale/config/vocabularies/Repo/accept.txt` | The repository's own words |
@@ -84,7 +84,8 @@ itself.
 
 ### Why it is built this way
 
-Measured with Vale 3.31.0 on 2026-12-15 (t-4a9x):
+Measured with Vale 3.31.0 on 2026-12-15 (t-4a9x), unless a point gives
+another date:
 
 - **A vocabulary, not a spelling ignore file.** A vocabulary entry is a
   regular expression that Vale matches as a whole word and without regard to
@@ -107,6 +108,24 @@ Measured with Vale 3.31.0 on 2026-12-15 (t-4a9x):
 - **A license file is skipped.** Two vendored licenses (sill's SimpleIcons and
   the crypto library zmk-hid-host vendors) held a sentence of more than 100
   words, and their text is not the repository's to rewrite.
+- **The documents for Claude are skipped by name** (2026-12-17, t-z745). In
+  `IgnoredPaths`, a name with no slash matches at any depth, and a folder
+  takes every file under it. Vale skips such a path even when the command
+  line names it, as the reusable does. The measurement ran over the default
+  branches of the hub and the 34 repositories that fleet-sync manages, the
+  four held ones included, each with the canonical configuration in place.
+  The names took 40 files in 26 repositories out of the run and no other
+  file: 26 `CLAUDE.md`
+  files, 11 files under dotfiles' `chezmoi/private_dot_claude`, and 3 under
+  resume's `.claude`. They removed 68 findings, all in the `CLAUDE.md` of a
+  held repository: 33 sentences over 100 words (zmk-vfx-lantern 18, canon 9,
+  zmk-vfx-beacon 6) and 35 unknown words. The other 31 repositories had no
+  finding before or after.
+- **A worked example loses Vale on its `CLAUDE.md`.** An example repository
+  keeps its `CLAUDE.md` in English (t-3jna), but fleet-sync writes one
+  `.vale.ini` to every repository it manages, so Vale skips that file too.
+  furrow-usage-example is the one example repository that fleet-sync
+  manages.
 - **Front matter must be valid YAML.** Vale stops with exit 2 on a file whose
   front matter does not parse, and then reports nothing for any file in the
   run. One file in claude-memory did this, a `description` that starts with a
