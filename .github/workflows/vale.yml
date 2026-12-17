@@ -16,8 +16,8 @@ name: vale
 # folder (measured on 3.31.0, not documented).
 #
 # The files are `git ls-files '*.md'`, the committed Markdown and nothing else
-# (prose-lint decision 2). .vale.ini's IgnoredPaths drops furrow's board and
-# license files.
+# (prose-lint decision 2). Vale skips the paths that .vale.ini's IgnoredPaths
+# names, even when they are given here.
 #
 # The caller is fleet/vale.yml, which fleet-sync writes into each repo with the
 # configuration it reads; a repo does not write its own.
