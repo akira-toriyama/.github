@@ -31,10 +31,10 @@ consumer index.
   you actually performed and which you skipped. The rule, and the honest list of
   what is and is not machine-enforced, is
   [`docs/fleet-change-policy.md`](docs/fleet-change-policy.md).
-- **`.github/workflows/task-status.yml` is maintained BY HAND.** fleet-sync
-  EXCLUDEs `.github` (it *is* the hub), so the canonical `fleet/task-status.yml`
+- **`.github/workflows/task-lane.yml` is maintained BY HAND.** fleet-sync
+  EXCLUDEs `.github` (it *is* the hub), so the canonical `fleet/task-lane.yml`
   never syncs onto it. Keep this file's caller body — the furrow pin,
-  `on` / `permissions` / `secrets` — identical to `fleet/task-status.yml`; only the
+  `on` / `permissions` / `secrets` — identical to `fleet/task-lane.yml`; only the
   top provenance comment differs. Bump the furrow pin in **both**.
   `.github/workflows/self-commit-lint.yml` is the second such twin: its glyph pin
   must move with `fleet/commit-lint.yml`. The hub's Vale config (`.vale.ini`,

@@ -1,7 +1,7 @@
 # Fleet audit: every repo must run ONE furrow, and it must be the CURRENT one.
 #
-# Why this exists. furrow is shared infrastructure — every repo's task-status
-# gate installs the furrow binary its `sync-task-status.yml@vX.Y.Z` pin names,
+# Why this exists. furrow is shared infrastructure — every repo's task-lane
+# gate installs the furrow binary its `sync-task-lane.yml@vX.Y.Z` pin names,
 # and they all write the same shared board — so a repo on an old pin is not a
 # cosmetic lag: after a flag-day `furrow upgrade` it silently stops writing the
 # board at all ("task not found" / exit 3, the 2026-07-13 outage). Two failure
@@ -12,7 +12,7 @@
 #     only that the hub's own furrow references agree with each other — so a
 #     fleet uniformly one release behind is all green. The rollback window is
 #     structural: furrow's release-prep used to bump furrow's own (fleet-owned)
-#     task-status caller ahead of the tag, and the next scheduled fleet-sync —
+#     task-lane caller ahead of the tag, and the next scheduled fleet-sync —
 #     `schedule` is always apply — overwrote it back to the older canonical.
 #     That reverted 3 of the 4 caller-bump releases, once for ~46 hours (t-2268).
 #
@@ -20,12 +20,12 @@
 #     produces a run with ZERO jobs (conclusion=failure, 0s — furrow runs
 #     30187876943 / 30187821262): no job means no check-run, so `gh pr checks`,
 #     statusCheckRollup and required checks all report nothing at all. The
-#     SetStatus footer sync just stops happening and nothing anywhere is red
+#     footer sync just stops happening and nothing anywhere is red
 #     (t-c51t).
 #
 # What it checks, in order:
 #
-#   1. the canonical pin (fleet/task-status.yml) names a tag that EXISTS in
+#   1. the canonical pin (fleet/task-lane.yml) names a tag that EXISTS in
 #      akira-toriyama/furrow — else every caller dies jobless and invisibly;
 #   2. the canonical pin IS the latest furrow release — a release with no
 #      rollout started is exactly the state that used to be all green;
@@ -38,8 +38,8 @@
 # credential as fleet-sync, a hard failure without it, and a private-repo canary)
 # — both for glyph-pin-audit.yml's reasons; see that file's header for the
 # incidents. Failure is the point: the scheduled run turns red and stays red
-# until the fleet is level again. Bump the pin by editing fleet/task-status.yml
-# AND the hub's own hand-maintained .github/workflows/task-status.yml (fleet-sync
+# until the fleet is level again. Bump the pin by editing fleet/task-lane.yml
+# AND the hub's own hand-maintained .github/workflows/task-lane.yml (fleet-sync
 # EXCLUDEs the hub; tests/fleet-manifest.test.sh §6 fails first), then let
 # fleet-sync distribute it — never by editing a repo's synced copy, which is the
 # churn loop this audit exists to catch.
@@ -53,7 +53,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'fleet/task-status.yml'
+      - 'fleet/task-lane.yml'
       - '.github/workflows/furrow-pin-audit.yml'
       # The extractor IS the audit's eyesight — a change to it must re-run.
       - 'scripts/furrow-pin-scan.sh'
@@ -92,9 +92,9 @@ jobs:
           # The canonical pin: what fleet-sync hands to every repo. Read through
           # the SAME extractor as every repo below — one reader, one truth, and
           # the canonical is covered by the extractor's own table test.
-          want="$(bash scripts/furrow-pin-scan.sh < fleet/task-status.yml \
+          want="$(bash scripts/furrow-pin-scan.sh < fleet/task-lane.yml \
                   | awk -F'\t' '$1 == "uses" { print $2; exit }')"
-          [ -n "$want" ] || { echo "::error::could not read the canonical furrow pin from fleet/task-status.yml"; exit 1; }
+          [ -n "$want" ] || { echo "::error::could not read the canonical furrow pin from fleet/task-lane.yml"; exit 1; }
           echo "canonical furrow pin: $want"
 
           # 1. The tag must EXIST. A pin bumped ahead of its tag does not fail
@@ -106,7 +106,7 @@ jobs:
           ref_err="$RUNNER_TEMP/tag-ref.err"
           if ! gh api "repos/$OWNER/furrow/git/ref/tags/$want" --jq .ref >/dev/null 2>"$ref_err"; then
             if grep -qE 'HTTP 404' "$ref_err"; then
-              echo "::error::fleet/task-status.yml pins furrow $want but that tag does not exist — every caller's task-status run will die with zero jobs and NO check-run (invisible to gh pr checks and required checks)."
+              echo "::error::fleet/task-lane.yml pins furrow $want but that tag does not exist — every caller's task-lane run will die with zero jobs and NO check-run (invisible to gh pr checks and required checks)."
             else
               echo "::error::cannot verify that furrow tag $want exists — the canonical has not been audited: $(head -c 200 "$ref_err")"
             fi
@@ -120,7 +120,7 @@ jobs:
           latest="$(gh release view -R "$OWNER/furrow" --json tagName --jq .tagName)" \
             || { echo "::error::cannot read the latest furrow release — the canonical's currency has not been audited."; exit 1; }
           if [ "$want" != "$latest" ]; then
-            echo "::error::fleet/task-status.yml pins furrow $want but the latest furrow release is $latest — the fleet is uniformly enforcing an old release (this used to be all green; see t-2268). Start the rollout: bump fleet/task-status.yml and the hub's own task-status.yml together."
+            echo "::error::fleet/task-lane.yml pins furrow $want but the latest furrow release is $latest — the fleet is uniformly enforcing an old release (this used to be all green; see t-2268). Start the rollout: bump fleet/task-lane.yml and the hub's own task-lane.yml together."
             exit 1
           fi
           echo "canonical is current: $want == latest release"
@@ -162,7 +162,7 @@ jobs:
           # a repo that PASSED — read failures are counted and fail the run at
           # the end, next to drift. Absence stays normal: an empty repo answers
           # HTTP 404/409 on the tree, and that is genuinely nothing to audit.
-          # furrow itself is audited like every other repo: its task-status.yml
+          # furrow itself is audited like every other repo: its task-lane.yml
           # is a fleet-synced copy like everyone else's, and a release-prep that
           # bumps it ahead of the canonical is exactly the drift to catch. Its
           # reusable carries no version of its own for the extractor to read:

@@ -23,8 +23,8 @@ Closes #
 <!-- Anything subtle, deferred, or risky — state it explicitly rather than leaving it implicit. -->
 
 <!--
-Task tracker (optional), so a furrow task's status follows this PR: a footer line of its own that
-starts with the directive SetStatus-task:, then the task's body URL
+Task tracker (optional), so a furrow task's lane follows this PR: a footer line of its own that
+starts with the directive SetLane-task:, then the task's body URL
 https://github.com/akira-toriyama/projects/blob/main/.furrow/bodies/<id>.md and an optional <lane>.
 furrow reads this comment too, so no line in it starts with the directive. <lane> is where the task
 should be once the PR lands (e.g. `done`); without it, open and merge only annotate the task body.
