@@ -212,6 +212,13 @@ setting that requires the check there.
 | `canon`, `zmk-vfx-beacon`, `zmk-vfx-lantern` | The repository ruleset `main protection` | A PUT of the ruleset by hand: the script reads a ruleset and never writes one |
 | `akira-toriyama`, `furrow-usage-example`, `glyph-monorepo-livefire` | None: the gate runs there, and a merge can pass it while it is red | Left out by the same decision |
 
+The script holds no list of the three repositories in the last row. A run
+with `WITH_PROTECTION=1` protects each of them and requires the gate there,
+unless `PROTECT_REPOS` is set and leaves them out. On 2026-12-20 a dry run
+with `ONLY=<repo> WITH_PROTECTION=1` and no `PROTECT_REPOS` printed
+`would: protection(PUT new): require [lint / lint, review-gate / gate]` for
+each of the three.
+
 ### `capsule`, `homebrew-tap` and `stile`
 
 The script's fresh PUT gave each of the three the hub's template: `strict` and
