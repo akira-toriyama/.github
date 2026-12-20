@@ -55,7 +55,10 @@ it exited 0 with `"state":"CLEAN"`. `WITH_PROTECTION=1` of
 `review-gate / gate` a required check in a public repository whose default
 branch carries the caller ([`repo-settings.md`](repo-settings.md)). This plan
 offers branch protection on public repositories only, so in a private one the
-gate stays a check that a merge can pass while it is red.
+gate stays a check that a merge can pass while it is red. Three public
+repositories carry the caller and do not require the check either.
+[Where the review gate is required](repo-settings.md#where-the-review-gate-is-required)
+lists them, and every repository that requires it.
 
 ## Decisions
 
@@ -188,3 +191,9 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   commit the repository does not have.
 - A binary file adds no lines. The table test checks the count against
   `git diff --numstat` on a diff that holds one.
+- No pull request of dependabot had a run of the gate by 2026-12-20, so the
+  gate was not fired under the token that GitHub gives a run dependabot
+  starts. The nearest measurement is `version-preview`, whose caller also
+  grants `pull-requests: write` to a reusable: on
+  [sill#242](https://github.com/akira-toriyama/sill/pull/242), run 49563547075
+  ran with dependabot as its actor and wrote its comment.
