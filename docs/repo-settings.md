@@ -114,6 +114,12 @@ Opt-in (need per-repo judgement, hence flags):
   reusable, so every repo printed `skip(protection)` and nothing was ever applied.
   [`tests/apply-repo-settings.test.sh`](../tests/apply-repo-settings.test.sh) seeds
   its fixture from the canonical, so the next repoint cannot disarm it again.
+  The script cannot add `review-gate / gate` in two public repositories whose
+  `main` is protected, so there it is added by hand, with a PATCH of
+  `required_status_checks` that keeps the contexts already required. The hub
+  has no fleet commit-lint caller and is skipped (`skip(protection)`).
+  `dotfiles` requires `ci-gate` alone, and the script would add `lint / lint`
+  beside the gate.
 - `WITH_IMMUTABLE=1` — enable immutable releases on the release repos
   (`RELEASE_REPOS`). Now safe: `release.yml` was hardened first — see below.
 - `WITH_CODEQL_GO=1` — add CodeQL **`go`** (compiled) analysis on the Go repos
