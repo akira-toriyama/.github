@@ -31,7 +31,8 @@
 #   exit:   0  PASS, or a re-run that judged nothing (see RE-RUNS)
 #           1  FAIL: a review is needed before the merge
 #           2  the gate could not judge (an input is missing or malformed, git
-#              cannot diff, or the comments cannot be read); nothing is written
+#              cannot diff, or the comments or, on a re-run, the pull request
+#              cannot be read); nothing is written
 #
 # THE MEASURE. A pull request's changed lines are the + and - lines of
 # `git diff <merge-base(origin/BASE_REF, tip)> <tip>`, each kept with its path.
