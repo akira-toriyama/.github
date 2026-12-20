@@ -16,7 +16,11 @@
 #     without a record fails;
 #   - every FAIL on a labelled pull request takes the label off, and a FAIL
 #     that could not says so in the comment;
-#   - an unreadable comment list is exit 2 with nothing written.
+#   - an unreadable comment list is exit 2 with nothing written;
+#   - the labeled run that passes re-runs this workflow's failed runs on its
+#     commit, and no other workflow's and not itself;
+#   - a re-run reads the pull request as it is now, and judges nothing once
+#     the head has moved or the pull request is closed.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -36,6 +40,10 @@ trap 'rm -rf "$work"' EXIT
 #   comments-fail   present = the comment list cannot be read
 #   label-exists    present = the repository has the label
 #   delete-fails    present = the label cannot be removed
+#   pull.json       the pull request as it is now (a re-run reads it)
+#   runs.json       the failed runs on the head commit (default: none)
+#   runs-fail       present = the runs cannot be listed
+#   rerun-fails     present = a run cannot be re-run
 #   body            the body of the last comment written
 mkdir -p "$work/bin"
 cat >"$work/bin/gh" <<'STUB'
@@ -69,6 +77,15 @@ case "$method $path" in
   "GET repos/o/r/labels/"*)
     [ -e "$STUB_HOME/label-exists" ] || { echo "gh: HTTP 404" >&2; exit 1; } ;;
   "POST repos/o/r/labels") : ;;
+  "GET repos/o/r/pulls/7")
+    [ -e "$STUB_HOME/pull.json" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    cat "$STUB_HOME/pull.json" ;;
+  "GET repos/o/r/actions/runs?head_sha="*"&status=failure&event=pull_request&per_page=100")
+    [ ! -e "$STUB_HOME/runs-fail" ] || { echo "gh: HTTP 403" >&2; exit 1; }
+    [ -e "$STUB_HOME/runs.json" ] || echo '{"workflow_runs": []}' >"$STUB_HOME/runs.json"
+    cat "$STUB_HOME/runs.json" ;;
+  "POST repos/o/r/actions/runs/"*"/rerun")
+    [ ! -e "$STUB_HOME/rerun-fails" ] || { echo "gh: HTTP 403" >&2; exit 1; } ;;
   *) echo "stub gh: unhandled $method $path" >&2; exit 64 ;;
 esac
 STUB
@@ -114,6 +131,12 @@ comment() {
     >"$STUB_HOME/comments.json"
 }
 
+# pull <state> <head-sha> <labels-json> — the pull request as a re-run reads it
+pull() {
+  jq -n --arg s "$1" --arg h "$2" --argjson l "$3" '{state: $s, head: {sha: $h}, labels: ($l | map({name: .}))}' \
+    >"$STUB_HOME/pull.json"
+}
+
 # gate <action> <event-label> <labels-json> [VAR=value …] — run the script on
 # the branch's HEAD with an empty write log; sets $out and $rc
 gate() {
@@ -122,7 +145,8 @@ gate() {
   : >"$STUB_HOME/calls.log"
   out="$(env PATH="$work/bin:$PATH" REPO_DIR="$repo" REPO=o/r PR=7 BASE_REF=main \
     HEAD_SHA="$(g rev-parse HEAD)" HEAD_REF=wo/topic ACTION="$action" EVENT_LABEL="$event_label" \
-    LABELS="$labels" THRESHOLD=10 LABEL=reviewed EXEMPT="dependabot/ fleet-sync/" "$@" \
+    LABELS="$labels" THRESHOLD=10 LABEL=reviewed EXEMPT="dependabot/ fleet-sync/" \
+    GITHUB_RUN_ATTEMPT=1 GITHUB_RUN_ID=900 GITHUB_WORKFLOW_REF=o/r/.github/workflows/review-gate.yml@refs/pull/7/merge "$@" \
     bash "$script" 2>&1)"
   rc=$?
 }
@@ -309,6 +333,49 @@ comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
 gate unlabeled reviewed '[]'
 expect "a small pull request whose label is taken off still passes" 0 "PASS small" "$PATCH_COMMENT"
 body_first "and its record is dropped" "<!-- review-gate -->"
+
+# --- the red run the label leaves behind ----------------------------------------
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+jq -n '{workflow_runs: [
+  {id: 800, path: ".github/workflows/review-gate.yml"},
+  {id: 801, path: ".github/workflows/build.yml"},
+  {id: 900, path: ".github/workflows/review-gate.yml"}]}' >"$STUB_HOME/runs.json"
+gate labeled reviewed '["reviewed"]'
+expect "the labeled run that passes re-runs this workflow's failed run, not another workflow's and not itself" 0 \
+  "re-ran run 800" "$POST_COMMENT|POST repos/o/r/actions/runs/800/rerun"
+touch "$STUB_HOME/rerun-fails"
+gate labeled reviewed '["reviewed"]'
+expect "a run that cannot be re-run is a warning that names the command" 0 "gh run rerun 800 --repo o/r" "$POST_COMMENT|POST repos/o/r/actions/runs/800/rerun"
+touch "$STUB_HOME/runs-fail"
+gate labeled reviewed '["reviewed"]'
+expect "failed runs that cannot be listed are a warning, and the verdict stands" 0 "could not list this workflow's failed runs" "$POST_COMMENT"
+# with the list unreadable, a run that asks for it says so
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+pull open "$reviewed_at" '["reviewed"]'
+gate labeled hold '["hold", "reviewed"]'
+if [ "$rc" = 0 ] && ! printf '%s\n' "$out" | grep -q "could not list"; then ok "another label's event that passes lists no runs"; else bad "another label's event that passes lists no runs"; fi
+gate labeled reviewed '["reviewed"]' GITHUB_RUN_ATTEMPT=2
+if [ "$rc" = 0 ] && ! printf '%s\n' "$out" | grep -q "could not list"; then ok "a re-run of the labeled run lists no runs"; else bad "a re-run of the labeled run lists no runs"; fi
+
+# --- a re-run reads the pull request as it is now -------------------------------
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+pull open "$reviewed_at" '["reviewed"]'
+gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run of the run that failed before the label passes: it reads today's labels, not its event's" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since" "$PATCH_COMMENT"
+pull open "$reviewed_at" '[]'
+gate labeled reviewed '["reviewed"]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run of the labeled run fails once the label is gone" 1 "FAIL review-needed" "POST repos/o/r/labels|$PATCH_COMMENT"
+pull open 0123456789abcdef0123456789abcdef01234567 '["reviewed"]'
+gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run for a commit that is no longer the head judges and writes nothing" 0 "now open at 0123456 — nothing was judged"
+pull closed "$reviewed_at" '[]'
+gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run on a closed pull request judges and writes nothing" 0 "now closed at ${reviewed_at:0:7} — nothing was judged"
+rm "$STUB_HOME/pull.json"
+gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run that cannot read the pull request is exit 2" 2 "cannot read o/r#7"
 
 # --- exempt head branches -----------------------------------------------------
 fresh; lines a.txt 1 30; commit thirty >/dev/null

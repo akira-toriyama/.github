@@ -13,7 +13,8 @@
 #           HEAD_REF     its head branch
 #           ACTION       the event's action (opened, synchronize, labeled, …)
 #           EVENT_LABEL  the label a labeled / unlabeled event names, else empty
-#           LABELS       the pull request's labels, a JSON array of names
+#           LABELS       the pull request's labels at the event, a JSON array
+#                        of names
 #           THRESHOLD    whole number of lines; more than this needs a review
 #           LABEL        the label that marks a review
 #           EXEMPT       head-branch prefixes the gate passes unread, separated
@@ -21,10 +22,13 @@
 #           REPO_DIR     a full-history checkout of REPO holding HEAD_SHA
 #                        (default: .)
 #           GH_TOKEN     for gh: reads and writes the pull request's comments,
-#                        removes LABEL from it, creates LABEL in REPO
+#                        removes LABEL from it, creates LABEL in REPO, re-runs
+#                        workflow runs
+#           GITHUB_RUN_ATTEMPT, GITHUB_RUN_ID, GITHUB_WORKFLOW_REF
+#                        as Actions sets them; see RE-RUNS
 #   stdout: the measures and one `review-gate: PASS|FAIL <verdict> — <reason>`
 #           line; a FAIL also prints an `::error::` annotation
-#   exit:   0  PASS
+#   exit:   0  PASS, or a re-run that judged nothing (see RE-RUNS)
 #           1  FAIL: a review is needed before the merge
 #           2  the gate could not judge (an input is missing or malformed, git
 #              cannot diff, or the comments cannot be read); nothing is written
@@ -62,6 +66,15 @@
 # reviewed commit, so the line is rewritten without one. The same comment
 # carries what to do, in Japanese: it is an instruction to the agent that
 # merges, and this fleet writes those in Japanese.
+#
+# RE-RUNS. The run that fails for want of a review and the run that the label
+# starts are two runs on one commit, and GitHub keeps both: the first stays
+# red beside the green one, and a tool that takes the worst run of a commit
+# still reads the commit as red. So the run of the `labeled` event that names
+# LABEL, once it passes, re-runs this workflow's failed runs on its commit.
+# A re-run replays the event of its first attempt, whose labels are old by
+# then. It reads the pull request as it is now instead, and judges nothing
+# and writes nothing when the pull request is closed or its head has moved.
 set -uo pipefail
 
 die() {
@@ -88,7 +101,18 @@ for prefix in ${EXEMPT:-}; do
 done
 set +f
 
-labelled="$(printf '%s' "$LABELS" | jq -r --arg l "$LABEL" 'if type == "array" then any(.[]; . == $l) else error("not an array") end' 2>/dev/null)" \
+current="$LABELS"
+if [ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]; then
+  pull="$(gh api "repos/$REPO/pulls/$PR")" || die "cannot read $REPO#$PR — nothing was judged and nothing was written; re-run the job"
+  now="$(jq -r '"\(.state) \(.head.sha)"' <<<"$pull")"
+  if [ "$now" != "open $HEAD_SHA" ]; then
+    echo "review-gate: this is a re-run of a run for ${HEAD_SHA:0:7}, and the pull request is now ${now% *} at $(printf '%.7s' "${now#* }") — nothing was judged and nothing was written"
+    exit 0
+  fi
+  current="$(jq -c '[.labels[].name]' <<<"$pull")"
+fi
+
+labelled="$(printf '%s' "$current" | jq -r --arg l "$LABEL" 'if type == "array" then any(.[]; . == $l) else error("not an array") end' 2>/dev/null)" \
   || die "LABELS is not a JSON array of label names"
 
 base="origin/$BASE_REF"
@@ -181,7 +205,7 @@ steps() { # steps <what the reviewer reads>
   cat <<EOF
 merge の前に、次のとおりにする。
 
-1. この変更を実装した agent とは別の agent（review 役）が、$1 を review する。実装した agent は、自分で label を付けない。
+1. この変更を実装した agent とは別の agent（review 役）が、$1を review する。実装した agent は、自分で label を付けない。
 2. review が済んだら、review 役が label を付ける: \`$add_label\`
 3. label が付くと check が走り直し、通る。
 EOF
@@ -249,6 +273,24 @@ fi
 case "$verdict" in
   small | reviewed)
     echo "review-gate: PASS $verdict — $reason"
+    if [ "$ACTION" = "labeled" ] && [ "${EVENT_LABEL:-}" = "$LABEL" ] && [ "${GITHUB_RUN_ATTEMPT:-1}" = "1" ] && [ -n "${GITHUB_WORKFLOW_REF:-}" ]; then
+      # GITHUB_WORKFLOW_REF is <owner>/<repo>/<path>@<ref>, and <path> is what
+      # a run of the same workflow carries.
+      workflow="${GITHUB_WORKFLOW_REF#*/*/}"
+      workflow="${workflow%%@*}"
+      if red="$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&status=failure&event=pull_request&per_page=100" \
+        | jq -r --arg p "$workflow" --arg me "${GITHUB_RUN_ID:-}" '.workflow_runs[] | select(.path == $p and (.id | tostring) != $me) | .id')"; then
+        for id in $red; do
+          if gh api -X POST "repos/$REPO/actions/runs/$id/rerun" >/dev/null; then
+            echo "review-gate: re-ran run $id, which failed on ${HEAD_SHA:0:7} before the label"
+          else
+            echo "::warning title=review-gate::could not re-run run $id, which failed on ${HEAD_SHA:0:7} before the label — it stays red beside this run; re-run it by hand: gh run rerun $id --repo $REPO"
+          fi
+        done
+      else
+        echo "::warning title=review-gate::could not list this workflow's failed runs on ${HEAD_SHA:0:7} (the caller grants actions: write?) — a run that failed before the label stays red beside this run; re-run it by hand"
+      fi
+    fi
     exit 0 ;;
   *)
     echo "::error title=review-gate::$reason"

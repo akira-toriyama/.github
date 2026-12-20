@@ -15,8 +15,10 @@ name: review-gate
 # out with its full history and only diffed, never run.
 #
 # The caller lists `labeled` and `unlabeled` beside the default activity types:
-# putting the label on is what re-runs the gate. It grants
-# `pull-requests: write`, which the comment and the label need.
+# putting the label on is what starts the run that passes. It grants
+# `pull-requests: write`, which the comment and the label need, and
+# `actions: write`, with which that run re-runs the run that failed on the
+# same commit before the label (GitHub keeps both, the red one too).
 #
 # Caller skeleton (.github/workflows/review-gate.yml in each repo):
 #   on:
@@ -25,6 +27,7 @@ name: review-gate
 #   permissions:
 #     contents: read
 #     pull-requests: write
+#     actions: write
 #   jobs:
 #     review-gate:
 #       uses: akira-toriyama/.github/.github/workflows/review-gate.yml@v2
@@ -63,6 +66,8 @@ jobs:
       # The gate's comment, removing the label from the pull request, and
       # creating the label in the repository.
       pull-requests: write
+      # Re-running the run that failed on the commit before the label.
+      actions: write
     # One run at a time per pull request, in the order the events arrived: a
     # run reads the reviewed commit that an earlier run recorded, and two
     # parallel runs would each write the comment from what they read.
