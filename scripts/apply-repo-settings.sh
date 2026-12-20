@@ -10,7 +10,7 @@
 #   ./apply-repo-settings.sh                 # DRY RUN: report the diff, change nothing
 #   APPLY=1 ./apply-repo-settings.sh         # apply the SAFE baseline (7 settings), read each write back
 #   APPLY=1 WITH_TOKEN_FLIP=1 ...            # also flip default token -> read (see SKIP_TOKEN_FLIP)
-#   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite (additive)
+#   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite, and the review gate where its caller is (additive)
 #   APPLY=1 WITH_IMMUTABLE=1 ...             # also enable immutable releases on release repos
 #   APPLY=1 WITH_CODEQL_GO=1 ...             # also add CodeQL "go" (build) on GO_REPOS
 #   ONLY=facet APPLY=1 ...                   # limit to one repo (the canary)
@@ -214,6 +214,16 @@ commit_lint_uses="$(awk '$1 == "uses:" && $2 ~ /^akira-toriyama\// { sub(/@.*$/,
 }
 # Escape for ERE: the path is full of dots that would otherwise be wildcards.
 commit_lint_re="${commit_lint_uses//./[.]}"
+# The review-gate caller's `uses:` line, read from its canonical the same way
+# and for the same reason.
+review_gate_uses="$(awk '$1 == "uses:" && $2 ~ /^akira-toriyama\// { sub(/@.*$/, "", $2); print $2; exit }' \
+  "$root/fleet/review-gate.yml")"
+[ -n "$review_gate_uses" ] || {
+  echo "::error:: could not read the caller \`uses:\` from $root/fleet/review-gate.yml"
+  echo "          without it no repo is seen to carry the review gate, and the gate is never required"
+  exit 1
+}
+review_gate_re="${review_gate_uses//./[.]}"
 protection_considered=0
 protection_matched=0
 
@@ -432,6 +442,19 @@ swift-latest / swift-latest'
         done <<<"$probed"
       else
         echo "    warn: cannot read check-runs on $R@HEAD — 'build', 'bite / bite' and 'swift-latest / swift-latest' not considered this run (the next run heals)"
+      fi
+      # `review-gate / gate` (fleet/review-gate.yml: job `review-gate` calling
+      # the hub's reusable, whose job is `gate`) is required where the default
+      # branch carries that caller. The gate runs on pull requests alone, so
+      # HEAD never has a check-run of that name for the probe above to find.
+      # The caller is what gives a pull request its run: it has no path filter,
+      # so every pull request event starts one. A pull request whose last
+      # event is older than the caller has no run yet, and waits on the
+      # required check until a push or a label event starts one.
+      rg=$(gh api -H "Accept: application/vnd.github.raw" \
+        "repos/$full/contents/.github/workflows/review-gate.yml" 2>/dev/null || true)
+      if printf '%s' "$rg" | grep -qE "^[[:space:]]*uses:[[:space:]]*${review_gate_re}@"; then
+        wants=$(printf '%s\n%s' "review-gate / gate" "$wants")
       fi
       need=""
       while IFS= read -r w; do

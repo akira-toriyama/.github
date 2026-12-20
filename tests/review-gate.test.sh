@@ -1,0 +1,391 @@
+#!/usr/bin/env bash
+# Table-test scripts/review-gate.sh — the gate the review-gate reusable runs on
+# a pull request. Runs the REAL script against real git repositories under
+# mktemp and a stubbed `gh` on PATH. Needs bash, git, jq, awk, sort and comm.
+#
+# What a green live run cannot show and these cases pin:
+#   - the line count is `git diff --numstat`'s sum, on a diff that holds a
+#     removed `-- x` line (printed `--- x`, a file header's shape), an added
+#     file, a deleted one, a rename and a binary;
+#   - the threshold is inclusive: exactly at it passes, one more fails;
+#   - after a review, the lines are counted from the reviewed commit and not
+#     from the last push, and merging the base branch in adds none of the
+#     base's lines (the fixture proves `git diff <reviewed> <head>` would have
+#     failed that pull request);
+#   - a record is read only from github-actions[bot]'s comment, and a label
+#     without a record fails;
+#   - every FAIL on a labelled pull request takes the label off, and a FAIL
+#     that could not says so in the comment;
+#   - an unreadable comment list is exit 2 with nothing written;
+#   - the labeled run that passes re-runs this workflow's failed runs on its
+#     commit, and no other workflow's and not itself;
+#   - a re-run reads the pull request as it is now, and judges nothing once
+#     the head has moved or the pull request is closed.
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(dirname "$here")"
+script="$root/scripts/review-gate.sh"
+fails=0
+
+[ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# A `gh` that answers `gh api` from files under $STUB_HOME and appends every
+# WRITE to $STUB_HOME/calls.log as `<METHOD> <path>`:
+#   comments.json   the pull request's comments (default: none); the script's
+#                   own --jq filter is run over it with the real jq
+#   comments-fail   present = the comment list cannot be read
+#   label-exists    present = the repository has the label
+#   delete-fails    present = the label cannot be removed
+#   pull.json       the pull request as it is now (a re-run reads it)
+#   runs.json       the failed runs on the head commit (default: none)
+#   runs-fail       present = the runs cannot be listed
+#   rerun-fails     present = a run cannot be re-run
+#   body            the body of the last comment written
+mkdir -p "$work/bin"
+cat >"$work/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -uo pipefail
+[ "${1:-}" = "api" ] || { echo "stub gh: unhandled $*" >&2; exit 64; }
+shift
+method=GET; path=""; jq_expr=""; input=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -X) method="$2"; shift 2 ;;
+    --jq) jq_expr="$2"; shift 2 ;;
+    --input) input="$2"; shift 2 ;;
+    -f) shift 2 ;;
+    --paginate) shift ;;
+    -*) echo "stub gh: unhandled flag $1" >&2; exit 64 ;;
+    *) path="$1"; shift ;;
+  esac
+done
+[ "$method" = "GET" ] || printf '%s %s\n' "$method" "$path" >>"$STUB_HOME/calls.log"
+case "$method $path" in
+  "GET repos/o/r/issues/7/comments?per_page=100")
+    [ ! -e "$STUB_HOME/comments-fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    [ -e "$STUB_HOME/comments.json" ] || echo '[]' >"$STUB_HOME/comments.json"
+    jq -r "$jq_expr" "$STUB_HOME/comments.json" ;;
+  "POST repos/o/r/issues/7/comments" | "PATCH repos/o/r/issues/comments/"*)
+    [ "$input" = "-" ] || { echo "stub gh: a comment is written with --input -" >&2; exit 64; }
+    jq -r .body >"$STUB_HOME/body" ;;
+  "DELETE repos/o/r/issues/7/labels/"*)
+    [ ! -e "$STUB_HOME/delete-fails" ] || { echo "gh: HTTP 403" >&2; exit 1; } ;;
+  "GET repos/o/r/labels/"*)
+    [ -e "$STUB_HOME/label-exists" ] || { echo "gh: HTTP 404" >&2; exit 1; } ;;
+  "POST repos/o/r/labels") : ;;
+  "GET repos/o/r/pulls/7")
+    [ -e "$STUB_HOME/pull.json" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    cat "$STUB_HOME/pull.json" ;;
+  "GET repos/o/r/actions/runs?head_sha="*"&status=failure&event=pull_request&per_page=100")
+    [ ! -e "$STUB_HOME/runs-fail" ] || { echo "gh: HTTP 403" >&2; exit 1; }
+    [ -e "$STUB_HOME/runs.json" ] || echo '{"workflow_runs": []}' >"$STUB_HOME/runs.json"
+    cat "$STUB_HOME/runs.json" ;;
+  "POST repos/o/r/actions/runs/"*"/rerun")
+    [ ! -e "$STUB_HOME/rerun-fails" ] || { echo "gh: HTTP 403" >&2; exit 1; } ;;
+  *) echo "stub gh: unhandled $method $path" >&2; exit 64 ;;
+esac
+STUB
+chmod +x "$work/bin/gh"
+
+g() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+
+# lines <file> <from> <to> — write "<file> line <n>" for n in from..to
+lines() {
+  local n
+  mkdir -p "$repo/$(dirname "$1")"
+  for ((n = $2; n <= $3; n++)); do echo "$1 line $n"; done >"$repo/$1"
+}
+
+commit() { g add -A && g commit -q -m "$1" && g rev-parse HEAD; }
+
+# fresh — a repository whose origin/main holds one commit, with the feature
+# branch checked out on top of it, and an empty stub home.
+fresh() {
+  n=$((${n:-0} + 1))
+  repo="$work/repo-$n"
+  export STUB_HOME="$work/home-$n"
+  mkdir -p "$repo" "$STUB_HOME"
+  git -C "$repo" init -q -b main
+  lines base.txt 1 40
+  commit base >/dev/null
+  g update-ref refs/remotes/origin/main HEAD
+  g switch -q -c wo/topic
+}
+
+# main_moves <file> <count> — origin/main gains a commit the branch does not have
+main_moves() {
+  g switch -q main
+  lines "$1" 1 "$2"
+  commit "main moves" >/dev/null
+  g update-ref refs/remotes/origin/main HEAD
+  g switch -q wo/topic
+}
+
+# comment <login> <first line> — the pull request has this one comment, id 55
+comment() {
+  jq -n --arg u "$1" --arg b "$2" '[{id: 55, user: {login: $u}, body: ($b + "\n\nearlier text")}]' \
+    >"$STUB_HOME/comments.json"
+}
+
+# pull <state> <head-sha> <labels-json> — the pull request as a re-run reads it
+pull() {
+  jq -n --arg s "$1" --arg h "$2" --argjson l "$3" '{state: $s, head: {sha: $h}, labels: ($l | map({name: .}))}' \
+    >"$STUB_HOME/pull.json"
+}
+
+# gate <action> <event-label> <labels-json> [VAR=value …] — run the script on
+# the branch's HEAD with an empty write log; sets $out and $rc
+gate() {
+  local action="$1" event_label="$2" labels="$3"
+  shift 3
+  : >"$STUB_HOME/calls.log"
+  out="$(env PATH="$work/bin:$PATH" REPO_DIR="$repo" REPO=o/r PR=7 BASE_REF=main \
+    HEAD_SHA="$(g rev-parse HEAD)" HEAD_REF=wo/topic ACTION="$action" EVENT_LABEL="$event_label" \
+    LABELS="$labels" THRESHOLD=10 LABEL=reviewed EXEMPT="dependabot/ fleet-sync/" \
+    GITHUB_RUN_ATTEMPT=1 GITHUB_RUN_ID=900 GITHUB_WORKFLOW_REF=o/r/.github/workflows/review-gate.yml@refs/pull/7/merge "$@" \
+    bash "$script" 2>&1)"
+  rc=$?
+}
+
+ok() { echo "ok   - $1"; }
+bad() {
+  echo "FAIL - $1"
+  echo "       rc=$rc out: $(printf '%s' "$out" | tr '\n' '|')"
+  echo "       calls: $(tr '\n' '|' <"$STUB_HOME/calls.log")"
+  fails=$((fails + 1))
+}
+
+# expect <name> <want-rc> <want-verdict-line-grep> [<want-calls>] — <want-calls>
+# is the exact write log, `|`-joined; omitted = no write at all
+expect() {
+  local name="$1" want_rc="$2" want="$3" want_calls="${4:-}" calls
+  calls="$(tr '\n' '|' <"$STUB_HOME/calls.log")"
+  if [ "$rc" = "$want_rc" ] && printf '%s\n' "$out" | grep -qE "$want" && [ "${calls%|}" = "$want_calls" ]; then
+    ok "$name"
+  else
+    bad "$name (want rc=$want_rc /$want/ calls=[$want_calls])"
+  fi
+}
+
+# body_has <name> <fixed string> / body_first <name> <first line>
+body_has() {
+  if grep -qF -- "$2" "$STUB_HOME/body" 2>/dev/null; then ok "$1"; else out="$(cat "$STUB_HOME/body" 2>/dev/null)"; bad "$1 (comment lacks: $2)"; fi
+}
+body_first() {
+  if [ "$(head -n 1 "$STUB_HOME/body" 2>/dev/null)" = "$2" ]; then ok "$1"; else out="$(cat "$STUB_HOME/body" 2>/dev/null)"; bad "$1 (first line is not: $2)"; fi
+}
+
+POST_COMMENT="POST repos/o/r/issues/7/comments"
+PATCH_COMMENT="PATCH repos/o/r/issues/comments/55"
+DELETE_LABEL="DELETE repos/o/r/issues/7/labels/reviewed"
+
+# --- broken input is exit 2 ---------------------------------------------------
+fresh; lines a.txt 1 3; commit small >/dev/null
+gate opened "" '[]' THRESHOLD=ten
+expect "a threshold that is not a number is exit 2" 2 "threshold must be a whole number"
+gate opened "" '[]' BASE_REF=
+expect "a missing input is exit 2" 2 "BASE_REF is not set"
+gate opened "" 'reviewed'
+expect "labels that are not a JSON array are exit 2" 2 "LABELS is not a JSON array"
+gate opened "" '[]' BASE_REF=nope
+expect "a base branch the checkout lacks is exit 2" 2 "origin/nope is not in the checkout"
+touch "$STUB_HOME/comments-fail"
+gate opened "" '[]'
+expect "an unreadable comment list is exit 2, nothing written" 2 "cannot read the comments"
+
+# --- the threshold ------------------------------------------------------------
+fresh; lines a.txt 1 10; commit ten >/dev/null
+gate opened "" '[]'
+expect "10 lines at a threshold of 10 pass, and no comment is written" 0 "PASS small — 10 changed lines"
+gate opened "" '[]' THRESHOLD=010
+expect "a threshold with a leading zero is decimal" 0 "PASS small — 10 changed lines, threshold 10"
+
+fresh; lines a.txt 1 11; commit eleven >/dev/null
+gate opened "" '[]'
+expect "11 lines fail, the label is created and the comment posted" 1 "FAIL review-needed — 11 changed lines exceed the threshold 10" \
+  "POST repos/o/r/labels|$POST_COMMENT"
+body_first "the comment's first line records no reviewed commit" "<!-- review-gate -->"
+body_has "the comment says how to pass" "gh pr edit 7 --repo o/r --add-label reviewed"
+body_has "the comment gives the count" "**11 行**"
+
+fresh; lines a.txt 1 11; commit eleven >/dev/null
+touch "$STUB_HOME/label-exists"; comment "github-actions[bot]" "<!-- review-gate -->"
+gate synchronize "" '[]'
+expect "a label the repository has is not created, and the gate's comment is edited" 1 "FAIL review-needed" "$PATCH_COMMENT"
+
+gate opened "" '[]' THRESHOLD=11
+expect "the same pull request passes a threshold of 11, and its comment is rewritten" 0 "PASS small" "$PATCH_COMMENT"
+body_has "the rewritten comment says no review is needed" "review は要らない"
+
+# --- the count is numstat's ---------------------------------------------------
+fresh
+printf -- '-- a comment\nkept\n++ another\n' >"$repo/sql.txt"; lines gone.txt 1 4; lines old-name.txt 1 30
+commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD
+printf 'kept\n--- b/base.txt\n+++ b/base.txt\n' >"$repo/sql.txt"       # removes `-- a comment` and `++ another`
+g rm -q gone.txt
+g mv old-name.txt new-name.txt; echo "one more" >>"$repo/new-name.txt"
+printf '\000\001\002binary' >"$repo/blob.bin"
+lines dir/added.txt 1 5
+commit mixed >/dev/null
+want="$(g diff --numstat -M origin/main HEAD | awk '$1 != "-" { s += $1 + $2 } END { print s + 0 }')"
+gate opened "" '[]'
+if [ "$want" = "14" ] && printf '%s\n' "$out" | grep -q ": $want changed lines (additions + deletions)"; then
+  ok "the count equals git diff --numstat's sum ($want) over lines shaped like a file header, a deletion, a rename and a binary"
+else
+  bad "the count equals git diff --numstat's sum (numstat says $want, expected 14)"
+fi
+
+# --- the review mark ----------------------------------------------------------
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+gate labeled reviewed '["reviewed"]'
+expect "the labeled event passes and records its head" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since" "$POST_COMMENT"
+body_first "the record is the comment's first line" "<!-- review-gate reviewed-at=$reviewed_at -->"
+
+gate labeled hold '["hold"]'
+expect "another label's event does not mark a review" 1 "FAIL review-needed" "POST repos/o/r/labels|$POST_COMMENT"
+
+gate opened "" '["reviewed"]'
+expect "a label with no record fails, and the label is removed" 1 "FAIL no-record" "$DELETE_LABEL|$POST_COMMENT"
+body_has "the comment says the label was removed" "label \`reviewed\` は外した。"
+
+comment "someone-else" "<!-- review-gate reviewed-at=$reviewed_at -->"
+gate synchronize "" '["reviewed"]'
+expect "a record in a comment github-actions[bot] did not write is not read" 1 "FAIL no-record" "$DELETE_LABEL|$POST_COMMENT"
+
+# two pushes after the review, 6 lines each: each is under the threshold, and
+# together they are over it
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+lines b.txt 1 6; commit "fix 1" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "6 lines after the review pass, and the record is kept" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 6 lines changed since" "$PATCH_COMMENT"
+body_first "the kept record still names the reviewed commit" "<!-- review-gate reviewed-at=$reviewed_at -->"
+
+lines c.txt 1 6; commit "fix 2" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "12 lines after the review fail, counted from the review and not from the last push" 1 \
+  "FAIL re-review — 12 lines changed since the review at ${reviewed_at:0:7}" "$DELETE_LABEL|$PATCH_COMMENT"
+body_first "a failed re-review drops the record" "<!-- review-gate -->"
+body_has "the comment names the diff to review" "git diff ${reviewed_at:0:7} $(g rev-parse --short=7 HEAD)"
+
+touch "$STUB_HOME/delete-fails"
+gate synchronize "" '["reviewed"]'
+expect "a label that cannot be removed is a warning, and the verdict stands" 1 "could not remove the label" "$DELETE_LABEL|$PATCH_COMMENT"
+body_has "the comment then says to remove it by hand" "外してから付け直すこと"
+
+# removing what the review saw counts too
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+lines a.txt 1 18; commit "drop 12 of the reviewed lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "dropping 12 reviewed lines is 12 lines changed since" 1 "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# the threshold is inclusive after a review too
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+lines b.txt 1 10; commit "ten more" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "exactly 10 lines after the review pass" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 10 lines changed since" "$PATCH_COMMENT"
+
+# the label taken off by hand withdraws the review
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"; touch "$STUB_HOME/label-exists"
+gate unlabeled reviewed '[]'
+expect "taking the label off fails the gate again" 1 "FAIL review-needed" "$PATCH_COMMENT"
+body_first "and drops the record" "<!-- review-gate -->"
+
+# --- merging the base branch in after a review --------------------------------
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+main_moves elsewhere.txt 50
+g merge -q --no-edit main
+lines b.txt 1 4; commit "fix after the merge" >/dev/null
+two_dot="$(g diff --numstat "$reviewed_at" HEAD | awk '{ s += $1 + $2 } END { print s + 0 }')"
+gate synchronize "" '["reviewed"]'
+if [ "$two_dot" = "54" ]; then
+  expect "the base's 50 merged-in lines are not counted: 4 lines changed since (git diff <reviewed> <head> is $two_dot)" 0 \
+    "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 4 lines changed since" "$PATCH_COMMENT"
+else
+  bad "the merge fixture should differ by 54 lines two-dot, got $two_dot"
+fi
+
+# --- a history rewritten after the review -------------------------------------
+fresh; lines a.txt 1 30; commit thirty >/dev/null
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=0123456789abcdef0123456789abcdef01234567 -->"
+gate synchronize "" '["reviewed"]'
+expect "a reviewed commit the checkout lacks fails, and the label is removed" 1 "FAIL reviewed-commit-gone" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# --- a small pull request keeps its record ------------------------------------
+fresh; lines a.txt 1 5; reviewed_at="$(commit five)"
+gate labeled reviewed '["reviewed"]'
+expect "a label on a small pull request passes as small, and its head is recorded" 0 "PASS small" "$POST_COMMENT"
+body_first "the small pull request's record" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+lines b.txt 1 9; commit "grow past the threshold" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "grown to 14 lines, 9 of them since the review, it passes as reviewed" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 9 lines changed since" "$PATCH_COMMENT"
+
+fresh; lines a.txt 1 5; reviewed_at="$(commit five)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+gate unlabeled reviewed '[]'
+expect "a small pull request whose label is taken off still passes" 0 "PASS small" "$PATCH_COMMENT"
+body_first "and its record is dropped" "<!-- review-gate -->"
+
+# --- the red run the label leaves behind ----------------------------------------
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+jq -n '{workflow_runs: [
+  {id: 800, path: ".github/workflows/review-gate.yml"},
+  {id: 801, path: ".github/workflows/build.yml"},
+  {id: 900, path: ".github/workflows/review-gate.yml"}]}' >"$STUB_HOME/runs.json"
+gate labeled reviewed '["reviewed"]'
+expect "the labeled run that passes re-runs this workflow's failed run, not another workflow's and not itself" 0 \
+  "re-ran run 800" "$POST_COMMENT|POST repos/o/r/actions/runs/800/rerun"
+touch "$STUB_HOME/rerun-fails"
+gate labeled reviewed '["reviewed"]'
+expect "a run that cannot be re-run is a warning that names the command" 0 "gh run rerun 800 --repo o/r" "$POST_COMMENT|POST repos/o/r/actions/runs/800/rerun"
+touch "$STUB_HOME/runs-fail"
+gate labeled reviewed '["reviewed"]'
+expect "failed runs that cannot be listed are a warning, and the verdict stands" 0 "could not list this workflow's failed runs" "$POST_COMMENT"
+# with the list unreadable, a run that asks for it says so
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+pull open "$reviewed_at" '["reviewed"]'
+gate labeled hold '["hold", "reviewed"]'
+if [ "$rc" = 0 ] && ! printf '%s\n' "$out" | grep -q "could not list"; then ok "another label's event that passes lists no runs"; else bad "another label's event that passes lists no runs"; fi
+gate labeled reviewed '["reviewed"]' GITHUB_RUN_ATTEMPT=2
+if [ "$rc" = 0 ] && ! printf '%s\n' "$out" | grep -q "could not list"; then ok "a re-run of the labeled run lists no runs"; else bad "a re-run of the labeled run lists no runs"; fi
+
+# --- a re-run reads the pull request as it is now -------------------------------
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+pull open "$reviewed_at" '["reviewed"]'
+gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run of the run that failed before the label passes: it reads today's labels, not its event's" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since" "$PATCH_COMMENT"
+pull open "$reviewed_at" '[]'
+gate labeled reviewed '["reviewed"]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run of the labeled run fails once the label is gone" 1 "FAIL review-needed" "POST repos/o/r/labels|$PATCH_COMMENT"
+pull open 0123456789abcdef0123456789abcdef01234567 '["reviewed"]'
+gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run for a commit that is no longer the head judges and writes nothing" 0 "now open at 0123456 — nothing was judged"
+pull closed "$reviewed_at" '[]'
+gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run on a closed pull request judges and writes nothing" 0 "now closed at ${reviewed_at:0:7} — nothing was judged"
+rm "$STUB_HOME/pull.json"
+gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
+expect "a re-run that cannot read the pull request is exit 2" 2 "cannot read o/r#7"
+
+# --- exempt head branches -----------------------------------------------------
+fresh; lines a.txt 1 30; commit thirty >/dev/null
+touch "$STUB_HOME/comments-fail"
+gate opened "" '[]' HEAD_REF=fleet-sync/commit-lint
+expect "an exempt head branch passes without reading or writing anything" 0 "PASS exempt — the head branch fleet-sync/commit-lint starts with fleet-sync/"
+gate opened "" '[]' HEAD_REF=wo/fleet-sync/x
+expect "the prefix is matched at the start of the branch name only" 2 "cannot read the comments"
+gate opened "" '[]' HEAD_REF=fleet-sync/commit-lint EXEMPT=
+expect "an empty exempt list exempts nothing" 2 "cannot read the comments"
+
+[ "$fails" -eq 0 ] || { echo "$fails review-gate case(s) failed"; exit 1; }
+echo "all review-gate cases passed"

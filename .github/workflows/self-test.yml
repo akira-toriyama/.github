@@ -119,6 +119,7 @@ jobs:
         fleet/actionlint.yml
         fleet/commit-lint.yml
         fleet/repo-policy.yml
+        fleet/review-gate.yml
         fleet/swift-latest.yml
         fleet/task-lane.yml
         fleet/taplo.yml
@@ -397,6 +398,24 @@ jobs:
           persist-credentials: false
       - name: Table-test picture-ban-check
         run: bash tests/picture-ban-check.test.sh
+
+  # The review gate's decision and its writes. What a green live run cannot
+  # show is every direction it must NOT take: a count that reads a removed
+  # `-- x` line as a file header, a threshold that is off by one, lines counted
+  # from the last push when they must be counted from the review, the base
+  # branch's merged-in lines counted as the pull request's, a record read from
+  # a comment the gate did not write. The table builds real git histories and
+  # checks the count against `git diff --numstat`.
+  review-gate-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Builds throwaway git fixtures under mktemp and stubs gh; never pushes.
+          persist-credentials: false
+      - name: Table-test review-gate
+        run: bash tests/review-gate.test.sh
 
   # The same extractor/audit split, for the furrow pin: furrow-pin-audit.yml sees
   # the whole fleet through scripts/furrow-pin-scan.sh, including the
@@ -785,6 +804,7 @@ jobs:
           # The pre-commit hook of the sprite repositories runs on the author's
           # Mac under /bin/bash 3.2 and the BSD od, tr and head.
           bash tests/picture-ban-check.test.sh
+          bash tests/review-gate.test.sh
 
   # RUN the go-bite gate over a case table (the real .sh) so a break fails HERE, not
   # in a fleet caller after @v2 moves. Each case builds a throwaway Go repo under

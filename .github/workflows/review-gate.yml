@@ -1,0 +1,108 @@
+name: review-gate
+
+# Reusable review gate, called by a repo's thin caller workflow. A pull request
+# that changes more than `threshold` lines (additions + deletions) fails until
+# an agent other than its author has reviewed it and put the `label` on it.
+# Lines changed after that review are counted from the reviewed commit, and
+# more than `threshold` of them fail the gate again. A failing run says what
+# to do in a comment on the pull request (in Japanese: it is an instruction to
+# the agent that merges). Rules, reasons and measurements: docs/review-gate.md.
+#
+# The decision and its side effects are the HUB's scripts/review-gate.sh
+# (table-tested — tests/review-gate.test.sh), fetched at job.workflow_sha, the
+# commit THIS reusable was resolved from, so script and workflow cannot skew
+# (the self-checkout repo-policy.yml uses). The caller's repository is checked
+# out with its full history and only diffed, never run.
+#
+# The caller lists `labeled` and `unlabeled` beside the default activity types:
+# putting the label on is what starts the run that passes. It grants
+# `pull-requests: write`, which the comment and the label need, and
+# `actions: write`, with which that run re-runs the run that failed on the
+# same commit before the label (GitHub keeps both, the red one too).
+#
+# The caller is fleet/review-gate.yml, which fleet-sync writes into each repo;
+# a repo does not write its own. The hub's own caller is self-review-gate.yml.
+
+on:
+  workflow_call:
+    inputs:
+      threshold:
+        description: >-
+          Lines a pull request may change (additions + deletions) without a
+          review. The same number bounds the lines changed after a review.
+        type: number
+        default: 10
+      label:
+        description: The label that marks a review.
+        type: string
+        default: reviewed
+      exempt-branches:
+        description: >-
+          Head-branch prefixes the gate passes unread, separated by spaces. The
+          default names the fleet's bot pull requests, which fleet-automerge or
+          a person's rollout merges.
+        type: string
+        default: dependabot/ fleet-sync/ glyph-pin/ go-toolchain/
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    # One full-history fetch and two diffs; bound it anyway (house rule).
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # The gate's comment, removing the label from the pull request, and
+      # creating the label in the repository.
+      pull-requests: write
+      # Re-running the run that failed on the commit before the label.
+      actions: write
+    # One run at a time per pull request, in the order the events arrived: a
+    # run reads the reviewed commit that an earlier run recorded, and two
+    # parallel runs would each write the comment from what they read.
+    concurrency:
+      group: review-gate-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the pull request's history
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          # The gate diffs each commit against its merge base with the base
+          # branch, so it needs the history and the base branch.
+          fetch-depth: 0
+          path: pr
+          # Diffed, never run; nothing downstream needs the token (zizmor
+          # artipacked).
+          persist-credentials: false
+
+      # job.workflow_repository / job.workflow_sha name the repository and the
+      # resolved commit of the workflow file defining this job — THIS file, at
+      # whatever ref the caller pinned — waived in .github/actionlint.yaml
+      # (actionlint's `job` schema predates the properties).
+      - name: Fetch the gate script (hub, at this reusable's own commit)
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: hub
+          persist-credentials: false
+
+      - name: Review gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_DIR: pr
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          THRESHOLD: ${{ inputs.threshold }}
+          LABEL: ${{ inputs.label }}
+          EXEMPT: ${{ inputs.exempt-branches }}
+        run: bash hub/scripts/review-gate.sh

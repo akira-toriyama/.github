@@ -1,0 +1,22 @@
+name: self review gate
+
+# The hub holds its OWN pull requests to the review gate it hands the fleet,
+# called by path so a change to the gate runs here before the tag moves. This
+# caller is maintained by hand: fleet-sync excludes this repo. Its `types` and
+# `permissions` are those of fleet/review-gate.yml, whose comments say what
+# each is for. What the gate asks for and why: docs/review-gate.md.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: write
+
+jobs:
+  review-gate:
+    # `$/` is GitHub's self-repository reference: the reusable at this commit.
+    # self-test.yml explains why the hub writes it this way and not `./`.
+    uses: $/.github/workflows/review-gate.yml

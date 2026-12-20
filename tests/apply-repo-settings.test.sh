@@ -50,6 +50,8 @@ trap 'rm -rf "$stub_dir"' EXIT
 #                                     write lands, the read-back cannot read
 #   $STUB_HOME/flaky.<name>           present = the NEXT GET on that repo fails 502
 #                                     once (the stub removes the marker), then works
+#   $STUB_HOME/review-gate.<name>      that repo's .github/workflows/review-gate.yml
+#                                     (absent = the repo has no such file)
 #   $STUB_HOME/protection-unreadable.<name>
 #                                     present = the branch-protection GET fails 403
 #                                     (not the 404 that means "unprotected")
@@ -157,6 +159,10 @@ case "$rest" in
     else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   contents/.github/workflows/commit-lint.yml)
     f="$STUB_HOME/commit-lint.$name"
+    [ -f "$f" ] || exit 1
+    cat "$f" ;;
+  contents/.github/workflows/review-gate.yml)
+    f="$STUB_HOME/review-gate.$name"
     [ -f "$f" ] || exit 1
     cat "$f" ;;
   *)                                         emit '{}' ;;
@@ -292,6 +298,24 @@ else
   fail "a private repo's protection is n/a, not an unreadable that reds the run"
 fi
 rm -f "$STUB_HOME/protection-unreadable.secretish"
+
+# `review-gate / gate` is required where the default branch carries the caller
+# fleet-sync distributes (fleet/review-gate.yml), and nowhere else. The gate
+# runs on pull requests alone, so no check-run on HEAD can stand in for the
+# file. libish gets the canonical; goish gets a file at the same path that
+# calls something else.
+cp "$root/fleet/review-gate.yml" "$STUB_HOME/review-gate.libish"
+printf 'jobs:\n  review-gate:\n    uses: someone/else/.github/workflows/review-gate.yml@v1\n' >"$STUB_HOME/review-gate.goish"
+run_script WITH_PROTECTION=1
+if [ "$RC" -eq 0 ] \
+  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[lint / lint, review-gate / gate\] (admin bypass" \
+  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, lint / lint\]" \
+  && [ "$(printf '%s' "$OUT" | grep -c "review-gate / gate")" -eq 1 ]; then
+  pass "review-gate / gate is required where the default branch carries the fleet's caller, and only there"
+else
+  fail "review-gate / gate is required where the default branch carries the fleet's caller, and only there"
+fi
+rm -f "$STUB_HOME/review-gate.libish" "$STUB_HOME/review-gate.goish"
 
 # A transient check-runs failure must NOT decide "no build" silently: it warns,
 # requires lint alone this run, and leaves build to the next (idempotent) run.
