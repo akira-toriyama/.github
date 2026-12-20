@@ -234,7 +234,7 @@ commit mixed >/dev/null
 want="$(g diff --numstat -M origin/main HEAD | awk '$1 != "-" { s += $1 + $2 } END { print s + 0 }')"
 gate opened "" '[]'
 if [ "$want" = "14" ] && printf '%s\n' "$out" | grep -q ": $want changed lines (additions + deletions)"; then
-  ok "the count equals git diff --numstat's sum ($want) over header look-alikes, a deletion, a rename and a binary"
+  ok "the count equals git diff --numstat's sum ($want) over lines shaped like a file header, a deletion, a rename and a binary"
 else
   bad "the count equals git diff --numstat's sum (numstat says $want, expected 14)"
 fi
