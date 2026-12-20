@@ -46,9 +46,12 @@ other check green:
   `non_blocking` as `FAILING (optional)`.
 
 So an agent that merges on `prq`'s exit code alone merges past a red gate.
-Branch protection is what turns the red into a block, and
-[`repo-settings.md`](repo-settings.md) records that this plan offers it on
-public repositories only.
+Branch protection is what turns the red into a block. `WITH_PROTECTION=1` of
+[`apply-repo-settings.sh`](../scripts/apply-repo-settings.sh) makes
+`review-gate / gate` a required check in a public repository whose default
+branch carries the caller ([`repo-settings.md`](repo-settings.md)). This plan
+offers branch protection on public repositories only, so in a private one the
+gate stays a check that a merge can pass while it is red.
 
 ## Decisions
 

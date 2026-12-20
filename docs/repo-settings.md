@@ -90,7 +90,14 @@ Opt-in (need per-repo judgement, hence flags):
   go-bite / swift-bite callers' hand-added `bite / bite` are now distributed,
   and a new repo gets each on the first run after it first lands on main. A
   transient probe failure warns and requires `lint` alone that run (never a
-  silent "no build"); the next run heals. Private repos are `n/a:` (this plan
+  silent "no build"); the next run heals. **`review-gate / gate` is required
+  where the default branch carries the caller that
+  [`fleet/review-gate.yml`](../fleet/review-gate.yml) distributes.** The
+  [review gate](review-gate.md) runs on pull requests alone, so no check-run
+  on HEAD can show it, and the caller file is read instead. A pull request
+  whose last event is older than the caller has no run of the gate, and waits
+  on the required check until a push or a label event starts one. Private
+  repos are `n/a:` (this plan
   answers 403 to every protection endpoint there). Protection the run cannot read
   (anything but a 404) is `unreadable:` and never overwritten. Already-protected repos are
   **PATCH**ed (only the
