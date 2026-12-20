@@ -1,0 +1,152 @@
+# review-gate — a pull request over a line threshold needs a review
+
+In this fleet an agent writes a pull request and an agent merges it. Whether a
+second agent reviews it in between used to depend on the first one asking.
+[`review-gate.yml`](../.github/workflows/review-gate.yml) puts the condition in
+a check: a pull request that changes more lines than a threshold fails until a
+reviewer has put a label on it. The rule for the agent that merges then stays
+one line, whatever the condition becomes: read the bot's comment and the
+checks, and do what they say.
+
+The rules are the header of
+[`scripts/review-gate.sh`](../scripts/review-gate.sh): the measure, the
+verdicts in order, the record, and what a re-run does.
+[`tests/review-gate.test.sh`](../tests/review-gate.test.sh) pins them. This
+page holds what the code cannot say: how to adopt the gate, why it is shaped
+this way, and what was measured on GitHub.
+
+## Adopting it
+
+1. Copy the caller skeleton from the header of
+   [`review-gate.yml`](../.github/workflows/review-gate.yml). The inputs
+   (`threshold`, `label`, `exempt-branches`) and their defaults are declared in
+   the same file.
+2. Nothing else. The gate creates the label in the repository the first time
+   a pull request needs it.
+
+The check is named `review-gate / gate`. No caller exists yet: fleet-sync does
+not distribute one, and the hub does not call the gate on itself.
+
+## What a red gate does and does not stop
+
+A failing gate is a failing job, and nothing more until a repository makes
+`review-gate / gate` a required status check. Measured on
+[glyph-livefire#230](https://github.com/akira-toriyama/glyph-livefire/pull/230)
+on 2026-12-20, where the check is not required, with the gate red and every
+other check green:
+
+- `cifail wait --pr 230` exited 1 and printed the gate's own error line, which
+  names the command that adds the label.
+- `prq 230` exited 0 with `"state":"UNSTABLE"`, and listed the gate under
+  `non_blocking` as `FAILING (optional)`.
+
+So an agent that merges on `prq`'s exit code alone merges past a red gate.
+Branch protection is what turns the red into a block, and
+[`repo-settings.md`](repo-settings.md) records that this plan offers it on
+public repositories only.
+
+## Decisions
+
+1. **The mark is a label.** Every agent here acts as the same GitHub account,
+   so an approving review cannot tell the reviewer from the author. A label
+   also arrives as a `pull_request` event (`labeled`), so the run that passes
+   belongs to the same workflow and event as the run that failed.
+2. **The gate records the reviewed commit itself.** GitHub does not keep the
+   commit a label was put on: the four `labeled` and `unlabeled` events of
+   glyph-livefire#230 all carry `commit_id: null` (the issue events API,
+   2026-12-20). The run of the `labeled` event knows the commit, and writes
+   it into the first line of the gate's comment. Later runs read it there,
+   and only from a comment that `github-actions[bot]` wrote.
+3. **Lines changed after a review are counted from the reviewed commit, by
+   comparing the pull request's own diff at the two commits.** A fix of a few
+   lines after a review needs no second review; more than `threshold` lines
+   do. `git diff <reviewed> <head>` would also count every line of the base
+   branch that a later merge brings in.
+4. **A failure on a pull request that has the label takes the label off.**
+   Adding it again is then the one step that passes the gate, whatever the
+   reason for the failure was.
+5. **A draft is judged like any other pull request.** The fleet opens every
+   pull request as a draft and merges it right after marking it ready. A gate
+   that waited for `ready_for_review` would start its first run when the
+   agent is already merging.
+6. **The bot branches are exempt by default.** `dependabot/`, `fleet-sync/`,
+   `glyph-pin/` and `go-toolchain/` pull requests are merged by
+   fleet-automerge or by a rollout, and no agent reads them. A red gate on
+   them would also stop
+   [`merge-when-green.sh`](../scripts/merge-when-green.sh), which merges only
+   when no check has failed.
+7. **One run at a time per pull request.** A run reads the record that an
+   earlier run wrote, so the job has a concurrency group per pull request and
+   never cancels a run in progress.
+8. **The run that the label starts re-runs the run that failed before it.**
+   Both runs are on one commit and GitHub keeps both. Measured on
+   glyph-livefire#230 before this was added: after the label, `cifail wait`
+   still exited 1 on the old run, and `prq` still listed it as a failing
+   optional check, while `prq`'s `state` had moved from `UNSTABLE` to `CLEAN`.
+   A re-run replays the event of its first attempt, so it reads the pull
+   request's labels and head as they are now.
+9. **The comment is in Japanese.** It is an instruction to the agent that
+   merges, and this fleet writes those in Japanese. The job log, like every
+   log here, is in English, and says the same on its `FAIL` line.
+
+## Fired at GitHub
+
+Stage 2 of the [fleet-change policy](fleet-change-policy.md), on 2026-12-20, in
+two pull requests in `glyph-livefire` that were closed without merging. Each
+row is one run of `review-gate / gate`, and the quoted text is from its job
+log. The caller pinned the gate to two commits of
+[.github#342](https://github.com/akira-toriyama/.github/pull/342): `8387784`
+for the first three rows, `ac04121` for the rest. The threshold was the default 10,
+except in the last row.
+
+| Case | Run | Job log |
+|---|---|---|
+| A draft that changes 10 lines | [50579184620](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50579184620) | `PASS small — 10 changed lines, threshold 10` |
+| Five more lines, no label | [50579235864](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50579235864) | `FAIL review-needed — 15 changed lines exceed the threshold 10` |
+| The label added on that commit | [50579338033](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50579338033) | `PASS reviewed — reviewed at af37595, and 0 lines changed since` |
+| A push after the review, 3 lines since it | [50580019996](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50580019996) | `PASS reviewed — reviewed at af37595, and 3 lines changed since` |
+| A second push, 15 lines since the review | [50580087126](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50580087126), first attempt | `FAIL re-review — 15 lines changed since the review at af37595` |
+| The label added again | [50580136975](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50580136975) | `PASS reviewed — reviewed at d34f108`, then `re-ran run 50580087126` |
+| The run above, re-run by the gate | 50580087126, second attempt | `PASS reviewed — reviewed at d34f108, and 0 lines changed since` |
+| The label taken off by hand | [50580274506](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50580274506) | `FAIL review-needed — 28 changed lines exceed the threshold 10` |
+| A re-run of a run whose commit is no longer the head | 50580019996, second attempt | `nothing was judged and nothing was written` |
+| An exempt head branch, 14 lines, `threshold: 3` | [50580372348](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50580372348) | `PASS exempt — the head branch livefire-exempt/review-gate starts with livefire-exempt/` |
+| The same branch, no longer exempt | [50580423193](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50580423193) | `FAIL review-needed — 14 changed lines exceed the threshold 3` |
+
+The same runs showed what the job's token can do with the permissions the
+caller skeleton grants. The second row's run created the `reviewed` label in
+the repository and posted the comment. The fifth row's run removed the label
+from the pull request. The sixth row's run re-ran another run. After that
+re-run, no `review-gate` run was red on the commit, and neither `cifail wait`
+nor `prq` named the gate.
+
+The count matched GitHub's own on both pull requests: the API reported 10
+additions on the first commit of #230 and 14 on #231.
+
+## The threshold
+
+The default of 10 lines was chosen without a measurement. This one came after,
+on 2026-12-20, over the 779 pull requests that the account's repositories
+merged from 2026-11-20 on. 167 of them came from the four bot branch prefixes,
+and 12 of those change more than 10 lines. Of the other 612:
+
+| Lines changed | Pull requests over it | Share |
+|---|---|---|
+| 10 | 431 | 70% |
+| 50 | 323 | 53% |
+| 100 | 249 | 41% |
+| 200 | 190 | 31% |
+
+The median was 65 lines. The same number bounds the lines changed after a
+review, so a lower threshold also sends more fixes to a second reviewer.
+
+## Limits
+
+- A line that moves within its file counts as unchanged since the review: it
+  is in the pull request's diff at both commits.
+- The gate asks for the review again when the reviewed commit is not in its
+  checkout. That is what rewriting the branch after a review is expected to
+  leave, and it was not fired at GitHub: the table test stands in with a
+  commit the repository does not have.
+- A binary file adds no lines. The table test checks the count against
+  `git diff --numstat` on a diff that holds one.
