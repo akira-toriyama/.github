@@ -83,6 +83,15 @@ one) counts that copy stale.
   and why is the [doc-consistency-policy](../docs/doc-consistency-policy.md).
   Repos without a `Package.swift` skip the floor check automatically, so the
   stub is safe on non-Swift repos).
+- `review-gate.yml` → each repo's `.github/workflows/review-gate.yml` (caller
+  stub for the shared [`review-gate`](../.github/workflows/review-gate.yml)
+  reusable: a pull request that changes more than 10 lines fails until an
+  agent other than its author has reviewed it and put the `reviewed` label on
+  it. The caller lists the `labeled` and `unlabeled` activity types and
+  grants `pull-requests: write` and `actions: write`; its own comments say
+  what each is for. The gate passes the pull requests that fleet-sync opens,
+  by their `fleet-sync/` branch. What a red gate stops and what it does not:
+  [`docs/review-gate.md`](../docs/review-gate.md)).
 
 - The prose lint, five files that ship as one set
   ([`docs/prose-lint.md`](../docs/prose-lint.md) has the rules and how to add a

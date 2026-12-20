@@ -12,20 +12,25 @@ The rules are the header of
 [`scripts/review-gate.sh`](../scripts/review-gate.sh): the measure, the
 verdicts in order, the record, and what a re-run does.
 [`tests/review-gate.test.sh`](../tests/review-gate.test.sh) pins them. This
-page holds what the code cannot say: how to adopt the gate, why it is shaped
+page holds what the code cannot say: where the gate runs, why it is shaped
 this way, and what was measured on GitHub.
 
-## Adopting it
+## Where it runs
 
-1. Copy the caller skeleton from the header of
-   [`review-gate.yml`](../.github/workflows/review-gate.yml). The inputs
-   (`threshold`, `label`, `exempt-branches`) and their defaults are declared in
-   the same file.
-2. Nothing else. The gate creates the label in the repository the first time
-   a pull request needs it.
+fleet-sync writes the caller, [`fleet/review-gate.yml`](../fleet/review-gate.yml),
+into every repository it manages. The hub calls the gate on its own pull
+requests with
+[`self-review-gate.yml`](../.github/workflows/self-review-gate.yml), which is
+kept by hand. The repositories that fleet-sync excludes have no caller: a
+template and two worked examples, each with its reason in the `EXCLUDE`
+comment of [`fleet-sync.yml`](../.github/workflows/fleet-sync.yml).
 
-The check is named `review-gate / gate`. No caller exists yet: fleet-sync does
-not distribute one, and the hub does not call the gate on itself.
+The caller passes no input, so every repository runs the defaults that
+[`review-gate.yml`](../.github/workflows/review-gate.yml) declares for
+`threshold`, `label` and `exempt-branches`. The gate creates the label in a
+repository the first time a pull request needs it.
+
+The check is named `review-gate / gate`.
 
 ## What a red gate does and does not stop
 
@@ -41,9 +46,16 @@ other check green:
   `non_blocking` as `FAILING (optional)`.
 
 So an agent that merges on `prq`'s exit code alone merges past a red gate.
-Branch protection is what turns the red into a block, and
-[`repo-settings.md`](repo-settings.md) records that this plan offers it on
-public repositories only.
+Branch protection is what turns the red into a block. Measured the same day
+on [glyph-livefire#232](https://github.com/akira-toriyama/glyph-livefire/pull/232),
+after the check was made required there: with the gate red, `prq 232` exited 1
+with `"state":"BLOCKED"` and named the gate under `blockers`. After the label
+it exited 0 with `"state":"CLEAN"`. `WITH_PROTECTION=1` of
+[`apply-repo-settings.sh`](../scripts/apply-repo-settings.sh) makes
+`review-gate / gate` a required check in a public repository whose default
+branch carries the caller ([`repo-settings.md`](repo-settings.md)). This plan
+offers branch protection on public repositories only, so in a private one the
+gate stays a check that a merge can pass while it is red.
 
 ## Decisions
 
@@ -122,6 +134,32 @@ nor `prq` named the gate.
 
 The count matched GitHub's own on both pull requests: the API reported 10
 additions on the first commit of #230 and 14 on #231.
+
+## The distributed caller, fired
+
+On 2026-12-20, before the fleet got the caller, fleet-sync wrote it into two
+repositories from the branch of
+[.github#343](https://github.com/akira-toriyama/.github/pull/343), with
+`only-repo` and the dry run off. `v2` was at `v2.16.0` (`21cee44`), and each
+job log names the reusable as `review-gate.yml@refs/tags/v2`. The blob of the
+caller in both repositories is the blob of `fleet/review-gate.yml`
+(`c28d0e4`). Both pull requests were closed without merging.
+
+| Where | Case | Run | Result |
+|---|---|---|---|
+| glyph-livefire, public, `main` protected | fleet-sync writes the caller | [50586002348](https://github.com/akira-toriyama/.github/actions/runs/50586002348) | one push (`144a439`); read-back `17 ok, 0 stale` |
+| glyph-livefire#232 | 10 lines | [50586122629](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50586122629) | `PASS small` |
+| glyph-livefire | `ONLY=glyph-livefire APPLY=1 WITH_PROTECTION=1 PROTECT_REPOS=glyph-livefire` | none: a local run of the script | `landed:`; the required contexts gained `review-gate / gate`, and `strict` and `enforce_admins` stayed `false` |
+| glyph-livefire#232 | 15 lines, no label | [50586251446](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50586251446), first attempt | `FAIL review-needed`; `prq` exit 1, `BLOCKED` |
+| glyph-livefire#232 | the label added | [50586360227](https://github.com/akira-toriyama/glyph-livefire/actions/runs/50586360227) | `PASS reviewed`, then `re-ran run 50586251446`, which passed; `prq` exit 0, `CLEAN`; `cifail wait` exit 0 |
+| projects, private | fleet-sync writes the caller | [50586512117](https://github.com/akira-toriyama/.github/actions/runs/50586512117) | one push (`c4ed5fd`); read-back `16 ok, 0 stale` |
+| projects#50 | 15 lines, no label | 50586634269, first attempt | `FAIL review-needed`; the gate wrote its comment and created the label in the repository; `prq` exit 0, `UNSTABLE` |
+| projects#50 | the label added | 50586707695 | `PASS reviewed`, then `re-ran run 50586634269`, which passed |
+
+The hub's own caller judged the pull request that added it. On .github#343,
+[run 50583166866](https://github.com/akira-toriyama/.github/actions/runs/50583166866)
+ended `FAIL review-needed — 110 changed lines exceed the threshold 10`, and
+GitHub reported 87 additions and 23 deletions.
 
 ## The threshold
 

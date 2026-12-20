@@ -152,7 +152,12 @@ jobs:
           # where HOLD below holds them back. Each repo's own word list
           # (.github/vale/config/vocabularies/Repo/accept.txt) is not a dest:
           # it is that repo's file, and this job never writes it.
-          MANIFEST="fleet/task-status.yml:.github/workflows/task-status.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars fleet/vale.yml:.github/workflows/vale.yml fleet/vale.ini:.vale.ini fleet/vale-spelling.yml:.github/vale/Fleet/Spelling.yml fleet/vale-sentence-length.yml:.github/vale/Fleet/SentenceLength.yml fleet/vale-accept.txt:.github/vale/config/vocabularies/Repo/fleet/accept.txt"
+          # review-gate.yml is the caller of the review gate
+          # (docs/review-gate.md). It goes to every repo: a pull request that
+          # changes more lines than the gate's threshold fails there until a
+          # reviewer has labelled it. The pull requests this job opens are on
+          # a fleet-sync/ branch, which the gate passes unread.
+          MANIFEST="fleet/task-status.yml:.github/workflows/task-status.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars fleet/vale.yml:.github/workflows/vale.yml fleet/vale.ini:.vale.ini fleet/vale-spelling.yml:.github/vale/Fleet/Spelling.yml fleet/vale-sentence-length.yml:.github/vale/Fleet/SentenceLength.yml fleet/vale-accept.txt:.github/vale/config/vocabularies/Repo/fleet/accept.txt fleet/review-gate.yml:.github/workflows/review-gate.yml"
 
           # PRUNE: paths to DELETE from every target repo if present — how a canonical
           # is retired. Renaming one (fleet/x.yml -> fleet/y.yml) otherwise leaves the

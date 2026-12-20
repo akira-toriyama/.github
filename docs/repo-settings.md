@@ -90,7 +90,14 @@ Opt-in (need per-repo judgement, hence flags):
   go-bite / swift-bite callers' hand-added `bite / bite` are now distributed,
   and a new repo gets each on the first run after it first lands on main. A
   transient probe failure warns and requires `lint` alone that run (never a
-  silent "no build"); the next run heals. Private repos are `n/a:` (this plan
+  silent "no build"); the next run heals. **`review-gate / gate` is required
+  where the default branch carries the caller that
+  [`fleet/review-gate.yml`](../fleet/review-gate.yml) distributes.** The
+  [review gate](review-gate.md) runs on pull requests alone, so no check-run
+  on HEAD can show it, and the caller file is read instead. A pull request
+  whose last event is older than the caller has no run of the gate, and waits
+  on the required check until a push or a label event starts one. Private
+  repos are `n/a:` (this plan
   answers 403 to every protection endpoint there). Protection the run cannot read
   (anything but a 404) is `unreadable:` and never overwritten. Already-protected repos are
   **PATCH**ed (only the
@@ -107,6 +114,12 @@ Opt-in (need per-repo judgement, hence flags):
   reusable, so every repo printed `skip(protection)` and nothing was ever applied.
   [`tests/apply-repo-settings.test.sh`](../tests/apply-repo-settings.test.sh) seeds
   its fixture from the canonical, so the next repoint cannot disarm it again.
+  The script cannot add `review-gate / gate` in two public repositories whose
+  `main` is protected, so there it is added by hand, with a PATCH of
+  `required_status_checks` that keeps the contexts already required. The hub
+  has no fleet commit-lint caller and is skipped (`skip(protection)`).
+  `dotfiles` requires `ci-gate` alone, and the script would add `lint / lint`
+  beside the gate.
 - `WITH_IMMUTABLE=1` — enable immutable releases on the release repos
   (`RELEASE_REPOS`). Now safe: `release.yml` was hardened first — see below.
 - `WITH_CODEQL_GO=1` — add CodeQL **`go`** (compiled) analysis on the Go repos
