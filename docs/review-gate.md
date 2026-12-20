@@ -12,20 +12,25 @@ The rules are the header of
 [`scripts/review-gate.sh`](../scripts/review-gate.sh): the measure, the
 verdicts in order, the record, and what a re-run does.
 [`tests/review-gate.test.sh`](../tests/review-gate.test.sh) pins them. This
-page holds what the code cannot say: how to adopt the gate, why it is shaped
+page holds what the code cannot say: where the gate runs, why it is shaped
 this way, and what was measured on GitHub.
 
-## Adopting it
+## Where it runs
 
-1. Copy the caller skeleton from the header of
-   [`review-gate.yml`](../.github/workflows/review-gate.yml). The inputs
-   (`threshold`, `label`, `exempt-branches`) and their defaults are declared in
-   the same file.
-2. Nothing else. The gate creates the label in the repository the first time
-   a pull request needs it.
+fleet-sync writes the caller, [`fleet/review-gate.yml`](../fleet/review-gate.yml),
+into every repository it manages. The hub calls the gate on its own pull
+requests with
+[`self-review-gate.yml`](../.github/workflows/self-review-gate.yml), which is
+kept by hand. The repositories that fleet-sync excludes have no caller: a
+template and two worked examples, each with its reason in the `EXCLUDE`
+comment of [`fleet-sync.yml`](../.github/workflows/fleet-sync.yml).
 
-The check is named `review-gate / gate`. No caller exists yet: fleet-sync does
-not distribute one, and the hub does not call the gate on itself.
+The caller passes no input, so every repository runs the defaults that
+[`review-gate.yml`](../.github/workflows/review-gate.yml) declares for
+`threshold`, `label` and `exempt-branches`. The gate creates the label in a
+repository the first time a pull request needs it.
+
+The check is named `review-gate / gate`.
 
 ## What a red gate does and does not stop
 
