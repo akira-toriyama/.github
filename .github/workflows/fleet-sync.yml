@@ -167,11 +167,10 @@ jobs:
           # gh login does not. Entries are removed from this list once a run reports
           # every repo already clean.
           #
-          # `.github/workflows/task-status.yml` is the furrow caller renamed to
-          # task-lane.yml with furrow v11.0.0, whose reusable is sync-task-lane.yml
-          # and whose footer keyword is SetLane-task (t-7yax). The old caller pins
-          # v10 and keeps running beside the new one until this deletes it. Take
-          # it off the list the same way `.github/workflows/pr-verdict.yml` left
+          # Empty today. `.github/workflows/task-status.yml`, the furrow caller
+          # renamed to task-lane.yml with furrow v11.0.0 (t-7yax), left the list on
+          # 2026-12-21, when no repo carried it any more (43 of 43 read). Take an
+          # entry off the same way `.github/workflows/pr-verdict.yml` left
           # on 2026-11-24 (the caller renamed to version-preview.yml after it
           # overwrote glyph's reusable — see the collision guard): once no repo
           # carries the caller (46 of 46 read then). A stale entry is not
@@ -179,7 +178,7 @@ jobs:
           # glyph's reusable DEFINITION at that path, and that day the prune
           # deleted it when the guard misread it (scripts/contents-has.sh has the
           # mechanism).
-          PRUNE=".github/workflows/task-status.yml"
+          PRUNE=""
 
           # EXCLUDE: repos this job writes nothing to, neither file nor secret
           # (space-separated). In a repo named here a MANIFEST dest is the
