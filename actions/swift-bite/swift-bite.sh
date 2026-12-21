@@ -477,15 +477,31 @@ pattern="^($pattern)"
 printf '::group::swift test --filter <%d selected> against %s\n' "$(wc -l <"$work/judge.tsv" | tr -d ' ')" "$short"
 # The runner images ship no `timeout`; the watchdog below is the hang arm. A
 # selected test that never finishes against the old source is a bite: the old
-# code did not survive it. `set -m` gives the run its own process GROUP so the
-# kill reaches the actual test runner, not just the subshell wrapping the `cd`
-# (a plain `kill $!` leaves `swift test` alive and burning the runner).
+# code did not survive it. `set -m` gives the run its own process GROUP, but
+# `swift test` starts swiftpm-testing-helper in a group of the helper's own, so
+# the group kill alone leaves the hung test spinning for as long as the machine
+# is up. The watchdog therefore lists the run's descendants BEFORE it kills:
+# once their parent is gone they belong to pid 1 and nothing links them back.
+# The main shell kills the listed ones, because the group kill ends its `wait`
+# and it then stops the watchdog, wherever the watchdog has got to.
+descendants() {
+  ps -axo pid=,ppid= | awk -v root="$1" '
+    { parent[$1] = $2 }
+    END {
+      for (pid in parent) {
+        up = parent[pid] + 0
+        while (up > 1 && up != root + 0) up = parent[up] + 0
+        if (up == root + 0) print pid
+      }
+    }'
+}
 set -m
 # shellcheck disable=SC2086  # TEST_ARGS is a deliberate flag list
 (cd "$tree" && exec swift test $TEST_ARGS --filter "$pattern") >"$work/out.txt" 2>&1 &
 runpid=$!
 (
   sleep "$SWIFT_BITE_TIMEOUT"
+  descendants "$runpid" >"$work/descendants.txt"
   kill -9 -- "-$runpid" 2>/dev/null
 ) &
 wdpid=$!
@@ -494,6 +510,9 @@ wait "$runpid"
 rc=$?
 kill -9 -- "-$wdpid" 2>/dev/null
 wait "$wdpid" 2>/dev/null
+if [ -s "$work/descendants.txt" ]; then
+  xargs kill -9 <"$work/descendants.txt" 2>/dev/null
+fi
 timedout=0
 [ "$rc" -eq 137 ] && timedout=1
 cat "$work/out.txt"

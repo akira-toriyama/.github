@@ -640,9 +640,12 @@ p = sys.argv[1]
 s = open(p).read().replace('return false', 'return true')
 open(p, 'w').write(s)
 EOF
-cat >>"$REPO/Tests/MiniTests/GreetTests.swift" <<'EOF'
+# The name carries this run's pid, so the process check below cannot match the
+# hung test of another run of this table on the same machine.
+hung="becomesReady$$"
+cat >>"$REPO/Tests/MiniTests/GreetTests.swift" <<EOF
 
-@Test func becomesReady() {
+@Test func $hung() {
     while !ready() {}
     #expect(ready())
 }
@@ -653,6 +656,17 @@ OUT="$(cd "$REPO" && BASE_SHA="$BEFORE" HEAD_SHA="$HEAD_SHA" SWIFT_BITE_TIMEOUT=
 RC=$?
 expect 0 "a test that hangs without the change is a bite" \
   'hangs without the change'
+
+# And the gate must not leave that test running: it spins on a whole core.
+left="$(ps -axo pid=,command= -ww | awk -v name="$hung" 'index($0, name) && !/awk/ { print $1 }')"
+if [ -z "$left" ]; then
+  echo "ok   - a hung test does not outlive the gate"
+else
+  echo "FAIL - a hung test outlives the gate: pid ${left//$'\n'/ }"
+  fails=$((fails + 1))
+  # shellcheck disable=SC2086  # one pid per word
+  kill -9 $left 2>/dev/null
+fi
 
 # A crash is evidence too: the old source did not survive the new test.
 repo_new
