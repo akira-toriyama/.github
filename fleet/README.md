@@ -5,7 +5,7 @@ repo, and distributes the secrets those files need. New repos are onboarded
 automatically (the repo list is fetched at run time), so there is never a
 "this repo has it / that one doesn't" gap.
 
-It is **general on purpose**: `task-status` is just the first managed file. To
+It is **general on purpose**: `task-lane` is just the first managed file. To
 standardize more files across the fleet, drop the canonical copy here and add a
 line to `MANIFEST` in [`.github/workflows/fleet-sync.yml`](../.github/workflows/fleet-sync.yml)
 — `src:dest`, or `src:dest:probe` for a file owed only to the repos whose root
@@ -22,11 +22,12 @@ one) counts that copy stale.
 
 ## Files
 
-- `task-status.yml` → each repo's `.github/workflows/task-status.yml` (the thin
+- `task-lane.yml` → each repo's `.github/workflows/task-lane.yml` (the thin
   caller stub for furrow's bundled
-  [`sync-task-status`](https://github.com/akira-toriyama/furrow/blob/main/.github/workflows/sync-task-status.yml)
+  [`sync-task-lane`](https://github.com/akira-toriyama/furrow/blob/main/.github/workflows/sync-task-lane.yml)
   reusable — pinned to a concrete furrow release tag; bump the pin here per
-  furrow release).
+  furrow release). It was `task-status.yml` calling `sync-task-status` until
+  furrow v11.0.0; `PRUNE` in `fleet-sync.yml` deletes the old caller.
 - `dependabot.yml` + `dependabot.d/*.yml` → each repo's `.github/dependabot.yml`
   (keeps deps fresh fleet-wide). **Assembled** per repo: the base carries only
   github-actions (every repo has workflows); one `dependabot.d/` block is
@@ -200,7 +201,7 @@ notices one that stayed too long.
   `PROJECTS_WRITE_PAT` is fine-grained to the tracker (`Contents: Read & write`
   only), and `HOMEBREW_TAP_DEPLOY_KEY` grants git push to `homebrew-tap` and no
   API surface at all. Fan-out is **gated on the consumer workflow** on the
-  target's default branch — the `task-status` stub existing for the tracker PAT;
+  target's default branch — the `task-lane` stub existing for the tracker PAT;
   a release-channel workflow (`release.yml`, `update-tap.yml`, or `goreleaser.yml`)
   actually **referencing** `HOMEBREW_TAP_DEPLOY_KEY` for the tap credential
   (existence alone was too broad: some repos release without pushing a cask) — so

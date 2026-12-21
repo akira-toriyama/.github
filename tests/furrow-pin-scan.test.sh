@@ -5,7 +5,7 @@
 # (drift-free); self-test.yml invokes this. Needs bash + awk only.
 #
 # The shapes below are the fleet's real ones, not invented: the fleet-synced
-# task-status caller, the hub's expiry-reminder step that names the release inside
+# task-lane caller, the hub's expiry-reminder step that names the release inside
 # a run: block (the shape no uses:-shaped scan can see — ef243fc is that drift
 # shipped), and the commented example pin README-style docs carry.
 set -uo pipefail
@@ -32,15 +32,15 @@ case_() {
 }
 
 # The fleet-synced caller: a reusable workflow pinned at job level. This is the
-# shape fleet/task-status.yml itself has, so it doubles as the canonical-read
+# shape fleet/task-lane.yml itself has, so it doubles as the canonical-read
 # case the audit depends on.
 case_ "fleet caller pin" "$(cat <<'EOF'
-name: task-status
+name: task-lane
 on:
   pull_request:
 jobs:
   sync:
-    uses: akira-toriyama/furrow/.github/workflows/sync-task-status.yml@v1.0.0
+    uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v1.0.0
     secrets:
       PROJECTS_WRITE_PAT: ${{ secrets.PROJECTS_WRITE_PAT }}
 EOF
@@ -62,7 +62,7 @@ EOF
 case_ "unpinned refs are classified, not skipped" "$(cat <<'EOF'
 jobs:
   a:
-    uses: akira-toriyama/furrow/.github/workflows/sync-task-status.yml@main
+    uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@main
   b:
     steps:
       - run: go install github.com/akira-toriyama/furrow/cmd/furrow@latest
@@ -73,9 +73,9 @@ EOF
 case_ "moving major and prerelease are unpinned" "$(cat <<'EOF'
 jobs:
   a:
-    uses: akira-toriyama/furrow/.github/workflows/sync-task-status.yml@v1
+    uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v1
   b:
-    uses: akira-toriyama/furrow/.github/workflows/sync-task-status.yml@v1.0.0-rc.1
+    uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v1.0.0-rc.1
 EOF
 )" "$(printf 'uses-unpinned\tv1\t3\nuses-unpinned\tv1.0.0-rc.1\t5')"
 
@@ -92,10 +92,10 @@ EOF
 # Commented example pins are documentation: matching them is eternal false drift.
 case_ "commented example pin ignored" "$(cat <<'EOF'
 # Example caller:
-#   uses: akira-toriyama/furrow/.github/workflows/sync-task-status.yml@v0.1.0
+#   uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v0.1.0
 jobs:
   sync:
-    uses: akira-toriyama/furrow/.github/workflows/sync-task-status.yml@v1.0.0 # was v0.14.0
+    uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v1.0.0 # was v0.14.0
 EOF
 )" "$(printf 'uses\tv1.0.0\t5')"
 
@@ -103,7 +103,7 @@ EOF
 case_ "quoted ref reads like a bare one" "$(cat <<'EOF'
 jobs:
   sync:
-    uses: "akira-toriyama/furrow/.github/workflows/sync-task-status.yml@v1.0.0"
+    uses: "akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v1.0.0"
 EOF
 )" "$(printf 'uses\tv1.0.0\t3')"
 

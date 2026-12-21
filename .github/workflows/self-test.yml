@@ -121,7 +121,7 @@ jobs:
         fleet/repo-policy.yml
         fleet/review-gate.yml
         fleet/swift-latest.yml
-        fleet/task-status.yml
+        fleet/task-lane.yml
         fleet/taplo.yml
         fleet/vale.yml
         fleet/version-preview.yml
@@ -723,7 +723,7 @@ jobs:
   # MANIFEST src exists, that no dest collides with a glyph reusable definition,
   # that every canonical is both distributed AND documented, that dependabot.d
   # blocks and their probe pairs agree, and that the hand-maintained
-  # .github/workflows/task-status.yml still matches fleet/task-status.yml below
+  # .github/workflows/task-lane.yml still matches fleet/task-lane.yml below
   # the provenance header. fleet-sync EXCLUDEs `.github`, so nothing will ever
   # reconcile that last pair on its own — CLAUDE.md said "nothing in CI guards
   # this", and this job is that guard.

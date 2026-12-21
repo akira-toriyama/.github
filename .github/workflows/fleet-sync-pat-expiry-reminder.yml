@@ -121,13 +121,13 @@ jobs:
           # major version" — measured, t-22cf). Because this step is gated on
           # `due`, that failure would have first fired on the exact day the
           # reminder mattered. The release tarball is how the fleet's own
-          # sync-task-status gate installs furrow; checksum-pinned here
+          # sync-task-lane gate installs furrow; checksum-pinned here
           # (ridge#13 shape). FURROW_RELEASE is the one furrow pin in this
           # file — the shell parses the version out of it, and
           # tests/fleet-manifest.test.sh §8 holds it in lockstep with the
           # other call sites.
-          FURROW_RELEASE: akira-toriyama/furrow@v10.3.0
-          FURROW_SHA256: 77385d3aa23b785db8c56590058977f84e7d735e2d35990221c6c5c711a7bc66
+          FURROW_RELEASE: akira-toriyama/furrow@v11.0.0
+          FURROW_SHA256: 3ff07700aa7cf8ae206f0a807d4a3c4c646d398e59ef6a6b1c6bf21a00df560c
         run: |
           set -euo pipefail
           ver="${FURROW_RELEASE#*@}"
@@ -148,8 +148,12 @@ jobs:
           set -euo pipefail
           tasks="$(furrow ls -l security --json || echo '[]')"
 
+          # `ls` lists open tasks only from furrow v11, so the lane test below
+          # filters nothing today. It stays so that the read does not change
+          # meaning if the call gains --all. A key furrow renamed reads as null
+          # in jq, which is how `.status != "done"` turned always-true at v11.
           open="$(printf '%s' "$tasks" | jq --arg m "$MARKER" \
-            '[.[] | select(.status != "done" and (.title | contains($m)))] | length')"
+            '[.[] | select(.lane != "done" and (.title | contains($m)))] | length')"
           if [ "$open" -gt 0 ]; then
             echo "open FLEET_SYNC_PAT-rotation task exists — skip"; exit 0
           fi
@@ -175,16 +179,17 @@ jobs:
           # -r and -e are load-bearing. Inside the tracker checkout the local
           # .furrow shadows the central board, so no repo is derived and an add
           # without -r files a DRAFT (repos: []) that no repo's `furrow next`
-          # shows. An open task with no box is the lint error `epic-required`,
-          # which every operator's pre-push then refuses (projects t-tm0z).
-          # e-b09c = .github's standing parking-lot box.
-          furrow add "$title" -s ready -r akira-toriyama/.github -e e-b09c -l shared -l security --body "$body"
+          # shows. An open task with no epic breaks the board's rule that a task
+          # joins its epic, and lint's `epic-required` refuses it on a board that
+          # sets `[lint] epic_required` (projects t-tm0z).
+          # e-b09c = .github's standing parking-lot epic.
+          furrow add "$title" --lane ready -r akira-toriyama/.github -e e-b09c -l shared -l security --body "$body"
 
           git config user.name  'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
           git commit -m ':card_file_box:(tracker)= auto-file FLEET_SYNC_PAT expiry reminder'
-          # Match sync-task-status / pat-expiry-reminder: rebase-retry so a concurrent
+          # Match sync-task-lane / pat-expiry-reminder: rebase-retry so a concurrent
           # push from another tracker writer doesn't drop this week's reminder.
           # Track success explicitly: the loop's last command is the (usually clean)
           # rebase, so a 3-loss fall-through would otherwise exit 0 and silently
