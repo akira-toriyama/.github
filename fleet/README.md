@@ -27,7 +27,7 @@ one) counts that copy stale.
   [`sync-task-lane`](https://github.com/akira-toriyama/furrow/blob/main/.github/workflows/sync-task-lane.yml)
   reusable — pinned to a concrete furrow release tag; bump the pin here per
   furrow release). It was `task-status.yml` calling `sync-task-status` until
-  furrow v11.0.0; `PRUNE` in `fleet-sync.yml` deletes the old caller.
+  furrow v11.0.0.
 - `dependabot.yml` + `dependabot.d/*.yml` → each repo's `.github/dependabot.yml`
   (keeps deps fresh fleet-wide). **Assembled** per repo: the base carries only
   github-actions (every repo has workflows); one `dependabot.d/` block is
