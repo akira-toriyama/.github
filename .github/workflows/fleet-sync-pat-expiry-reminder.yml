@@ -127,7 +127,7 @@ jobs:
           # tests/fleet-manifest.test.sh §8 holds it in lockstep with the
           # other call sites.
           FURROW_RELEASE: akira-toriyama/furrow@v11.0.0
-          FURROW_SHA256: 77385d3aa23b785db8c56590058977f84e7d735e2d35990221c6c5c711a7bc66
+          FURROW_SHA256: 3ff07700aa7cf8ae206f0a807d4a3c4c646d398e59ef6a6b1c6bf21a00df560c
         run: |
           set -euo pipefail
           ver="${FURROW_RELEASE#*@}"
