@@ -17,7 +17,7 @@ inputs:
   run-tests:
     description: >-
       Whether to run `swift test`. Set "false" for repos without a test
-      target (XCTest needs full Xcode, absent in the CLT-only local flow).
+      target.
     required: false
     default: "true"
   clt-build:
@@ -78,8 +78,8 @@ runs:
       # build-cmd could fail mid-script yet leave the step green.
       run: bash -eo pipefail -c "$BUILD_CMD"
 
-    # XCTest needs full Xcode (CommandLineTools has none) — tests run here,
-    # not in the CLT-only local dev flow (CLAUDE.md).
+    # Before the CommandLineTools step: `swift test` finds no XCTest there and no
+    # Swift Testing. Which toolchain runs where: docs/swift-toolchain.md.
     - name: Test
       if: ${{ inputs.run-tests == 'true' }}
       shell: bash
