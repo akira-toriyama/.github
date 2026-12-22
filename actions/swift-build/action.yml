@@ -78,7 +78,7 @@ runs:
       # build-cmd could fail mid-script yet leave the step green.
       run: bash -eo pipefail -c "$BUILD_CMD"
 
-    # Before the CommandLineTools step: CommandLineTools has no XCTest and no
+    # Before the CommandLineTools step: `swift test` finds no XCTest there and no
     # Swift Testing. Which toolchain runs where: docs/swift-toolchain.md.
     - name: Test
       if: ${{ inputs.run-tests == 'true' }}

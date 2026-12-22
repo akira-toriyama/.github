@@ -12,7 +12,7 @@ A package must build on both of these:
 
 - **CommandLineTools alone**, the oldest end. The Homebrew formulae build from
   source and do not require Xcode, so a user's Mac may have nothing else.
-  CommandLineTools has no XCTest and no Swift Testing, so it cannot run the
+  CommandLineTools gives `swift test` no XCTest or Swift Testing, so it runs no
   tests. It also lacks the macro plugins that Xcode carries. Code that expands
   SwiftUI's `@Entry` or `#Preview` therefore builds with Xcode and fails with
   CommandLineTools, even when both have the same Swift version.
@@ -84,7 +84,4 @@ An agent does not change the selection itself: it applies to every session on
 the Mac. A human changes it with `xcodes select <version>`.
 
 On a Mac with no Xcode at all, no test runs, and CI is the first run of any test
-written there. A report from such a Mac says so. Adding swift-testing as a
-package dependency does not help: the test runner that SwiftPM generates links
-`_TestingInterop`, which comes only with the Xcode toolchain (measured in sill,
-2026-07-26).
+written there. A report from such a Mac says so.
