@@ -13,6 +13,9 @@ implementation**: its `README.md` is a thin skeleton over `docs/architecture.md`
 `docs/non-goals.md` (the decision record) — each fact has one home and the rest
 point to it.
 
+Which language each kind of text is written in is set by the language rule in dotfiles,
+[`chezmoi/private_dot_claude/rules/language.md`](https://github.com/akira-toriyama/dotfiles/blob/main/chezmoi/private_dot_claude/rules/language.md).
+
 ## Principles
 
 1. **Code-first.** The source of truth is the code and the CLI (`--help`,
@@ -35,22 +38,6 @@ point to it.
 5. **Few, high-value docs.** Prefer a short doc a reader finishes to a long one
    they skim.
 
-## The language matrix
-
-The line is **public / shared → English; private / personal → the author's
-language.** The test is not "is it committed?" but "is this surface public or
-private?"
-
-| Surface | Language |
-|---|---|
-| Everything committed to a repo — `README.md`, code comments (incl. CLI `--help`: cobra `Short` / `Long` / `Example`), `docs/*.md`, `CLAUDE.md` / `AGENTS.md`, this `.github` repo's `docs/`, **commit messages and PR descriptions** | **English** |
-| A private, personal task board (furrow's task titles and bodies) | the author's language |
-
-A reader who prefers another language reads the English docs through on-demand
-translation; that translation is never committed back. furrow's task board is
-private/personal, so its prose may be the author's language; a public repo's
-docs and its commit messages are shared, so they are English.
-
 ## Rollout
 
 Immediately actionable: the repos that still carry a `README.ja.md` delete it and
@@ -61,9 +48,9 @@ language suffix (`README.en.md`, `README_ja.md`: two letters, an optional
 region or script, then one of the extensions the check lists, `.md` first —
 so the pair that keeps the English in the suffixed file is held too), fails
 the PR.
-Should a file whose *canonical* language is Japanese ever be wanted, name it
-outside those patterns (e.g. `docs/design-jp/…`) — the gate reads names,
-never the content, on purpose. Deeper code-first
+A file whose *canonical* language is Japanese, such as a `CLAUDE.md`, passes
+because its name is outside those patterns — the gate reads names, never the
+content, on purpose. Deeper code-first
 cleanup is **opportunistic** — done as each repo is touched, not as a separate
 campaign — so a repo is never blocked on a full rewrite to drop a stale
 translation. Each repo's `CLAUDE.md` gains a one-line pointer to this policy as
