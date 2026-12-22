@@ -187,7 +187,7 @@ textlint to claude-memory.
 
 | File | What it holds |
 |---|---|
-| [`.github/workflows/textlint.yml`](../.github/workflows/textlint.yml) | The reusable. Its `files` input is the list of paths, as git pathspecs |
+| [`.github/workflows/textlint.yml`](../.github/workflows/textlint.yml) | The reusable. Its `files` input is the list of paths, as git `pathspec` patterns |
 | [`actions/textlint/`](../actions/textlint/) | The composite action that installs textlint and runs it, with the `package.json` and lockfile that pin it. A repo that calls the reusable has neither |
 | `.github/textlint.yml` | The rules, in the calling repo |
 

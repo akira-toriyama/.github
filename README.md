@@ -76,7 +76,7 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
 | [`actions/go-bite`](actions/go-bite/action.yml) | The go-bite gate as a step, for a caller that already has a Go job (the reusable above wraps it). Make it the job's last Go step: it removes setup-go's `go` problem matcher for the rest of the job, so the pre-change tree's expected compile errors do not become annotations |
 | [`actions/swift-bite`](actions/swift-bite/action.yml) | The swift-bite gate as a step (the reusable above wraps it) |
 | [`actions/bump-formula`](actions/bump-formula/action.yml) | Move a Homebrew formula to a new tag + source sha256 in place. With `source-path`, replace it instead with the copy at that path in the tag's source tarball. The pure file-mutation half of `update-tap.yml`, extracted so it can be table-tested. A backward move is refused unless `allow-downgrade`. A copy that would drop an edit made in the tap is refused unless `discard-tap-edits` |
-| [`actions/textlint`](actions/textlint/action.yml) | Install the textlint that its lockfile pins and lint the files under the given git pathspecs (the reusable above wraps it) |
+| [`actions/textlint`](actions/textlint/action.yml) | Install the textlint that its lockfile pins and lint the files that the given git `pathspec` patterns match (the reusable above wraps it) |
 
 ```yaml
 uses: akira-toriyama/.github/actions/swift-build@v2
