@@ -90,9 +90,16 @@ lists them, and every repository that requires it.
    them would also stop
    [`merge-when-green.sh`](../scripts/merge-when-green.sh), which merges only
    when no check has failed.
-7. **One run at a time per pull request.** A run reads the record that an
-   earlier run wrote, so the job has a concurrency group per pull request and
-   never cancels a run in progress.
+7. **One run at a time per pull request, and a waiting run is never
+   replaced.** A run reads the record that an earlier run wrote, so the job
+   has a concurrency group per pull request. `queue: max` lets up to 100 runs
+   wait in it. By default one run waits, and the next to arrive cancels it
+   ([GitHub's docs](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency)).
+   The re-run of decision 8 was such an arrival: it cancelled the run of a push
+   made right after the label, and the required check stayed red until someone
+   re-ran it ([measured](#a-push-right-after-the-label)). A group per commit
+   would also keep the push's run, but two runs of one pull request could then
+   write the record and the comment at the same time.
 8. **The run that the label starts re-runs the run that failed before it.**
    Both runs are on one commit and GitHub keeps both. Measured on
    glyph-livefire#230 before this was added: after the label, `cifail wait`
