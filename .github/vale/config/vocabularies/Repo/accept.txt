@@ -8,6 +8,7 @@ dests
 EXCLUDEs
 executable's
 fakeHash
+jafix
 metacharacters
 PATCHed
 prereleases
@@ -19,4 +20,5 @@ standardizer
 tarball's
 thresholded
 toolchain's
+tsuzulint
 typedefs

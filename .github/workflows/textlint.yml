@@ -1,0 +1,53 @@
+name: textlint
+
+# Text lint (textlint) over the Japanese sentences of the caller repository's
+# documents for Claude, as a hard gate: a finding fails the job. Runs in the
+# CALLER's context: actions/checkout pulls the caller's tree, and textlint reads
+# the caller's own .github/textlint.yml. What the rules are and why:
+# docs/prose-lint.md.
+#
+# textlint and its rules are pinned by actions/textlint/package-lock.json, HERE and
+# once; they are deliberately not caller inputs, for the reasons actionlint.yml
+# gives. Dependabot bumps them (.github/dependabot.yml). On a bump, run the new
+# version over the fleet's documents first: a new rule version can find more.
+#
+# Caller skeleton:
+#   jobs:
+#     textlint:
+#       uses: akira-toriyama/.github/.github/workflows/textlint.yml@v2
+
+on:
+  workflow_call:
+    inputs:
+      files:
+        description: >-
+          git pathspecs of the files to lint, one per line. The default is the
+          documents written for Claude, the same set that .vale.ini keeps out of
+          Vale; private_dot_claude is the chezmoi source of ~/.claude in dotfiles.
+        required: false
+        type: string
+        default: |
+          :(glob)**/CLAUDE.md
+          :(glob)**/.claude/**/*.md
+          :(glob)**/private_dot_claude/**/*.md
+
+permissions:
+  contents: read
+
+jobs:
+  textlint:
+    runs-on: ubuntu-latest
+    # An install and a few seconds of lint; bound it anyway (house rule).
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Lint-only, never pushes — drop the persisted checkout token (the
+          # zizmor artipacked finding).
+          persist-credentials: false
+
+      # `$/` resolves to this reusable's own repository and commit, not the
+      # caller's; go-bite.yml says where that was measured.
+      - uses: $/actions/textlint
+        with:
+          files: ${{ inputs.files }}

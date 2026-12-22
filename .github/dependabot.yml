@@ -6,6 +6,7 @@ updates:
     directories:
       - "/"
       - "/actions/swift-build"
+      - "/actions/textlint"
     schedule:
       interval: weekly
     groups:
@@ -24,5 +25,17 @@ updates:
     # load-bearing: dependabot appends ": " only when the prefix ends in
     # [A-Za-z0-9)\]] (pr_name_prefixer.rb), so ")" would yield the legacy
     # separator again. Measured live on glyph-livefire (#39 recreate).
+    commit-message:
+      prefix: ":arrow_up:(deps) "
+  # textlint and its Japanese rules, which the textlint reusable installs.
+  - package-ecosystem: npm
+    directory: /actions/textlint
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      textlint:
+        patterns: ["*"]
     commit-message:
       prefix: ":arrow_up:(deps) "
