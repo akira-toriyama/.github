@@ -229,11 +229,11 @@ jobs:
           # read-back counts it as held. tests/fleet-manifest.test.sh fails an entry
           # whose glob matches no MANIFEST src.
           #
-          # The Vale set (t-4a9x) waits in four repos whose committed
-          # Markdown still has findings: glyph (t-vxy1), zmk-vfx-lantern
+          # The Vale set (t-4a9x) waits in three repos whose committed
+          # Markdown still has findings: zmk-vfx-lantern
           # (t-g0fv), canon (t-e4cp) and zmk-vfx-beacon (t-3rdj), all on the
           # furrow board in akira-toriyama/projects.
-          HOLD="glyph:fleet/vale* zmk-vfx-lantern:fleet/vale* canon:fleet/vale* zmk-vfx-beacon:fleet/vale*"
+          HOLD="zmk-vfx-lantern:fleet/vale* canon:fleet/vale* zmk-vfx-beacon:fleet/vale*"
 
           # The read-back step re-checks these same lists; hand it the ONE
           # definition rather than keeping a second copy to drift
