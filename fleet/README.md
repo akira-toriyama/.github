@@ -140,6 +140,17 @@ one) counts that copy stale.
   the same bytes. Without the `app.vars`, the script exits 2 and names the
   missing file. It ships executable (mode 100755).
 
+- `setup-signing-cert.sh` → `setup-signing-cert.sh` in the same repos as
+  `stop.sh`. Creates the app's self-signed code-signing identity in the login
+  keychain, which keeps a macOS permission (TCC) granted to the app across
+  builds and upgrades. It reads `EXE` and `SIGNING_CN` (the identity's name)
+  from `app.vars` at run time, and ships executable. A person runs it, in a
+  terminal: nothing in the fleet calls it. Four Homebrew formulas (chord,
+  facet, perch, wand) ship it under `share/`, and each has to ship `app.vars`
+  beside it. Test a change in a Tart VM, against the VM's login keychain. A
+  keychain made with `security create-keychain` cannot stand in for it: it
+  shows no partition list and accepts a wrong password (macOS 26, 2026-11-07).
+
 - `repin-vendorhash.sh` → `scripts/repin-vendorhash.sh` in each repo whose root
   carries both a `flake.nix` and a `go.sum` (the probe on its `MANIFEST` entry:
   the Go tools furrow, glyph, cifail, pare, rundiff and prq, and the live-fire
