@@ -296,30 +296,31 @@ else
   ok "README.md indexes every consumable and design record"
 fi
 
-# 10. The hub's own Vale config is byte-identical to the canonicals.
+# 10. The hub's own Vale and textlint configs are byte-identical to the canonicals.
 #
 # The third hand-maintained twin set, kept for the reason the two above are:
 # fleet-sync EXCLUDEs the hub, so the .vale.ini, the Fleet style and the shared
-# word list that self-vale.yml lints the hub with are copies nothing syncs. The
-# pairs are read out of MANIFEST (every dest that is .vale.ini or under
-# .github/vale/), so a new Vale canonical is covered without editing this.
+# word list that self-vale.yml lints the hub with are copies nothing syncs, and
+# so is the .github/textlint.yml that self-textlint.yml reads. The pairs are read
+# out of MANIFEST (every dest that is .vale.ini, under .github/vale/ or
+# .github/textlint.yml), so a new Vale canonical is covered without editing this.
 # The hub's own word list (Repo/accept.txt) is no dest, and stays its own.
-vale_pairs=0
-vale_drift=""
+prose_pairs=0
+prose_drift=""
 for pair in $MANIFEST; do
   IFS=: read -r src dest _ <<<"$pair"
-  case "$dest" in .vale.ini | .github/vale/*) ;; *) continue ;; esac
-  vale_pairs=$((vale_pairs + 1))
-  cmp -s "$root/$src" "$root/$dest" || vale_drift="$vale_drift $src→$dest"
+  case "$dest" in .vale.ini | .github/vale/* | .github/textlint.yml) ;; *) continue ;; esac
+  prose_pairs=$((prose_pairs + 1))
+  cmp -s "$root/$src" "$root/$dest" || prose_drift="$prose_drift $src→$dest"
 done
-if [ "$vale_pairs" -eq 0 ]; then
-  bad "the hub's Vale config matches the canonicals" \
-    "no MANIFEST dest is .vale.ini or under .github/vale/ — the matcher has drifted from the manifest"
-elif [ -n "$vale_drift" ]; then
-  bad "the hub's Vale config matches the canonicals" "differs:$vale_drift" \
+if [ "$prose_pairs" -eq 0 ]; then
+  bad "the hub's prose-lint config matches the canonicals" \
+    "no MANIFEST dest is a Vale or textlint config — the matcher has drifted from the manifest"
+elif [ -n "$prose_drift" ]; then
+  bad "the hub's prose-lint config matches the canonicals" "differs:$prose_drift" \
     "change the fleet/ copy and the hub's copy in the same PR — fleet-sync EXCLUDEs .github and will not fix this"
 else
-  ok "the hub's Vale config matches the canonicals ($vale_pairs file(s))"
+  ok "the hub's prose-lint config matches the canonicals ($prose_pairs file(s))"
 fi
 
 # 11. Every HOLD entry is `repo:src-glob` and its glob names a MANIFEST src.

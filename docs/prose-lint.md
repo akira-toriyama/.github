@@ -189,7 +189,12 @@ textlint to claude-memory.
 |---|---|
 | [`.github/workflows/textlint.yml`](../.github/workflows/textlint.yml) | The reusable. Its `files` input is the list of paths, as git `pathspec` patterns |
 | [`actions/textlint/`](../actions/textlint/) | The composite action that installs textlint and runs it, with the `package.json` and lockfile that pin it. A repo that calls the reusable has neither |
-| `.github/textlint.yml` | The rules, in the calling repo |
+| [`fleet/textlint.yml`](../fleet/textlint.yml) | The caller, which fleet-sync writes to `.github/workflows/textlint.yml`. It runs on pull requests and pushes that change a document for Claude or the config |
+| [`fleet/textlint-config.yml`](../fleet/textlint-config.yml) | The rules, which fleet-sync writes to `.github/textlint.yml`. The hub keeps its own copy, and `tests/fleet-manifest.test.sh` fails when the two differ |
+
+fleet-sync writes both files into every repo whose root has a `CLAUDE.md`, and
+the daily run adds a repo that gains one. The three repos that wait for Vale
+have them, because their English `CLAUDE.md` has no finding.
 
 claude-memory checks all of its committed Markdown with its own setup: a root
 `package.json`, `.textlintrc.yml` with the same rules, and its own

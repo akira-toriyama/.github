@@ -108,6 +108,16 @@ one) counts that copy stale.
   config files, which `tests/fleet-manifest.test.sh` compares. The set is held
   back from the repos named in `HOLD` (see "Holding a canonical back" below).
 
+- The Japanese text lint, two files that ship as one set to each repo whose root
+  carries a `CLAUDE.md` (the probe on both `MANIFEST` entries):
+  `textlint.yml` → `.github/workflows/textlint.yml` (caller stub for the shared
+  [`textlint`](../.github/workflows/textlint.yml) reusable, which checks the
+  documents written for Claude and fails on any finding) and
+  `textlint-config.yml` → `.github/textlint.yml` (the rules it reads). The hub's
+  own copy of the config is byte-identical, which
+  `tests/fleet-manifest.test.sh` compares. The rules and why:
+  [`docs/prose-lint.md`](../docs/prose-lint.md#japanese-textlint).
+
 - `swift-latest.yml` → `.github/workflows/swift-latest.yml` in each repo whose
   root carries a `Package.swift` (the probe on its `MANIFEST` entry). Caller
   stub for the shared [`swift-latest`](../.github/workflows/swift-latest.yml)
