@@ -12,7 +12,7 @@ name: textlint
 # version over the fleet's documents first: a new rule version can find more.
 #
 # The caller is fleet/textlint.yml, which fleet-sync writes with the configuration
-# into each repo whose root has a CLAUDE.md; a repo does not write its own.
+# into each repo whose root has a CLAUDE.md. claude-memory alone writes its own.
 
 on:
   workflow_call:

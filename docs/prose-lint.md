@@ -196,9 +196,9 @@ fleet-sync writes both files into every repo whose root has a `CLAUDE.md`, and
 the daily run adds a repo that gains one. The three repos that wait for Vale
 have them, because their English `CLAUDE.md` has no finding.
 
-claude-memory checks all of its committed Markdown with its own setup: a root
-`package.json`, `.textlintrc.yml` with the same rules, and its own
-`textlint.yml` workflow. Moving it to the reusable is t-v4p9.
+claude-memory has no root `CLAUDE.md`, so it keeps both files by hand. Its
+caller passes `files: '*.md'`, which is all of its committed Markdown. A change
+to the rules here is copied to its `.github/textlint.yml` by hand.
 
 - **Why the config is not a root `.textlintrc.yml`.** resume lints its YAML
   data with a `.textlintrc.yml` of its own, with other rules and a plugin.
