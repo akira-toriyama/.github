@@ -73,7 +73,7 @@ the daily run lists it like any other. A repo's own word list is not among
 them, so a new repo starts with none and adds one when Vale first flags a word
 there.
 
-Four repos wait: glyph (t-vxy1), zmk-vfx-lantern (t-g0fv), canon (t-e4cp) and
+Three repos wait: zmk-vfx-lantern (t-g0fv), canon (t-e4cp) and
 zmk-vfx-beacon (t-3rdj). Their Markdown still has findings, and the `HOLD` list
 in [`fleet-sync.yml`](../.github/workflows/fleet-sync.yml) keeps the set out of
 them until each repo's task fixes them and removes its entry
