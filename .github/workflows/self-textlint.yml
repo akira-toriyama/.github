@@ -1,0 +1,35 @@
+name: self textlint
+
+# The hub lints its OWN documents for Claude with the reusable it hands the fleet,
+# called by path so a change to the reusable runs here before the tag moves. This
+# caller is maintained by hand: fleet-sync excludes this repo. The hub's
+# .github/textlint.yml is its own copy too.
+# What the rules are and why: docs/prose-lint.md.
+
+on:
+  pull_request:
+    paths:
+      - '**/CLAUDE.md'
+      - '**/.claude/**/*.md'
+      - '.github/textlint.yml'
+      - '.github/workflows/textlint.yml'
+      - '.github/workflows/self-textlint.yml'
+      - 'actions/textlint/**'
+  push:
+    branches: [main]
+    paths:
+      - '**/CLAUDE.md'
+      - '**/.claude/**/*.md'
+      - '.github/textlint.yml'
+      - '.github/workflows/textlint.yml'
+      - '.github/workflows/self-textlint.yml'
+      - 'actions/textlint/**'
+
+permissions:
+  contents: read
+
+jobs:
+  textlint:
+    # `$/` is GitHub's self-repository reference: the reusable at this commit.
+    # self-test.yml explains why the hub writes it this way and not `./`.
+    uses: $/.github/workflows/textlint.yml

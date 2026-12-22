@@ -12,7 +12,7 @@
 - **commit の規約**（sigil で決まる — `<:code:>[(scope)]<sigil> <subject>`。sigil `= ~ ^ ! %` が version の信号で、gitmoji は何も決めない。glyph が強制し、使う） → [`CONTRIBUTING.md`](CONTRIBUTING.md)（唯一の正本）。
 - **文書の一貫性**（コードが先、事実を重複させない、翻訳 / `README.ja.md` を置かない） → [`docs/doc-consistency-policy.md`](docs/doc-consistency-policy.md)（fleet 全体。furrow が参照実装）。
 - **ref の方針と release の切り方**（動く `v2`、不変の `v2.x.y`、破壊的変更は次の major。`v1` は `v1.5.0` で凍結） → [`docs/reusable-versioning.md`](docs/reusable-versioning.md)。
-- **文章の lint**（すべての repo の、コミットされた Markdown にかける Vale: 規則、語彙、語の足し方、`vale <file>` の実行） → [`docs/prose-lint.md`](docs/prose-lint.md)。
+- **文章の lint**（コミットされた Markdown にかける Vale と、Claude 向けの日本語の文書にかける textlint: 規則、語彙、語の足し方、手元での実行） → [`docs/prose-lint.md`](docs/prose-lint.md)。
 - **fleet-sync の仕組みと PAT の更新** → [`fleet/README.md`](fleet/README.md)。
 - **fleet 全体の repo 設定**（`apply-repo-settings.sh`） → [`docs/repo-settings.md`](docs/repo-settings.md)。
 - **引退した `release.yml` が、なぜあの形だったか**（immutable release の堅牢化。glyph の release の reusable が受け継いでいる） → [`docs/immutable-releases-hardening.md`](docs/immutable-releases-hardening.md)。

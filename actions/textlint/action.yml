@@ -1,0 +1,59 @@
+name: textlint
+description: >-
+  Install the pinned textlint and its Japanese rules, and lint the files that git
+  tracks under the given pathspecs. A finding fails the step.
+
+inputs:
+  files:
+    description: 'git pathspecs, one per line.'
+    required: true
+  config:
+    description: "The textlint config, relative to the caller's root."
+    required: false
+    default: .github/textlint.yml
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+
+    # package-lock.json beside this file fixes every package's version and hash, so
+    # the caller's repository needs no package.json. No package here needs its
+    # install script.
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --ignore-scripts --no-audit --no-fund
+
+    # Inputs travel as env, never interpolated into the shell (zizmor
+    # template-injection).
+    - shell: bash
+      env:
+        FILES: ${{ inputs.files }}
+        CONFIG: ${{ inputs.config }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        specs=()
+        while IFS= read -r spec; do
+          if [ -n "$spec" ]; then specs+=("$spec"); fi
+        done <<<"$FILES"
+        # `git ls-files` with no pathspec lists the whole repository.
+        [ "${#specs[@]}" -gt 0 ] || { echo "::error title=textlint::the files input names no pathspec."; exit 2; }
+        [ -f "$CONFIG" ] || { echo "::error title=textlint::$CONFIG is missing."; exit 2; }
+
+        mapfile -d '' files < <(git ls-files -z -- "${specs[@]}")
+        if [ "${#files[@]}" -eq 0 ]; then
+          echo "No committed file matches."
+          exit 0
+        fi
+        echo "textlint $("$ACTION_DIR/node_modules/.bin/textlint" --version) over ${#files[@]} file(s):"
+        printf '  %s\n' "${files[@]}"
+        # The rules live beside this action, not in the caller's tree, so textlint
+        # is told where to load them from. The github format prints each finding as
+        # an annotation on its line.
+        "$ACTION_DIR/node_modules/.bin/textlint" --config "$CONFIG" \
+          --rules-base-directory "$ACTION_DIR/node_modules" \
+          --format github "${files[@]}"
+        echo "textlint found nothing."

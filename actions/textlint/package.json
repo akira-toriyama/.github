@@ -1,0 +1,12 @@
+{
+  "name": "fleet-textlint",
+  "private": true,
+  "description": "The pinned textlint that the textlint reusable runs over the documents written for Claude. Nothing here is published.",
+  "dependencies": {
+    "textlint": "16.1.4",
+    "textlint-rule-preset-ja-technical-writing": "12.1.0"
+  },
+  "overrides": {
+    "glob": "14.0.6"
+  }
+}

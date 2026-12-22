@@ -5,8 +5,8 @@ the committed English Markdown of every repo.** fleet-sync gives each repo the
 configuration described under [The configuration](#the-configuration), and the
 hub lints itself with its own copies (`self-vale.yml`). A few repos wait for it
 (see [Distribution](#distribution)).
-Japanese has its own section below: textlint checks it in claude-memory, the
-one repo whose Markdown holds Japanese prose.
+Japanese has [its own section](#japanese-textlint) below: textlint checks the
+documents written for Claude, and the Markdown of claude-memory.
 
 ## The decisions
 
@@ -175,33 +175,38 @@ text is at least 3% Japanese characters.
   glyph and sill gave 1,027 to 2,421 findings per repo, almost all
   identifiers.
 
-## Japanese: textlint in claude-memory
+## Japanese: textlint
 
-**Decision (2026-12-15, t-6ag3; the user chose each point): textlint checks
-the Japanese sentences of claude-memory's committed Markdown, and nothing else
-in the fleet.** It lives in that repo, as resume's textlint for its YAML does:
-`.textlintrc.yml`, a root `package.json` with its lockfile (fleet-sync adds
-Dependabot's npm block because the file is there), and the repo's own
-`textlint.yml` workflow. There is no hub reusable, no fleet-sync copy and no
-`v2` tag. claude-memory#10 landed it.
+**Decision (2026-12-17, t-3jna; the user chose it): textlint checks the
+Japanese sentences of the documents written for Claude, from the hub.** These
+are the files that decision 2 keeps out of Vale: every `CLAUDE.md`, every
+`.claude` folder, and `chezmoi/private_dot_claude` in dotfiles. The
+[language rule in dotfiles](https://github.com/akira-toriyama/dotfiles/blob/main/chezmoi/private_dot_claude/rules/language.md)
+makes them Japanese. It replaces the decision of 2026-12-15 (t-6ag3) that kept
+textlint to claude-memory.
 
-- **Where.** On 2026-12-15 claude-memory held 3,493 Japanese sentences in 288
-  of its 387 Markdown files. The life-plan and resume files that looked
-  Japanese by character count are English documents that use Japanese terms
-  and quote Japanese examples: 0 and 2 Japanese sentences. A plan to
-  distribute textlint from the hub to all three repos was dropped once that
-  was measured. Public Japanese files that predate
-  [doc-consistency-policy.md](doc-consistency-policy.md) are due for English,
-  not for a Japanese lint. The task board, which holds the most Japanese, is
-  left out (decision 2).
+| File | What it holds |
+|---|---|
+| [`.github/workflows/textlint.yml`](../.github/workflows/textlint.yml) | The reusable. Its `files` input is the list of paths, as git pathspecs |
+| [`actions/textlint/`](../actions/textlint/) | The composite action that installs textlint and runs it, with the `package.json` and lockfile that pin it. A repo that calls the reusable has neither |
+| `.github/textlint.yml` | The rules, in the calling repo |
+
+claude-memory checks all of its committed Markdown with its own setup: a root
+`package.json`, `.textlintrc.yml` with the same rules, and its own
+`textlint.yml` workflow. Moving it to the reusable is t-v4p9.
+
+- **Why the config is not a root `.textlintrc.yml`.** resume lints its YAML
+  data with a `.textlintrc.yml` of its own, with other rules and a plugin.
 - **What counts as Japanese.** A sentence with hiragana and with 、 or 。,
   once 「…」 and 『…』 quotations are removed (`sentence-length`'s
   `skipPatterns`). Without that test, 70 of the 79 sentences over 200
-  characters in the three repos were English, and English sentence length is
-  Vale's (decision 1). A Japanese bullet with neither 、 nor 。 is therefore
-  not checked for length.
+  characters in claude-memory, life-plan and resume were English (2026-12-15),
+  and English sentence length is Vale's (decision 1). A Japanese bullet with
+  neither 、 nor 。 is therefore not checked for length. An English
+  `CLAUDE.md`, which a worked example keeps, passes.
 - **Rules.** `preset-ja-technical-writing` with 200 characters as the sentence
-  limit, plus the eleven rules that found nothing: `ja-no-abusage`,
+  limit, plus the eleven rules that found nothing in claude-memory:
+  `ja-no-abusage`,
   `ja-no-redundant-expression`, `ja-unnatural-alphabet`,
   `no-double-negative-ja`, `no-doubled-conjunction`,
   `no-doubled-conjunctive-particle-ga`, `no-dropping-the-ra`,
@@ -209,11 +214,37 @@ Dependabot's npm block because the file is there), and the repo's own
   `no-zero-width-spaces`. The preset's other rules are off. On a sample they
   fired against the house style or wrongly: on a bullet with no 。, a
   `**…**:` lead, a quotation, a list of hex values, or a fact stated as
-  uncertain. The 63 sentences over 200 characters were split before the
-  check landed.
-- **Failing and running it.** As for Vale (decisions 5 and 7): any finding
-  turns CI red, and `npm ci && npm run lint` runs it in a checkout. Whether
-  the dotfiles hook runs textlint too is decided in t-ts4a.
-- **Vale reads these files too** (decision 9). It flags only the English
-  words in them: it flags no Japanese word and checks the length of no
-  Japanese sentence (see Measurements).
+  uncertain.
+- **Failing.** As for Vale (decision 5): any finding turns CI red. The check
+  is not a required one.
+- **Other Japanese Markdown is not checked.** On 2026-12-22 the same rules ran
+  over the committed Markdown of the 41 repositories besides the hub, task
+  boards left out. The 48 documents for Claude had no finding, nor did the
+  rest of the Markdown, except 42 sentences over 200 characters in design
+  notes under sill's `docs/superpowers`. The language rule makes `docs/*.md`
+  English.
+- **Vale reads the Markdown of claude-memory too** (decision 9). It flags only
+  the English words in it: it flags no Japanese word and checks the length of
+  no Japanese sentence (see Measurements).
+
+### Running it
+
+In a checkout of the hub, install once with `npm ci --ignore-scripts` in
+`actions/textlint`. Then, from the root of the repo to check:
+
+```sh
+hub=<path to the hub checkout>/actions/textlint
+"$hub/node_modules/.bin/textlint" --config .github/textlint.yml \
+  --rules-base-directory "$hub/node_modules" CLAUDE.md
+```
+
+### Other tools considered (2026-12-22)
+
+Two Rust programs implement the textlint preset's rules:
+[jafix](https://github.com/mjun0812/jafix) and
+[tsuzulint](https://github.com/simorgh3196/tsuzulint). By its README, jafix is
+one binary with a Claude Code hook, which would remove node. It was a month
+old, with one author and `v0.2.0` two days before. tsuzulint had no release.
+Neither was run. textlint read the 48 documents in under 2 seconds on a
+laptop, so speed is no reason to change either. jafix is worth trying once it
+has a longer release history.
