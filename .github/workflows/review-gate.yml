@@ -59,12 +59,15 @@ jobs:
       pull-requests: write
       # Re-running the run that failed on the commit before the label.
       actions: write
-    # One run at a time per pull request, in the order the events arrived: a
-    # run reads the reviewed commit that an earlier run recorded, and two
+    # One run at a time per pull request, in the order the runs began to wait:
+    # a run reads the reviewed commit that an earlier run recorded, and two
     # parallel runs would each write the comment from what they read.
+    # `queue: max` keeps every waiting run. The default keeps one, and cancels
+    # it when the next arrives: the re-run that the label's run starts then
+    # cancelled the run of a push, and left the required check red.
     concurrency:
       group: review-gate-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
+      queue: max
     steps:
       - name: Check out the pull request's history
         uses: actions/checkout@v7

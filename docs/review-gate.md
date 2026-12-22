@@ -90,9 +90,19 @@ lists them, and every repository that requires it.
    them would also stop
    [`merge-when-green.sh`](../scripts/merge-when-green.sh), which merges only
    when no check has failed.
-7. **One run at a time per pull request.** A run reads the record that an
-   earlier run wrote, so the job has a concurrency group per pull request and
-   never cancels a run in progress.
+7. **One run at a time per pull request, and a waiting run is never
+   replaced.** A run reads the record that an earlier run wrote, so the job
+   has a concurrency group per pull request. `queue: max` lets up to 100 runs
+   wait in it. By default one run waits, and the next to arrive cancels it
+   ([GitHub's docs](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency)).
+   The re-run of decision 8 was such an arrival: it cancelled the run of a push
+   made right after the label, and the required check stayed red until someone
+   re-ran it ([measured](#a-push-right-after-the-label)). A group per commit
+   would also keep the push's run, but two runs of one pull request could then
+   write the record and the comment at the same time. GitHub starts waiting
+   runs in the order they began to wait, but does not guarantee that order. A
+   push's run that went before the label's would find no record of the review
+   and fail as `no-record`, so a swap asks for the label again.
 8. **The run that the label starts re-runs the run that failed before it.**
    Both runs are on one commit and GitHub keeps both. Measured on
    glyph-livefire#230 before this was added: after the label, `cifail wait`
@@ -163,6 +173,44 @@ The hub's own caller judged the pull request that added it. On .github#343,
 [run 50583166866](https://github.com/akira-toriyama/.github/actions/runs/50583166866)
 ended `FAIL review-needed — 110 changed lines exceed the threshold 10`, and
 GitHub reported 87 additions and 23 deletions.
+
+## A push right after the label
+
+This fired the `queue: max` of [decision 7](#decisions) on 2026-12-22, in
+[glyph-livefire#238](https://github.com/akira-toriyama/glyph-livefire/pull/238)
+and, for the last row,
+[#239](https://github.com/akira-toriyama/glyph-livefire/pull/239). Both were
+closed without merging. Each shot started on a commit whose gate run was red,
+added the label, and finished a push 2 to 4 seconds later. The caller pinned the
+gate to `v2`, which was at `v2.17.0`, for the first row, and to `43c8ad7` of
+[.github#353](https://github.com/akira-toriyama/.github/pull/353) for the rest.
+The times are the job's, in UTC, on the first attempt, and on the second for
+the re-run.
+
+| Gate | Push | The label's run | The push's run | The red run, re-run by the gate |
+|---|---|---|---|---|
+| `v2.17.0` | 3 lines | [51056582734](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51056582734): 12:23:55–12:24:01 | [51056600213](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51056600213): waited from 12:23:55, `cancelled` at 12:24:02, no step ran | [51056476398](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51056476398): created 12:24:01, ran 12:24:09–12:24:15 |
+| `43c8ad7` | 3 lines | [51057093410](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51057093410): 12:27:14–12:27:22 | [51057113430](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51057113430): 12:28:10–12:28:15, `PASS reviewed — reviewed at 6dde337, and 3 lines changed since` | [51056881838](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51056881838): created 12:27:22, ran 12:28:24–12:28:30 |
+| `43c8ad7` | 3 lines | [51057662978](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51057662978): 12:29:31–12:29:43 | [51057681310](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51057681310): 12:29:50–12:29:59, `PASS reviewed — reviewed at c42e578, and 3 lines changed since` | [51057592665](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51057592665): created 12:29:44, ran 12:30:06–12:30:14 |
+| `43c8ad7` | 3 lines | [51058094505](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51058094505): 12:31:37–12:31:45 | [51058113750](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51058113750): 12:31:52–12:31:57, `PASS reviewed — reviewed at 9df1be7, and 3 lines changed since` | [51057986017](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51057986017): created 12:31:46, ran 12:32:04–12:32:12 |
+| `43c8ad7` | 11 lines | [51057051967](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51057051967): 12:26:42–12:26:50 | [51057071845](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51057071845): 12:28:06–12:28:16, `FAIL re-review — 11 lines changed since the review at 9e0dcfd` | [51056851801](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51056851801): created 12:26:50, ran 12:28:23–12:28:28 |
+
+- With `v2.17.0` the re-run's job arrived while the push's job waited, and the
+  push's run was `cancelled` one second later. The check on the pushed commit
+  stayed `cancelled`.
+- With `queue: max` the re-run arrived the same way in all four shots, and no
+  run was cancelled. The push's check concluded on its own, `success` for 3
+  lines and `failure` for 11, with no re-run by hand.
+- The verdict did not loosen: the push of 11 lines failed as `re-review`, and
+  the gate took the label off.
+- In each of those four shots the three jobs ran one at a time, in the order
+  they were created: the label's, the push's, the re-run. The re-run judged
+  nothing, because the head had moved.
+
+The bug was found on
+[wand#271](https://github.com/akira-toriyama/wand/pull/271) and
+[capsule#44](https://github.com/akira-toriyama/capsule/pull/44) the same day,
+with the same sequence of job times.
 
 ## The threshold
 
