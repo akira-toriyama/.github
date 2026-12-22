@@ -32,7 +32,8 @@
   コメントだけ。furrow の pin は**両方**で上げる。
   `.github/workflows/self-commit-lint.yml` が、2 つ目のそうした双子である: その glyph の pin は、
   `fleet/commit-lint.yml` と一緒に動かす。hub の Vale の設定（`.vale.ini`、`.github/vale/Fleet/*.yml`、共有の語の
-  一覧）が 3 つ目で、どのファイルも、対応する `fleet/vale-*` の正本とバイト単位で同一である。この 3 つすべてと、
+  一覧）と textlint の設定（`.github/textlint.yml`）が 3 つ目で、どのファイルも、対応する `fleet/vale*` と
+  `fleet/textlint-config.yml` の正本とバイト単位で同一である。この 3 つすべてと、
   furrow の pin の、散らばった 3 つの呼び出し箇所は、今は
   [`tests/fleet-manifest.test.sh`](tests/fleet-manifest.test.sh) が検査する — この規則は、以前はファイル自身の
   コメントにしかなく、それでもずれた。

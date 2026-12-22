@@ -157,7 +157,13 @@ jobs:
           # changes more lines than the gate's threshold fails there until a
           # reviewer has labelled it. The pull requests this job opens are on
           # a fleet-sync/ branch, which the gate passes unread.
-          MANIFEST="fleet/task-lane.yml:.github/workflows/task-lane.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars fleet/vale.yml:.github/workflows/vale.yml fleet/vale.ini:.vale.ini fleet/vale-spelling.yml:.github/vale/Fleet/Spelling.yml fleet/vale-sentence-length.yml:.github/vale/Fleet/SentenceLength.yml fleet/vale-accept.txt:.github/vale/config/vocabularies/Repo/fleet/accept.txt fleet/review-gate.yml:.github/workflows/review-gate.yml"
+          # The two fleet/textlint* entries lint the Japanese documents written
+          # for Claude (docs/prose-lint.md). They go to the repos with a root
+          # CLAUDE.md. On 2026-12-22 the only repos that held such a document
+          # without one were cli-tui-monorepo-trial and -2, in English.
+          # claude-memory holds none, and it has a textlint.yml of its own at
+          # the caller's dest (t-v4p9).
+          MANIFEST="fleet/task-lane.yml:.github/workflows/task-lane.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars fleet/vale.yml:.github/workflows/vale.yml fleet/vale.ini:.vale.ini fleet/vale-spelling.yml:.github/vale/Fleet/Spelling.yml fleet/vale-sentence-length.yml:.github/vale/Fleet/SentenceLength.yml fleet/vale-accept.txt:.github/vale/config/vocabularies/Repo/fleet/accept.txt fleet/review-gate.yml:.github/workflows/review-gate.yml fleet/textlint.yml:.github/workflows/textlint.yml:CLAUDE.md fleet/textlint-config.yml:.github/textlint.yml:CLAUDE.md"
 
           # PRUNE: paths to DELETE from every target repo if present — how a canonical
           # is retired. Renaming one (fleet/x.yml -> fleet/y.yml) otherwise leaves the

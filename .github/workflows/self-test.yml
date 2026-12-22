@@ -123,6 +123,7 @@ jobs:
         fleet/swift-latest.yml
         fleet/task-lane.yml
         fleet/taplo.yml
+        fleet/textlint.yml
         fleet/vale.yml
         fleet/version-preview.yml
         fleet/zizmor.yml

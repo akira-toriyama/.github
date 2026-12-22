@@ -11,10 +11,8 @@ name: textlint
 # gives. Dependabot bumps them (.github/dependabot.yml). On a bump, run the new
 # version over the fleet's documents first: a new rule version can find more.
 #
-# Caller skeleton:
-#   jobs:
-#     textlint:
-#       uses: akira-toriyama/.github/.github/workflows/textlint.yml@v2
+# The caller is fleet/textlint.yml, which fleet-sync writes with the configuration
+# into each repo whose root has a CLAUDE.md; a repo does not write its own.
 
 on:
   workflow_call:
