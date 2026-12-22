@@ -149,8 +149,7 @@ one) counts that copy stale.
   facet, perch, wand) ship it under `share/`, and each has to ship `app.vars`
   beside it. Test a change in a Tart VM, against the VM's login keychain. A
   keychain made with `security create-keychain` cannot stand in for it: it
-  shows no partition list and accepts a wrong password (chord's `CLAUDE.md`,
-  measured 2026-11-07).
+  shows no partition list and accepts a wrong password (macOS 26, 2026-11-07).
 
 - `repin-vendorhash.sh` → `scripts/repin-vendorhash.sh` in each repo whose root
   carries both a `flake.nix` and a `go.sum` (the probe on its `MANIFEST` entry:
