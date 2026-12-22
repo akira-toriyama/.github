@@ -84,4 +84,7 @@ An agent does not change the selection itself: it applies to every session on
 the Mac. A human changes it with `xcodes select <version>`.
 
 On a Mac with no Xcode at all, no test runs, and CI is the first run of any test
-written there. A report from such a Mac says so.
+written there. A report from such a Mac says so. Adding swift-testing as a
+package dependency does not help: the test runner that SwiftPM generates links
+`_TestingInterop`, which only Xcode's toolchain has (measured in sill,
+2026-07-26).
