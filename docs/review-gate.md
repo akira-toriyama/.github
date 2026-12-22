@@ -99,7 +99,10 @@ lists them, and every repository that requires it.
    made right after the label, and the required check stayed red until someone
    re-ran it ([measured](#a-push-right-after-the-label)). A group per commit
    would also keep the push's run, but two runs of one pull request could then
-   write the record and the comment at the same time.
+   write the record and the comment at the same time. GitHub starts waiting
+   runs in the order they began to wait, but does not guarantee that order. A
+   push's run that went before the label's would find no record of the review
+   and fail as `no-record`, so a swap asks for the label again.
 8. **The run that the label starts re-runs the run that failed before it.**
    Both runs are on one commit and GitHub keeps both. Measured on
    glyph-livefire#230 before this was added: after the label, `cifail wait`
@@ -178,7 +181,7 @@ This fired the `queue: max` of [decision 7](#decisions) on 2026-12-22, in
 and, for the last row,
 [#239](https://github.com/akira-toriyama/glyph-livefire/pull/239). Both were
 closed without merging. Each shot started on a commit whose gate run was red,
-added the label, and finished a push 3 seconds later. The caller pinned the
+added the label, and finished a push 2 to 4 seconds later. The caller pinned the
 gate to `v2`, which was at `v2.17.0`, for the first row, and to `43c8ad7` of
 [.github#353](https://github.com/akira-toriyama/.github/pull/353) for the rest.
 The times are the job's, in UTC, on the first attempt, and on the second for
