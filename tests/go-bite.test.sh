@@ -759,6 +759,48 @@ expect 0 "a test that panics on another goroutine bites, and the next one is jud
   'TestGreetPanicsOnAGoroutine — bites — ends the test binary without the change' \
   'TestGreetVacuousAfterAPanic — passes without the change'
 
+# When such a panic interrupts parallel tests, the output does not say whose it was. The
+# verdict says that they were judged together, so it does not claim that each one bites.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello: " + name
+}
+EOF
+cat >"$REPO/pkg/panic_test.go" <<'EOF'
+package pkg
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGreetVacuousInParallel(t *testing.T) {
+	t.Parallel()
+	time.Sleep(2 * time.Second)
+	if Greet("a") == "" {
+		t.Fatal("empty")
+	}
+}
+
+func TestGreetPanicsInParallel(t *testing.T) {
+	t.Parallel()
+	got := make(chan string)
+	go func() { got <- strings.Split(Greet("a"), ": ")[1] }()
+	if <-got != "a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+expect 0 "parallel tests that a panic interrupts are judged collectively, and the verdict says so" \
+  'TestGreetVacuousInParallel — bites — one of the tests running in parallel .*judged collectively' \
+  'TestGreetPanicsInParallel — bites — one of the tests running in parallel .*judged collectively'
+
 # The goroutine can also outlive the test that started it and panic while the next
 # test runs. That next test must not be credited with a bite: on its own it passes.
 repo_new

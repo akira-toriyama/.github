@@ -541,12 +541,17 @@ while IFS= read -r dir; do
     # none. Such a test is blamed only when no test finished in the same process:
     # otherwise a goroutine that a passing test left behind may have ended the binary,
     # and the next round, without that test, tells the two apart. A `PASS` line means
-    # that the tests ran to the end, so nothing died.
+    # that the tests ran to the end, so nothing died. The output does not say which of
+    # several parallel tests ended the binary, so they are judged together: each may pass
+    # on its own, as with two tests that write one map.
     if [ "$left" = "$pending" ] && [ "$rc" -ne 0 ] && ! grep -qx 'PASS' "$work/out.txt"; then
+      verdict='bites — ends the test binary without the change'
+      [ "$(grep -c '^=== RUN   [^/]*$' "$work/out.txt")" -le 1 ] \
+        || verdict='bites — one of the tests running in parallel ends the test binary without the change (judged collectively)'
       : >"$work/left"
       while IFS= read -r name; do
         if grep -qx "=== RUN   ${name}" "$work/out.txt"; then
-          record "$dir" "$name" 'bites — ends the test binary without the change'
+          record "$dir" "$name" "$verdict"
           bit_here=1
           ran=1
         else
