@@ -3,6 +3,7 @@ alex
 apply's
 basename
 canonical's
+coreutils
 cron's
 dests
 EXCLUDEs
@@ -22,3 +23,4 @@ thresholded
 toolchain's
 tsuzulint
 typedefs
+uutils

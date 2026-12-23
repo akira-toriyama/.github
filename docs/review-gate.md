@@ -114,6 +114,12 @@ lists them, and every repository that requires it.
    merges, and this fleet writes those in Japanese. The job log, like every
    log here, is in English, and says the same on its `FAIL` line.
 
+10. **awk counts the lines changed after a review, and `comm` does not.** The
+    `comm` of ubuntu-26.04 counts lines that both files hold
+    ([measured](#the-comm-of-ubuntu-2604)). The awk program counts the copies of
+    each line in the two files, so it needs no sorted input and no agreement
+    between two tools on an order.
+
 ## Fired at GitHub
 
 Stage 2 of the [fleet-change policy](fleet-change-policy.md), on 2026-12-20, in
@@ -211,6 +217,50 @@ The bug was found on
 [wand#271](https://github.com/akira-toriyama/wand/pull/271) and
 [capsule#44](https://github.com/akira-toriyama/capsule/pull/44) the same day,
 with the same sequence of job times.
+
+## The comm of ubuntu-26.04
+
+`ubuntu-latest` is ubuntu-26.04, whose `sort` and `comm` are uutils coreutils
+0.10.0. That `comm` compares two lines together with their newline, and a
+newline sorts after a tab. So it takes `x` before `x<tab>y` as out of order,
+while `sort` under `LC_ALL=C` writes them that way. The gate writes an added
+blank line as `<path><tab>+`, and an added line that starts with a tab as the
+same text and the rest. When a file holds one more blank line than the review
+saw, `comm -3` prints every such line of the file twice.
+
+uutils fixed it in
+[7ba5e53](https://github.com/uutils/coreutils/commit/7ba5e537d), which 0.13.0
+is the first release to hold. The input decides the result, so it is the same on
+every run. `comm` pairs only equal lines, so the count is never too low, and no
+pull request passed on it that should have failed.
+
+Measured on 2026-12-23 on the runner image `ubuntu26 20261214.36.1`
+([run 51216698653](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51216698653)),
+with the script of `v2.18.0` and the one that counts with awk, `2545e81` of
+[.github#358](https://github.com/akira-toriyama/.github/pull/358), on pairs of
+commits from pull requests of `quern`. The script of `v2.18.0` gives the numbers
+of the last column with GNU's `comm` 9.7 and with the one of macOS.
+
+| Reviewed commit and head | `v2.18.0` | awk |
+|---|---|---|
+| `4ac261b`, `90619aa` | 941 | 43 |
+| `df05ea9`, `4ebb33c` | 361 | 61 |
+| `c0a1ae5`, `886ab11` | 679 | 65 |
+| `b499b1a`, `db31b87` | 1830 | 106 |
+| `886ab11`, `75c4c18` | 7 | 7 |
+
+The same day it was fired in two pull requests, closed without merging:
+[glyph-livefire#240](https://github.com/akira-toriyama/glyph-livefire/pull/240)
+with `v2.18.0` and
+[#241](https://github.com/akira-toriyama/glyph-livefire/pull/241) with
+`2545e81`. Each added a file of 12 functions of 4 lines, a blank line and an
+indented one among them, got the label, and then added functions to the file.
+
+| Gate | Added since the review | Job log |
+|---|---|---|
+| `v2.18.0` | 1 function, 4 lines | [51216945187](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51216945187): `FAIL re-review — 28 lines changed since` |
+| `2545e81` | 1 function, 4 lines | [51216944044](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51216944044): `PASS reviewed — …, and 4 lines changed since` |
+| `2545e81` | 3 functions, 12 lines | [51217128441](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51217128441): `FAIL re-review — 12 lines changed since` |
 
 ## The threshold
 
