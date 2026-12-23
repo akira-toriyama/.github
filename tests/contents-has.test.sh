@@ -105,7 +105,8 @@ fi
 #    two 1 KB texts of bump-formula.test.sh, 23 and 24 lines with the match on the
 #    first: 1,174 misses in 400,000 searches, each with PIPESTATUS "141 0", and none
 #    in 400,000 with a here-string (t-mdk6). Search a here-string or a file instead.
-#    Not seen here: a pipe into a function that runs `grep -q` on its stdin.
+#    Not seen here: a pipe that ends its line with the grep on the next one, and a
+#    grep -q inside a function, a group or another command (`env grep -q`).
 #    A logical line may be continued with a backslash; join those first.
 piped_into_grep_q() { # prints file:line for each offending logical line
   awk '
@@ -115,7 +116,7 @@ piped_into_grep_q() { # prints file:line for each offending logical line
       if (buf == "") start = FNR
       if (line ~ /\\$/) { sub(/\\$/, "", line); buf = buf line; next }
       buf = buf line
-      if (buf !~ /^[[:space:]]*#/ && buf ~ /[^|]\|&?[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*grep[[:space:]]+(-[A-Za-z]*q|--quiet)/) print FILENAME ":" start
+      if (buf !~ /^[[:space:]]*#/ && buf ~ /[^|]\|&?[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*grep([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[A-Za-z]*q|--quiet)/) print FILENAME ":" start
       buf = ""
     }' "$@"
 }
@@ -124,7 +125,7 @@ piped_into_grep_q() { # prints file:line for each offending logical line
 {
   printf '%s\n' '  if printf "%s" "$c" | base64 -d 2>/dev/null | grep -q "workflow_call"; then' > "$tmp/canary.sh"
   printf '%s\n' '  if printf "%s" "$c" | base64 -d 2>/dev/null \' '      | grep -qE "x"; then' > "$tmp/canary-continued.sh"
-  printf '%s\n' '  printf "%s\n" "$f" | LC_ALL=C grep -qxF "$x" || no' > "$tmp/canary-printf.sh"
+  printf '%s\n' '  printf "%s\n" "$f" | LC_ALL=C grep -F -qx "$x" || no' > "$tmp/canary-printf.sh"
   printf '%s\n' '  [ -e "$f" ] || grep -q x "$g"' '  grep -q x <<<"$v" | cat' > "$tmp/clean.sh"
 }
 seen=0
