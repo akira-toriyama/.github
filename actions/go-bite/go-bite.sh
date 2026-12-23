@@ -22,6 +22,9 @@
 # a flake), and crediting that as a bite is exactly the false green this exists to
 # stop. A package that exits non-zero without any selected test failing is exit 2.
 #
+# A test that panics ends the test binary, and the tests after it do not run. They are
+# run again without it, so that each selected test gets a result of its own.
+#
 # A test that FAILS TO BUILD against the pre-change tree counts as a bite — a test
 # calling an API the pull request introduces could not have passed before it — but
 # only after `go build ./...` confirms the SOURCE still compiles there. Otherwise
@@ -448,81 +451,127 @@ printf '::remove-matcher owner=go::\n'
 while IFS= read -r dir; do
   names="$(awk -F'\t' -v d="$dir" '$1 == d { print $2 }' "$work/run.tsv")"
   [ -n "$names" ] || continue
-  pattern="$(printf '%s' "$names" | paste -sd'|' -)"
 
   root="$(module_root "$dir")" || die "no go.mod above $dir — go-bite needs a Go module"
   rel="${dir#"$root"}"
   rel="${rel#/}"
   [ -n "$rel" ] || rel="."
 
-  printf '::group::go test ./%s -run ^(%s)$ against %s\n' "$dir" "$pattern" "$short"
-  # -vet=off: vet's checks grow with the toolchain, so old source can fail a NEW
-  # vet — a build failure that says nothing about the tests. -v so each test can be
-  # judged by name instead of by the package's overloaded exit code.
-  # shellcheck disable=SC2086  # TEST_ARGS is a deliberate flag list
-  out="$(cd "$tree/$root" && go test $TEST_ARGS -vet=off -v -run "^($pattern)\$" "./$rel" 2>&1)"
-  rc=$?
-  printf '%s\n::endgroup::\n' "$out"
-  # Every search below reads this FILE, never `printf "$out" | grep`. Under
-  # `set -o pipefail` that idiom reports the pipeline as FAILED whenever grep -q
-  # finds its match early: grep exits at the first hit, printf takes SIGPIPE
-  # (141), and pipefail hands the `if` the 141 — so a match reads as a miss. It
-  # is not theoretical and not rare: it fires on a big `$out`, which is exactly
-  # what a whole-package trial produces, and a whole-package trial is what this
-  # gate itself chooses when a pull request touches a shared test helper. The
-  # symptom was a test the gate's own log shows as `--- PASS:` being reported as
-  # "never ran against the pre-change tree", with a stray "printf: write error:
-  # Broken pipe" beside it (akira-toriyama/glyph#66).
-  printf '%s\n' "$out" >"$work/out.txt"
-
-  case "$out" in
-    *'[setup failed]'*)
-      die "the pre-change tree does not resolve (\`$dir\` reports [setup failed]) — go-bite cannot judge this pull request. If the change legitimately reshapes the module graph, waive it with a \`Bite-exempt: <reason>\` trailer on every commit." ;;
-  esac
-
-  # A test that cannot be compiled against the old source could not have passed
-  # there — but only if the old SOURCE still compiles. `go build ./...` excludes
-  # _test.go, which is exactly the discriminator: if it fails too, this pull request
-  # broke the old tree (a dependency bump, a moved package) and the build failure is
-  # an artefact of the gate rather than evidence about the tests.
-  if grep -q '\[build failed\]' "$work/out.txt"; then
-    if (cd "$tree/$root" && go build ./... >"$work/build.log" 2>&1); then
-      while IFS= read -r name; do record "$dir" "$name" 'bites — does not build without the change'; done <<<"$names"
-      continue
-    fi
-    printf '::group::go build ./... against %s\n' "$short"
-    cat "$work/build.log"
-    printf '::endgroup::\n'
-    die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the module graph or moves a package, waive it with a \`Bite-exempt: <reason>\` trailer on every commit."
-  fi
-
-  # A hang prints `panic: test timed out` and NO `--- FAIL:` line, so this arm has to
-  # come before judging tests by name. It is a bite: the old source did not finish.
-  if grep -q '^panic: test timed out' "$work/out.txt"; then
-    while IFS= read -r name; do record "$dir" "$name" 'bites — hangs without the change'; done <<<"$names"
-    continue
-  fi
-
-  # Top-level results sit in column 0; subtest results are indented, and a failing
-  # subtest already marks its parent.
+  # A panic, a fatal error or an os.Exit ends the whole test binary, so the tests after
+  # it have no result. Each round runs only the tests that still have none. A round
+  # that settles no test stops the gate, so the loop always ends.
   bit_here=0
   ran=0
-  while IFS= read -r name; do
-    if grep -q "^--- FAIL: ${name} " "$work/out.txt"; then
-      record "$dir" "$name" 'bites — fails without the change'
-      bit_here=1
-      ran=1
-    elif grep -q "^--- PASS: ${name} " "$work/out.txt"; then
-      record "$dir" "$name" 'passes without the change — pins nothing'
-      ran=1
-    elif grep -q "^--- SKIP: ${name} " "$work/out.txt"; then
-      record "$dir" "$name" 'skipped itself against the pre-change tree'
-    else
-      die "$name never ran against the pre-change tree, so the gate cannot judge it (a build constraint excluding it on $(go env GOOS) is the usual cause)"
-    fi
-  done <<<"$names"
+  failed=0
+  pending="$names"
+  while [ -n "$pending" ]; do
+    pattern="$(printf '%s' "$pending" | paste -sd'|' -)"
 
-  if [ "$rc" -ne 0 ] && [ "$bit_here" -eq 0 ]; then
+    printf '::group::go test ./%s -run ^(%s)$ against %s\n' "$dir" "$pattern" "$short"
+    # -vet=off: vet's checks grow with the toolchain, so old source can fail a NEW
+    # vet — a build failure that says nothing about the tests. -v so each test can be
+    # judged by name instead of by the package's overloaded exit code.
+    # shellcheck disable=SC2086  # TEST_ARGS is a deliberate flag list
+    out="$(cd "$tree/$root" && go test $TEST_ARGS -vet=off -v -run "^($pattern)\$" "./$rel" 2>&1)"
+    rc=$?
+    printf '%s\n::endgroup::\n' "$out"
+    # Every search below reads this FILE, never `printf "$out" | grep`. Under
+    # `set -o pipefail` that idiom reports the pipeline as FAILED whenever grep -q
+    # finds its match early: grep exits at the first hit, printf takes SIGPIPE
+    # (141), and pipefail hands the `if` the 141 — so a match reads as a miss. It
+    # is not theoretical and not rare: it fires on a big `$out`, which is exactly
+    # what a whole-package trial produces, and a whole-package trial is what this
+    # gate itself chooses when a pull request touches a shared test helper. The
+    # symptom was a test the gate's own log shows as `--- PASS:` being reported as
+    # "never ran against the pre-change tree", with a stray "printf: write error:
+    # Broken pipe" beside it (akira-toriyama/glyph#66).
+    printf '%s\n' "$out" >"$work/out.txt"
+
+    case "$out" in
+      *'[setup failed]'*)
+        die "the pre-change tree does not resolve (\`$dir\` reports [setup failed]) — go-bite cannot judge this pull request. If the change legitimately reshapes the module graph, waive it with a \`Bite-exempt: <reason>\` trailer on every commit." ;;
+    esac
+
+    # A test that cannot be compiled against the old source could not have passed
+    # there — but only if the old SOURCE still compiles. `go build ./...` excludes
+    # _test.go, which is exactly the discriminator: if it fails too, this pull request
+    # broke the old tree (a dependency bump, a moved package) and the build failure is
+    # an artefact of the gate rather than evidence about the tests.
+    if grep -q '\[build failed\]' "$work/out.txt"; then
+      if (cd "$tree/$root" && go build ./... >"$work/build.log" 2>&1); then
+        while IFS= read -r name; do record "$dir" "$name" 'bites — does not build without the change'; done <<<"$pending"
+        continue 2
+      fi
+      printf '::group::go build ./... against %s\n' "$short"
+      cat "$work/build.log"
+      printf '::endgroup::\n'
+      die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the module graph or moves a package, waive it with a \`Bite-exempt: <reason>\` trailer on every commit."
+    fi
+
+    # A hang prints `panic: test timed out` and NO `--- FAIL:` line, so this arm has to
+    # come before judging tests by name. It is a bite: the old source did not finish.
+    if grep -q '^panic: test timed out' "$work/out.txt"; then
+      while IFS= read -r name; do record "$dir" "$name" 'bites — hangs without the change'; done <<<"$pending"
+      continue 2
+    fi
+
+    [ "$rc" -eq 0 ] || failed=1
+
+    # Top-level results sit in column 0; subtest results are indented, and a failing
+    # subtest already marks its parent.
+    : >"$work/left"
+    while IFS= read -r name; do
+      if grep -q "^--- FAIL: ${name} " "$work/out.txt"; then
+        record "$dir" "$name" 'bites — fails without the change'
+        bit_here=1
+        ran=1
+      elif grep -q "^--- PASS: ${name} " "$work/out.txt"; then
+        record "$dir" "$name" 'passes without the change — pins nothing'
+        ran=1
+      elif grep -q "^--- SKIP: ${name} " "$work/out.txt"; then
+        record "$dir" "$name" 'skipped itself against the pre-change tree'
+      else
+        printf '%s\n' "$name" >>"$work/left"
+      fi
+    done <<<"$pending"
+    left="$(cat "$work/left")"
+
+    # A test that panics on its own goroutine still gets its `--- FAIL:` line. A panic
+    # on another goroutine, a fatal error (a stack overflow) and an os.Exit(1) print
+    # none. Such a test is blamed only when no test finished in the same process:
+    # otherwise a goroutine that a passing test left behind may have ended the binary,
+    # and the next round, without that test, tells the two apart. A `PASS` line means
+    # that the tests ran to the end, so nothing died. The output does not say which of
+    # several tests in progress ended the binary, so they are judged together: each may pass
+    # on its own, as with two tests that write one map.
+    if [ "$left" = "$pending" ] && [ "$rc" -ne 0 ] && ! grep -qx 'PASS' "$work/out.txt"; then
+      verdict='bites — ends the test binary without the change'
+      [ "$(grep -c '^=== RUN   [^/]*$' "$work/out.txt")" -le 1 ] \
+        || verdict='bites — one of the tests in progress ends the test binary without the change (judged collectively)'
+      : >"$work/left"
+      while IFS= read -r name; do
+        if grep -qx "=== RUN   ${name}" "$work/out.txt"; then
+          record "$dir" "$name" "$verdict"
+          bit_here=1
+          ran=1
+        else
+          printf '%s\n' "$name" >>"$work/left"
+        fi
+      done <<<"$pending"
+      left="$(cat "$work/left")"
+    fi
+
+    if [ "$left" = "$pending" ]; then
+      name="$(sed -n '1p' "$work/left")"
+      if [ "$rc" -eq 0 ] && ! grep -qx "=== RUN   ${name}" "$work/out.txt"; then
+        die "$name never ran against the pre-change tree, so the gate cannot judge it (a build constraint excluding it on $(go env GOOS) is the usual cause)"
+      fi
+      die "the run against the pre-change tree ended without a result for $name, so the gate cannot judge it — the \`go test\` output above shows how it ended"
+    fi
+    pending="$left"
+  done
+
+  if [ "$failed" -eq 1 ] && [ "$bit_here" -eq 0 ]; then
     die "\`$dir\` failed against the pre-change tree without any selected test failing — a TestMain that exits after m.Run, a panic or a race report from a goroutine outliving a test. go-bite cannot read that as evidence."
   fi
   [ "$ran" -eq 1 ] || die "every selected test in \`$dir\` skipped itself against the pre-change tree — nothing was judged"
