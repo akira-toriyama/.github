@@ -118,6 +118,23 @@ What stays convention here, above any pattern file:
 > Commits + git-cliff era before it are history, kept only in this file's own
 > git log.
 
+## Commit identity
+
+- **Never set a made-up author.** A commit you push carries the identity that is
+  already configured: the account's `noreply` address on a workstation,
+  `Claude <noreply@anthropic.com>` in a cloud session. GitHub credits a commit to
+  whoever registered its address, and strangers have registered `a@example.com`
+  and `x@y`: furrow #638 and glyph-livefire #123 show such a stranger as the
+  author (measured 2026-12-21).
+- **A test that needs a repository of its own sets `test@example.invalid`
+  there**, and never pushes it.
+
+The [`repo-policy`](.github/workflows/repo-policy.yml) reusable checks the first
+rule in a pull request: the author, the committer and the `Co-authored-by:` lines
+of each commit.
+[`scripts/commit-identity-check.sh`](scripts/commit-identity-check.sh) holds the
+addresses it allows, and says what a pull request from a fork may carry.
+
 ## Measured claims in committed documents
 
 A behaviour claim in a committed document is either measured or absent:

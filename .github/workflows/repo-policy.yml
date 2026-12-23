@@ -1,7 +1,7 @@
 name: repo-policy
 
-# Reusable house-policy gate, called by each repo's thin caller workflow. Two
-# checks, both tool-free (t-5sas):
+# Reusable house-policy gate, called by each repo's thin caller workflow. Three
+# checks, all tool-free (t-5sas, t-n09k):
 #
 #   1. Translation files are banned — a tracked path whose basename contains
 #      `.ja.` (README.ja.md), or is a README carrying a language suffix
@@ -17,15 +17,21 @@ name: repo-policy
 #      floor (new-API adoption) passes. Repos without a root Package.swift or
 #      a declared macOS floor skip check 2 (floor presence for sill consumers
 #      is platform-floor-audit's job).
+#   3. The email addresses of the pull request's own commits. On a branch of
+#      the repository itself each one is on the allowlist; from a fork only a
+#      made-up address (a@example.com, x@y) fails, because a contributor's
+#      commits carry the contributor's address. The commits come from the git
+#      history and not from the API, which would need `pull-requests: read` in
+#      every private caller.
 #
 # It runs in the CALLER repo's context: the first checkout pulls the caller's
-# tree, which is what gets judged. The logic lives in the HUB's
-# scripts/repo-policy-check.sh (table-tested — tests/repo-policy-check.test.sh)
-# rather than inline here, so the second checkout pulls the hub at
-# job.workflow_sha — the exact commit THIS reusable was resolved from — and
-# script and workflow can never skew (the same self-checkout picture-ban.yml
-# uses; `github.job_workflow_sha` is NOT it — that documented name is always
-# null at runtime, an OIDC claim only).
+# tree and history, which is what gets judged. The logic lives in the HUB's
+# scripts/repo-policy-check.sh (1 and 2) and scripts/commit-identity-check.sh
+# (3), each table-tested by its namesake in tests/, rather than inline here, so
+# the second checkout pulls the hub at job.workflow_sha — the exact commit THIS
+# reusable was resolved from — and script and workflow can never skew (the same
+# self-checkout picture-ban.yml uses; `github.job_workflow_sha` is NOT it — that
+# documented name is always null at runtime, an OIDC claim only).
 #
 # Caller skeleton (.github/workflows/repo-policy.yml in each repo):
 #   on:
@@ -45,11 +51,14 @@ permissions:
 jobs:
   repo-policy:
     runs-on: ubuntu-latest
-    # Two greps over one tree; bound it anyway (house rule).
+    # One full-history fetch and a few greps; bound it anyway (house rule).
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
+          # Check 3 reads the pull request's commits, and the base branch to
+          # know where they begin.
+          fetch-depth: 0
           # Lint-only, never pushes — drop the persisted checkout token (zizmor
           # artipacked); nothing downstream needs it. t-2nh8
           persist-credentials: false
@@ -71,3 +80,16 @@ jobs:
         # The hub checkout sits UNTRACKED inside the caller's tree; check 1
         # reads `git ls-files`, so it can never see itself.
         run: bash .repo-policy-hub/scripts/repo-policy-check.sh
+
+      - name: Commit identity check
+        # After a red policy check too: one run then names everything to fix.
+        if: ${{ !cancelled() }}
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Empty when the fork is gone, which reads as a fork below.
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          from=()
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then from=(--fork); fi
+          bash .repo-policy-hub/scripts/commit-identity-check.sh "${from[@]}" . "refs/remotes/origin/$BASE_REF..$HEAD_SHA"

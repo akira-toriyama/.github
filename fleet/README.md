@@ -77,8 +77,11 @@ one) counts that copy stale.
   local-hook assumptions, so it fits hook-less repos too).
 - `repo-policy.yml` → each repo's `.github/workflows/repo-policy.yml` (caller
   stub for the shared [`repo-policy`](../.github/workflows/repo-policy.yml)
-  reusable — the tool-free house-policy PR gate: no translation files, and no
-  `available(macOS …)` gate at or below the repo's own `Package.swift` floor.
+  reusable — the tool-free house-policy PR gate: no translation files, no
+  `available(macOS …)` gate at or below the repo's own `Package.swift` floor,
+  and no commit in the pull request with an email address that
+  [`scripts/commit-identity-check.sh`](../scripts/commit-identity-check.sh)
+  refuses.
   Which file names count as a translation is
   [`scripts/repo-policy-check.sh`](../scripts/repo-policy-check.sh)'s to say,
   and why is the [doc-consistency-policy](../docs/doc-consistency-policy.md).
