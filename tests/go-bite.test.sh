@@ -676,6 +676,180 @@ run_gate
 expect 0 "a vacuous test beside a biting one is reported, not hidden" \
   'TestGreetFixedHere — bites' 'TestGreetVacuousHere — passes'
 
+# A test that panics on the old source ends the test binary, and `go test` never
+# starts the tests after it. They are run again without it, so each one still gets a
+# verdict of its own: the vacuous one is named, and the fixed one bites
+# (akira-toriyama/quern#28, where the gate said that the next test "never ran").
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello: " + name
+}
+EOF
+cat >"$REPO/pkg/panic_test.go" <<'EOF'
+package pkg
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestGreetPanicsFirst(t *testing.T) {
+	if strings.Split(Greet("a"), ": ")[1] != "a" {
+		t.Fatal("wrong")
+	}
+}
+
+func TestGreetVacuousAfterAPanic(t *testing.T) {
+	if Greet("a") == "" {
+		t.Fatal("empty")
+	}
+}
+
+func TestGreetFixedAfterAPanic(t *testing.T) {
+	if Greet("a") != "hello: a" {
+		t.Fatalf("got %q", Greet("a"))
+	}
+}
+EOF
+run_gate
+expect 0 "the tests after a panic are run again and judged one by one" \
+  'TestGreetPanicsFirst — bites — fails without the change' \
+  'TestGreetVacuousAfterAPanic — passes without the change' \
+  'TestGreetFixedAfterAPanic — bites — fails without the change'
+
+# A panic on a goroutine that the test started leaves no `--- FAIL:` line for the
+# test. No other test finished in that process, so the panic is its own.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello: " + name
+}
+EOF
+cat >"$REPO/pkg/panic_test.go" <<'EOF'
+package pkg
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestGreetPanicsOnAGoroutine(t *testing.T) {
+	got := make(chan string)
+	go func() { got <- strings.Split(Greet("a"), ": ")[1] }()
+	if <-got != "a" {
+		t.Fatal("wrong")
+	}
+}
+
+func TestGreetVacuousAfterAPanic(t *testing.T) {
+	if Greet("a") == "" {
+		t.Fatal("empty")
+	}
+}
+EOF
+run_gate
+expect 0 "a test that panics on another goroutine bites, and the next one is judged" \
+  'TestGreetPanicsOnAGoroutine — bites — ends the test binary without the change' \
+  'TestGreetVacuousAfterAPanic — passes without the change'
+
+# The goroutine can also outlive the test that started it and panic while the next
+# test runs. That next test must not be credited with a bite: on its own it passes.
+repo_new
+cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+cat >"$REPO/pkg/panic_test.go" <<'EOF'
+package pkg
+
+import (
+	"testing"
+	"time"
+)
+
+func TestGreetLeavesAGoroutine(t *testing.T) {
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		panic("left behind")
+	}()
+}
+
+func TestGreetVacuousBesideAGoroutine(t *testing.T) {
+	time.Sleep(2 * time.Second)
+	if Greet("a") != "hi a" {
+		t.Fatal("changed")
+	}
+}
+EOF
+run_gate
+printf '%s' "$OUT" | grep -q 'ends the test binary' && RC=99
+expect 2 "a panic left behind by another test is not credited to the one it interrupts" \
+  'without any selected test failing'
+
+# A panic before the first test leaves nothing to run again. The gate stops, and it
+# does not suggest a build constraint, which has nothing to do with it.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello: " + name
+}
+EOF
+cat >"$REPO/pkg/panic_test.go" <<'EOF'
+package pkg
+
+import (
+	"strings"
+	"testing"
+)
+
+var greeted = strings.Split(Greet("a"), ": ")[1]
+
+func TestGreetAfterAnInitPanic(t *testing.T) {
+	if greeted != "a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+printf '%s' "$OUT" | grep -q 'build constraint' && RC=99
+expect 2 "a panic before the first test is an error that does not blame a build constraint" \
+  'ended without a result for TestGreetAfterAnInitPanic'
+
+# A build constraint that leaves the test out is still named as the usual cause.
+repo_new
+cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+cat >"$REPO/pkg/excluded_test.go" <<'EOF'
+//go:build neverbuilt
+
+package pkg
+
+import "testing"
+
+func TestGreetExcluded(t *testing.T) {
+	if Greet("a") != "hi a" {
+		t.Fatal("changed")
+	}
+}
+EOF
+run_gate
+expect 2 "a test that a build constraint leaves out is an error that says so" \
+  'TestGreetExcluded never ran' 'build constraint'
+
 
 # The gate must never search its captured test output THROUGH A PIPE.
 #

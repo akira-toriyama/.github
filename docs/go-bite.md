@@ -50,6 +50,15 @@ else:
 
 - **A failing assertion.** The obvious case.
 - **A hang.** The old source did not finish; hence the `-timeout` in the defaults.
+- **A crash.** A test that panics on the old source ends the test binary, and
+  `go test` does not run the tests after it. The gate runs those tests again without
+  the one that panicked, until each selected test has a result of its own. A panic on
+  another goroutine, a fatal error such as a stack overflow, and an `os.Exit(1)` leave
+  no `--- FAIL:` line. The gate then counts the test that was running as a bite only
+  if no other test finished in the same run: a goroutine left behind by an earlier
+  test can also end the binary, and running the interrupted test again without that
+  earlier test shows which of the two it was. A panic before the first test, in a
+  package-level variable or an `init`, is exit 2.
 - **A test that does not build** — a test calling an API the pull request introduces
   could not have passed before it. But only after `go build ./...` confirms the old
   **source** still compiles: otherwise the pull request broke the old tree (a
