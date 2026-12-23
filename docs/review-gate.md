@@ -113,7 +113,6 @@ lists them, and every repository that requires it.
 9. **The comment is in Japanese.** It is an instruction to the agent that
    merges, and this fleet writes those in Japanese. The job log, like every
    log here, is in English, and says the same on its `FAIL` line.
-
 10. **awk counts the lines changed after a review, and `comm` does not.** The
     `comm` of ubuntu-26.04 counts lines that both files hold
     ([measured](#the-comm-of-ubuntu-2604)). The awk program counts the copies of
