@@ -57,7 +57,7 @@ branch carries the caller ([`repo-settings.md`](repo-settings.md)). This plan
 offers branch protection on public repositories only, so in a private one the
 gate stays a check that a merge can pass while it is red. Three public
 repositories carry the caller and do not require the check either.
-[Where the review gate is required](repo-settings.md#where-the-review-gate-is-required)
+[Where the review gate and repo-policy are required](repo-settings.md#where-the-review-gate-and-repo-policy-are-required)
 lists them, and every repository that requires it.
 
 ## Decisions

@@ -26,16 +26,24 @@ fails=0
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 [ -f "$canonical" ] || { echo "FAIL - $canonical is missing"; exit 1; }
 
-stub_dir="$(mktemp -d)"
+# Without its own directory there is no stub, and every APPLY=1 below would reach
+# the real `gh`.
+stub_dir="$(mktemp -d)" || { echo "FAIL - mktemp -d gave no directory for the gh stub"; exit 1; }
 trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers from files under $STUB_HOME instead of the network.
 #   $STUB_HOME/repos                  the `gh repo list` output (name<TAB>VISIBILITY)
 #   $STUB_HOME/commit-lint.<name>     that repo's .github/workflows/commit-lint.yml
 #                                     (absent = 404, like a repo with no caller)
-#   $STUB_HOME/commit-lint-502.<name>, review-gate-502.<name>
+#   $STUB_HOME/review-gate.<name>, repo-policy.<name>
+#                                     the same for those two caller files
+#   $STUB_HOME/commit-lint-502.<name>, review-gate-502.<name>, repo-policy-502.<name>
 #                                     present = every GET of that caller file fails
 #                                     502; the rest of the repo answers
+#   $STUB_HOME/ruleset.<name>         the contexts that repo's ruleset requires on
+#                                     main, one per line (absent = no ruleset)
+#   $STUB_HOME/rulesets-502.<name>    present = every GET of the rules on that repo's
+#                                     main fails 502; the rest of the repo answers
 #   $STUB_HOME/fail-mutations         present = every -X call fails (403/expired token)
 #   $STUB_HOME/stale-writes           present = every -X call returns 2xx but changes
 #                                     nothing (the read-back must catch it)
@@ -53,8 +61,6 @@ trap 'rm -rf "$stub_dir"' EXIT
 #                                     write lands, the read-back cannot read
 #   $STUB_HOME/flaky.<name>           present = the NEXT GET on that repo fails 502
 #                                     once (the stub removes the marker), then works
-#   $STUB_HOME/review-gate.<name>      that repo's .github/workflows/review-gate.yml
-#                                     (absent = the repo has no such file)
 #   $STUB_HOME/protection-unreadable.<name>
 #                                     present = the branch-protection GET fails 403
 #                                     (not the 404 that means "unprotected")
@@ -144,7 +150,15 @@ case "$rest" in
     if [ -e "$STUB_HOME/alerts-off.$name" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
     exit 0 ;;
   automated-security-fixes)                  emit '{"enabled":true}' ;;
-  rulesets)                                  emit '[]' ;;
+  "rules/branches/main?per_page=100")
+    if [ -e "$STUB_HOME/rulesets-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
+    f="$STUB_HOME/ruleset.$name"
+    if [ -f "$f" ]; then
+      emit "$(jq -Rnc '[{type: "deletion"}, {type: "required_status_checks",
+        parameters: {required_status_checks: [inputs | {context: .}]}}]' <"$f")"
+    else
+      emit '[]'
+    fi ;;
   commits/HEAD/check-runs)
     [ -e "$STUB_HOME/check-runs-fail" ] && exit 1
     f="$STUB_HOME/check-runs.$name"
@@ -160,14 +174,10 @@ case "$rest" in
     if [ "$rest" = branches/main/protection ]; then emit "$(cat "$f")"
     elif jq -e '.required_status_checks != null' "$f" >/dev/null 2>&1; then emit "$(jq -c '.required_status_checks' "$f")"
     else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
-  contents/.github/workflows/commit-lint.yml)
-    if [ -e "$STUB_HOME/commit-lint-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
-    f="$STUB_HOME/commit-lint.$name"
-    [ -f "$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-    cat "$f" ;;
-  contents/.github/workflows/review-gate.yml)
-    if [ -e "$STUB_HOME/review-gate-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
-    f="$STUB_HOME/review-gate.$name"
+  contents/.github/workflows/commit-lint.yml|contents/.github/workflows/review-gate.yml|contents/.github/workflows/repo-policy.yml)
+    caller="${rest##*/}"; caller="${caller%.yml}"
+    if [ -e "$STUB_HOME/$caller-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
+    f="$STUB_HOME/$caller.$name"
     [ -f "$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     cat "$f" ;;
   *)                                         emit '{}' ;;
@@ -304,23 +314,28 @@ else
 fi
 rm -f "$STUB_HOME/protection-unreadable.secretish"
 
-# `review-gate / gate` is required where the default branch carries the caller
-# fleet-sync distributes (fleet/review-gate.yml), and nowhere else. The gate
-# runs on pull requests alone, so no check-run on HEAD can stand in for the
-# file. libish gets the canonical; goish gets a file at the same path that
-# calls something else.
-cp "$root/fleet/review-gate.yml" "$STUB_HOME/review-gate.libish"
-printf 'jobs:\n  review-gate:\n    uses: someone/else/.github/workflows/review-gate.yml@v1\n' >"$STUB_HOME/review-gate.goish"
+# `review-gate / gate` and `repo-policy / repo-policy` are each required where the
+# default branch carries the caller fleet-sync distributes (fleet/review-gate.yml,
+# fleet/repo-policy.yml), and nowhere else. Both run on pull requests alone, so no
+# check-run on HEAD can stand in for the file. libish gets both canonicals, appish
+# only repo-policy's; goish gets files at the same paths that call something else.
+for c in review-gate repo-policy; do
+  cp "$root/fleet/$c.yml" "$STUB_HOME/$c.libish"
+  printf 'jobs:\n  %s:\n    uses: someone/else/.github/workflows/%s.yml@v1\n' "$c" "$c" >"$STUB_HOME/$c.goish"
+done
+cp "$root/fleet/repo-policy.yml" "$STUB_HOME/repo-policy.appish"
 run_script WITH_PROTECTION=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[lint / lint, review-gate / gate\] (admin bypass" \
+  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[lint / lint, repo-policy / repo-policy, review-gate / gate\] (admin bypass" \
+  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, build, lint / lint, repo-policy / repo-policy, swift-latest / swift-latest\]" \
   && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, lint / lint\]" \
-  && [ "$(printf '%s' "$OUT" | grep -c "review-gate / gate")" -eq 1 ]; then
-  pass "review-gate / gate is required where the default branch carries the fleet's caller, and only there"
+  && [ "$(printf '%s' "$OUT" | grep -c "review-gate / gate")" -eq 1 ] \
+  && [ "$(printf '%s' "$OUT" | grep -c "repo-policy / repo-policy")" -eq 2 ]; then
+  pass "the review gate and repo-policy are each required where the default branch carries the fleet's caller, and only there"
 else
-  fail "review-gate / gate is required where the default branch carries the fleet's caller, and only there"
+  fail "the review gate and repo-policy are each required where the default branch carries the fleet's caller, and only there"
 fi
-rm -f "$STUB_HOME/review-gate.libish" "$STUB_HOME/review-gate.goish"
+rm -f "$STUB_HOME"/review-gate.* "$STUB_HOME"/repo-policy.*
 
 # A transient check-runs failure must NOT decide "no build" silently: it warns,
 # requires lint alone this run, and leaves build to the next (idempotent) run.
@@ -591,30 +606,77 @@ else
   fail "protection is read back after the PUT, and unreadable protection is never overwritten"
 fi
 
+# A context is added to protection that is already there: the contexts the repo
+# required before are in the PATCH, and nothing but the checks is in it.
+STUB_HOME="$stub_dir/fleet-add"; mkdir -p "$STUB_HOME"
+printf 'held\tPUBLIC\n' >"$STUB_HOME/repos"
+cp "$canonical" "$STUB_HOME/commit-lint.held"
+for c in review-gate repo-policy; do cp "$root/fleet/$c.yml" "$STUB_HOME/$c.held"; done
+printf '%s' '{"required_status_checks":{"strict":false,"contexts":["scan / govulncheck","lint / lint","review-gate / gate"]},"enforce_admins":{"enabled":true}}' \
+  >"$STUB_HOME/protection.held"
+
+run_script APPLY=1 WITH_PROTECTION=1
+if [ "$RC" -eq 0 ] \
+  && printf '%s' "$OUT" | grep -q "landed: protection(PATCH): require" \
+  && [ "$(cat "$STUB_HOME/mutations.log")" = "PATCH repos/akira-toriyama/held/branches/main/protection/required_status_checks" ] \
+  && jq -e '(.required_status_checks.contexts | sort) == ["lint / lint","repo-policy / repo-policy","review-gate / gate","scan / govulncheck"]
+            and .enforce_admins.enabled' "$STUB_HOME/protection.held" >/dev/null; then
+  pass "a missing context is added beside the ones already required, and the rest of the protection stays"
+else
+  fail "a missing context is added beside the ones already required, and the rest of the protection stays"
+fi
+
 # A caller file the run could not read is not a missing caller. Read as one, a
-# failed commit-lint read skips the repo, and a failed review-gate read leaves
-# the gate out of the required checks: both under exit 0. `nolint` and `nogate`
-# each lose one caller file to a 502, and `hasit` shows that the rest of the run
-# goes on. The missing file (404) is the first case of this table.
+# failed commit-lint read skips the repo, and a failed read of either other caller
+# leaves its check out of the required ones: all under exit 0. `nolint`, `nogate`
+# and `nopolicy` each lose one caller file to a 502, and `hasit` shows that the
+# rest of the run goes on. The missing file (404) is the first case of this table.
 STUB_HOME="$stub_dir/fleet-caller-unreadable"; mkdir -p "$STUB_HOME"
-printf 'hasit\tPUBLIC\nnolint\tPUBLIC\nnogate\tPUBLIC\n' >"$STUB_HOME/repos"
-for n in hasit nolint nogate; do
-  cp "$canonical" "$STUB_HOME/commit-lint.$n"
-  cp "$root/fleet/review-gate.yml" "$STUB_HOME/review-gate.$n"
+printf 'hasit\tPUBLIC\nnolint\tPUBLIC\nnogate\tPUBLIC\nnopolicy\tPUBLIC\n' >"$STUB_HOME/repos"
+for n in hasit nolint nogate nopolicy; do
+  for c in commit-lint review-gate repo-policy; do cp "$root/fleet/$c.yml" "$STUB_HOME/$c.$n"; done
 done
 : >"$STUB_HOME/commit-lint-502.nolint"
 : >"$STUB_HOME/review-gate-502.nogate"
+: >"$STUB_HOME/repo-policy-502.nopolicy"
 
 run_script APPLY=1 WITH_PROTECTION=1
 if [ "$RC" -ne 0 ] \
   && printf '%s' "$OUT" | grep -q "unreadable: commit-lint caller in nolint" \
   && printf '%s' "$OUT" | grep -q "unreadable: review-gate caller in nogate" \
+  && printf '%s' "$OUT" | grep -q "unreadable: repo-policy caller in nopolicy" \
   && ! printf '%s' "$OUT" | grep -q "no commit-lint caller in" \
-  && printf '%s' "$OUT" | grep -q "landed=1 async=0 failed=0 unreadable=2" \
+  && printf '%s' "$OUT" | grep -q "landed=1 async=0 failed=0 unreadable=3" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/hasit/branches/main/protection" ]; then
   pass "a caller file that cannot be read is unreadable, and that repo's protection is not written"
 else
   fail "a caller file that cannot be read is unreadable, and that repo's protection is not written"
+fi
+
+# Rulesets the run could not read are not rulesets that require nothing. Read as
+# such, a repo whose ruleset holds every check gets a classic protection beside it,
+# under exit 0. `ruled` has that ruleset and is left alone; `lost` has it too, and
+# its read fails 502. `alike` has a ruleset whose one context only begins like the
+# wanted one, so the wanted one is still missing there.
+STUB_HOME="$stub_dir/fleet-rulesets"; mkdir -p "$STUB_HOME"
+printf 'ruled\tPUBLIC\nlost\tPUBLIC\nalike\tPUBLIC\n' >"$STUB_HOME/repos"
+for n in ruled lost alike; do cp "$canonical" "$STUB_HOME/commit-lint.$n"; done
+for n in ruled lost; do
+  for c in review-gate repo-policy; do cp "$root/fleet/$c.yml" "$STUB_HOME/$c.$n"; done
+  printf 'lint / lint\npicture-ban / picture-ban\nreview-gate / gate\nrepo-policy / repo-policy\n' >"$STUB_HOME/ruleset.$n"
+done
+printf 'lint / lint (docs)\n' >"$STUB_HOME/ruleset.alike"
+: >"$STUB_HOME/rulesets-502.lost"
+
+run_script APPLY=1 WITH_PROTECTION=1
+if [ "$RC" -ne 0 ] \
+  && [ "$(printf '%s\n' "$OUT" | grep -c "ok: a ruleset already requires .* in ruled")" -eq 3 ] \
+  && printf '%s' "$OUT" | grep -q "unreadable: rulesets in lost — branch protection not touched this run" \
+  && printf '%s' "$OUT" | grep -q "landed=1 async=0 failed=0 unreadable=1" \
+  && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/alike/branches/main/protection" ]; then
+  pass "rulesets that cannot be read are unreadable, and no classic protection is made beside them"
+else
+  fail "rulesets that cannot be read are unreadable, and no classic protection is made beside them"
 fi
 
 # The three public repos that the user decided to leave without required checks

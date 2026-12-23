@@ -86,7 +86,9 @@ one) counts that copy stale.
   [`scripts/repo-policy-check.sh`](../scripts/repo-policy-check.sh)'s to say,
   and why is the [doc-consistency-policy](../docs/doc-consistency-policy.md).
   Repos without a `Package.swift` skip the floor check automatically, so the
-  stub is safe on non-Swift repos).
+  stub is safe on non-Swift repos. The repos where a red `repo-policy` stops a
+  merge are in
+  [`docs/repo-settings.md`](../docs/repo-settings.md#where-the-review-gate-and-repo-policy-are-required)).
 - `review-gate.yml` → each repo's `.github/workflows/review-gate.yml` (caller
   stub for the shared [`review-gate`](../.github/workflows/review-gate.yml)
   reusable: a pull request that changes more than 10 lines fails until an
