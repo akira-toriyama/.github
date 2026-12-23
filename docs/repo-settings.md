@@ -90,13 +90,14 @@ Opt-in (need per-repo judgement, hence flags):
   go-bite / swift-bite callers' hand-added `bite / bite` are now distributed,
   and a new repo gets each on the first run after it first lands on main. A
   transient probe failure warns and requires `lint` alone that run (never a
-  silent "no build"); the next run heals. **`review-gate / gate` is required
-  where the default branch carries the caller that
-  [`fleet/review-gate.yml`](../fleet/review-gate.yml) distributes.** The
-  [review gate](review-gate.md) runs on pull requests alone, so no check-run
-  on HEAD can show it, and the caller file is read instead. A pull request
-  whose last event is older than the caller has no run of the gate, and waits
-  on the required check until a push or a label event starts one. Private
+  silent "no build"); the next run heals. **`review-gate / gate` and
+  `repo-policy / repo-policy` are each required where the default branch
+  carries the caller that [`fleet/review-gate.yml`](../fleet/review-gate.yml)
+  or [`fleet/repo-policy.yml`](../fleet/repo-policy.yml) distributes.** The two
+  checks run on pull requests alone, so no check-run on HEAD can show them, and
+  the caller files are read instead. A pull request whose last event is older
+  than a caller has no run of its check, and waits on the required check until
+  a push starts one. Private
   repos are `n/a:` (this plan
   answers 403 to every protection endpoint there). Protection the run cannot read
   (anything but a 404) is `unreadable:` and never overwritten. Already-protected repos are
@@ -105,28 +106,32 @@ Opt-in (need per-repo judgement, hence flags):
   repos get a fresh **PUT** matching the `.github` template. Contexts whose *ruleset*
   already requires them (e.g. `canon`) are skipped. `PROTECT_REPOS` is an allowlist so
   the merge-blocking check stays on the intended app repos, not every repo that
-  gained a commit-lint caller via a fleet-sync gap-fill. `SKIP_PROTECTION` lists
+  has a commit-lint caller. Without it, a run would also protect
+  `glyph-usage-example` and `glyph-monorepo-usage-example`, which require no
+  check (dry runs, 2026-12-23). `SKIP_PROTECTION` lists
   the repos that stay without required checks
-  ([Where the review gate is required](#where-the-review-gate-is-required)). A
+  ([Where the review gate and repo-policy are required](#where-the-review-gate-and-repo-policy-are-required)). A
   `PROTECT_REPOS` that names one of them stops the run before it changes
   anything.
   A repo counts as having a caller when its `.github/workflows/commit-lint.yml`
   carries the `uses:` line that [`fleet/commit-lint.yml`](../fleet/commit-lint.yml)
   distributes — read from that file at run time, not restated in the script. When
-  the script cannot read a repo's `commit-lint.yml` or `review-gate.yml` (any
+  the script cannot read one of a repo's three caller files (any
   failure but a 404, which means that the repo has no such file), the caller is
-  `unreadable:` and the run leaves that repo's protection as it is. If the line
+  `unreadable:` and the run leaves that repo's protection as it is. The same
+  holds for the rules that rulesets put on the repo's `main`: read as "no
+  ruleset", a failed read would get a repo with a ruleset a second, classic
+  protection. If the `uses:` line
   matches **zero** repos the run now fails loudly instead of reporting a clean
   sweep: between #82 and this change the detector still named the hub's own retired
   reusable, so every repo printed `skip(protection)` and nothing was ever applied.
   [`tests/apply-repo-settings.test.sh`](../tests/apply-repo-settings.test.sh) seeds
   its fixture from the canonical, so the next repoint cannot disarm it again.
-  The script cannot add `review-gate / gate` in two public repositories whose
-  `main` is protected, so there it is added by hand, with a PATCH of
-  `required_status_checks` that keeps the contexts already required. The hub
-  has no fleet commit-lint caller and is skipped (`skip(protection)`).
-  `dotfiles` requires `ci-gate` alone, and the script would add `lint / lint`
-  beside the gate.
+  In two public repositories whose `main` is protected, the review gate and
+  `repo-policy` are added by hand, with a PATCH of `required_status_checks`
+  that keeps the contexts already required. The hub has no fleet commit-lint
+  caller, so the script skips it (`skip(protection)`). `dotfiles` requires
+  `ci-gate` in place of `lint / lint`, which the script would add.
 - `WITH_IMMUTABLE=1` — enable immutable releases on the release repos
   (`RELEASE_REPOS`). Now safe: `release.yml` was hardened first — see below.
 - `WITH_CODEQL_GO=1` — add CodeQL **`go`** (compiled) analysis on the Go repos
@@ -205,45 +210,44 @@ gh workflow run repo-settings-sync.yml --ref <branch> -f dry-run=false -f only-r
 
 and read the setting back with `gh api` before believing the log.
 
-## Where the review gate is required
+## Where the review gate and repo-policy are required
 
-On 2026-12-20 the user decided which public repositories require
-`review-gate / gate`, the check of the [review gate](review-gate.md). The
-table lists every public repository that carries the gate's caller, by the
-setting that requires the check there.
+24 public repositories require both `review-gate / gate`, the check of the
+[review gate](review-gate.md), and `repo-policy / repo-policy`, the check of
+[`repo-policy.yml`](../.github/workflows/repo-policy.yml). The user decided
+which ones: on 2026-12-20 for the gate, and on 2026-12-21 for `repo-policy`,
+which is required wherever `main` already had required checks. The table lists
+every public repository that carries the two callers, by the setting that
+requires the checks there.
 
-| Repositories | The setting that requires the gate | How the gate got into it |
+| Repositories | The setting that requires the two checks | What adds a check to it |
 |---|---|---|
-| The 18 whose `main` had classic branch protection before that day | `required_status_checks` of the protection | `WITH_PROTECTION=1`, or the PATCH by hand that the opt-in list above describes |
-| `capsule`, `homebrew-tap`, `stile` | Classic branch protection, created that day | `ONLY=<repo> APPLY=1 WITH_PROTECTION=1 PROTECT_REPOS=<repo>`, and one more PATCH in `stile` |
+| `capsule`, `chord`, `cifail`, `facet`, `furrow`, `glance`, `glossary-site`, `glyph`, `glyph-livefire`, `halo`, `homebrew-tap`, `pare`, `perch`, `prq`, `quern`, `ridge`, `sill`, `swift-toml-edit`, `wand` | `required_status_checks` of classic branch protection | `APPLY=1 WITH_PROTECTION=1 PROTECT_REPOS="<repos>"` |
+| `.github`, `dotfiles` | The same | The PATCH by hand that the opt-in list above describes |
 | `canon`, `zmk-vfx-beacon`, `zmk-vfx-lantern` | The repository ruleset `main protection` | A PUT of the ruleset by hand: the script reads a ruleset and never writes one |
-| `akira-toriyama`, `furrow-usage-example`, `glyph-monorepo-livefire` | None: the gate runs there, and a merge can pass it while it is red | Left out by the same decision |
+| `akira-toriyama`, `furrow-usage-example`, `glyph-monorepo-livefire` | None: the two checks run there, and a merge can pass them while they are red | Nothing: left out by the decision of 2026-12-20 |
 
 The three repositories in the last row are the default of `SKIP_PROTECTION` in
-the script. They carry both callers, so without that list a run with
+the script. They carry the callers, so without that list a run with
 `WITH_PROTECTION=1` would protect them. To require the checks in one of them,
 take it out of the default.
 
-### `capsule`, `homebrew-tap` and `stile`
+### A repository's own checks
 
-The script's fresh PUT gave each of the three the hub's template: `strict` and
-`enforce_admins` are `false`, and the required contexts are `lint / lint`,
-`review-gate / gate` and, in `stile`, `bite / bite`.
-
-`stile` then got its own CI by hand, in one PATCH of `required_status_checks`:
-`ci / test (ubuntu-latest)`, `ci / test (macos-latest)`,
-`extras (ubuntu-latest)`, `extras (macos-latest)`, `release-dryrun`,
-`scan / govulncheck` and `zizmor / zizmor`. The reason is
+The script requires the checks that the fleet's callers give a repository. A
+repository's own CI is required by hand, in a PATCH of `required_status_checks`.
+The reason to do it is
 [`fleet-automerge`](../.github/workflows/fleet-automerge.yml). It arms
 auto-merge on the bot pull requests below a major wherever `main` is
 protected, and the required checks are then the only reviewer of such a pull
 request (the header of
 [`fleet-automerge.sh`](../scripts/fleet-automerge.sh)). So the required checks
-of `stile` include its tests.
+of `quern`, for example, include its tests.
 
-`homebrew-tap` requires `lint / lint` and the gate alone. The jobs of its
-`formula` workflow that test a formula are named after the formula and its
-toolchain. They give no fixed context to require, and they are not required.
+`homebrew-tap` requires `lint / lint`, the gate and `repo-policy` alone. The
+jobs of its `formula` workflow that test a formula are named after the formula
+and its toolchain. They give no fixed context to require, and they are not
+required.
 
 **`enforce_admins` stays `false` in `homebrew-tap`.** Every release pushes its
 cask to that `main` with the tap's write deploy key
@@ -265,30 +269,36 @@ gh api -X DELETE repos/akira-toriyama/<repo>/branches/main/protection
 
 Each has one ruleset, `main protection`, with no bypass actor, so every change
 reaches `main` through a pull request, fleet-sync's files included. The gate
-is one more entry in the `required_status_checks` rule of that ruleset. This
-command adds it:
+and `repo-policy` are two more entries in the `required_status_checks` rule of
+that ruleset. This command adds one:
 
 ```sh
 R=akira-toriyama/<repo>
+ctx='repo-policy / repo-policy'
 id=$(gh api "repos/$R/rulesets" --jq '.[] | select(.name == "main protection").id')
 gh api "repos/$R/rulesets/$id" \
-  | jq '{name, target, enforcement, conditions, bypass_actors,
+  | jq --arg ctx "$ctx" '{name, target, enforcement, conditions, bypass_actors,
          rules: [.rules[] | if .type == "required_status_checks"
-           then .parameters.required_status_checks += [{"context": "review-gate / gate"}]
+           then .parameters.required_status_checks += [{context: $ctx}]
            else . end]}' \
   | gh api -X PUT "repos/$R/rulesets/$id" --input -
 ```
 
-To take the gate back, replace the `then` line with this one:
+To take one back, replace the `then` line with this one:
 
 ```sh
-           then .parameters.required_status_checks |= map(select(.context != "review-gate / gate"))
+           then .parameters.required_status_checks |= map(select(.context != $ctx))
 ```
 
+Run the command before any `WITH_PROTECTION=1` run that covers the repository.
+The script skips only the contexts that the ruleset requires already, and gives
+the repository a new classic protection for a missing one (dry run on `canon`,
+2026-12-23).
+
 The PUT replaces the whole ruleset, which is why the body carries every rule
-the ruleset already had. Both forms ran on `zmk-vfx-beacon` on 2026-12-20.
-After the take-back the ruleset required its three earlier contexts. After the
-gate was added again, the ruleset was identical to the one before the
+the ruleset already had. Both forms ran on `zmk-vfx-beacon` on 2026-12-20, for
+the gate. After the take-back the ruleset required its three earlier contexts.
+After the gate was added again, the ruleset was identical to the one before the
 take-back.
 
 A pull request that fleet-sync opens passes the gate by its `fleet-sync/`
@@ -301,7 +311,7 @@ and
 
 ### Fired at GitHub
 
-On 2026-12-20, after the settings above were in place, a pull request of 15
+On 2026-12-20, with the review gate required in both, a pull request of 15
 lines went to one repository of each kind. Both were closed without merging.
 
 | Pull request | With the gate red | After the label |
@@ -309,7 +319,7 @@ lines went to one repository of each kind. Both were closed without merging.
 | [capsule#38](https://github.com/akira-toriyama/capsule/pull/38), classic protection | Run [50591903471](https://github.com/akira-toriyama/capsule/actions/runs/50591903471), first attempt: `FAIL review-needed`. `prq` exit 1, `BLOCKED`, the gate under `blockers`, `lint / lint` green | Run [50592040387](https://github.com/akira-toriyama/capsule/actions/runs/50592040387) passed and re-ran the first, which passed. `cifail wait` exit 0. `prq` exit 0, `CLEAN` |
 | [zmk-vfx-beacon#101](https://github.com/akira-toriyama/zmk-vfx-beacon/pull/101), ruleset | Run [50592344102](https://github.com/akira-toriyama/zmk-vfx-beacon/actions/runs/50592344102), first attempt, failed. `prq` exit 1, `BLOCKED`, the gate under `blockers`, the other three required checks green | Run [50593181077](https://github.com/akira-toriyama/zmk-vfx-beacon/actions/runs/50593181077) passed and re-ran the first, which passed. `prq` exit 0 with no blocker and four required checks green, while one optional check was still running (`UNSTABLE`) |
 
-Not measured on the three repositories protected that day:
+Not measured on `capsule` and `homebrew-tap`, whose protection is from that day:
 
 - A release's cask push to `homebrew-tap`. The two pushes with a deploy key
   above went to a branch of `glyph-livefire` with the same protection.
