@@ -242,6 +242,8 @@ canonical_uses() {
 }
 # calls <uses> — 0 when the workflow on stdin calls that reusable, at any ref. The
 # path is escaped for ERE: it is full of dots that would otherwise be wildcards.
+# Give it a here-string, never a pipe: grep -q leaves at the match, and under
+# pipefail a writer killed by that turns the match into a "no".
 calls() { grep -qE "^[[:space:]]*uses:[[:space:]]*${1//./[.]}@"; }
 
 commit_lint_uses="$(canonical_uses commit-lint.yml)"
@@ -467,7 +469,7 @@ for line in "${REPOS[@]}"; do
   elif [ "$WITH_PROTECTION" = "1" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
     if ! cl=$(get_file "repos/$full/contents/.github/workflows/commit-lint.yml"); then
       unreadable "commit-lint caller" "branch protection not touched this run"
-    elif ! printf '%s' "$cl" | calls "$commit_lint_uses"; then
+    elif ! calls "$commit_lint_uses" <<<"$cl"; then
       protection_unmatched=$((protection_unmatched + 1))
       echo "    skip(protection): no commit-lint caller in $label"
     else
@@ -480,7 +482,7 @@ swift-latest / swift-latest'
       # 30 check-runs of a single page.
       if cr=$(gh api --paginate "repos/$full/commits/HEAD/check-runs" --jq '.check_runs[].name' 2>/dev/null); then
         while IFS= read -r p; do
-          if printf '%s\n' "$cr" | grep -qxF "$p"; then
+          if grep -qxF "$p" <<<"$cr"; then
             wants=$(printf '%s\n%s' "$p" "$wants")
           fi
         done <<<"$probed"
@@ -499,7 +501,7 @@ swift-latest / swift-latest'
           unreadable "${f%.yml} caller" "branch protection not touched this run"
           wants=""
           break
-        elif printf '%s' "$caller" | calls "$(canonical_uses "$f")"; then
+        elif calls "$(canonical_uses "$f")" <<<"$caller"; then
           wants=$(printf '%s\n%s' "$ctx" "$wants")
         fi
       done <<<"$pr_checks"
@@ -515,7 +517,7 @@ swift-latest / swift-latest'
       need=""
       while IFS= read -r w; do
         [ -n "$w" ] || continue
-        if printf '%s\n' "$held" | grep -qxF "$w"; then
+        if grep -qxF "$w" <<<"$held"; then
           echo "    ok: a ruleset already requires '$w' in $label"
         else
           need="$need$w
@@ -538,7 +540,7 @@ swift-latest / swift-latest'
           existing=$(printf '%s' "$prot" | jq -r '(.required_status_checks.contexts // [])[]' 2>/dev/null || true)
           missing=$(printf '%s' "$need" | while IFS= read -r w; do
             [ -n "$w" ] || continue
-            printf '%s\n' "$existing" | grep -qxF "$w" || printf '%s\n' "$w"
+            grep -qxF "$w" <<<"$existing" || printf '%s\n' "$w"
           done)
           if [ -z "$missing" ]; then
             echo "    ok: branch protection already requires [$(printf '%s' "$need" | sed '/^$/d' | jq -R . | jq -rsc 'join(", ")')]"

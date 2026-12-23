@@ -205,8 +205,8 @@ cp "$canonical" "$STUB_HOME/commit-lint.hasit"
 
 run_script WITH_PROTECTION=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "skip(protection): no commit-lint caller in lacks" \
-  && ! printf '%s' "$OUT" | grep -q "skip(protection): no commit-lint caller in hasit"; then
+  && grep -q "skip(protection): no commit-lint caller in lacks" <<<"$OUT" \
+  && ! grep -q "skip(protection): no commit-lint caller in hasit" <<<"$OUT"; then
   pass "the canonical caller is detected; a repo without one is skipped"
 else
   fail "the canonical caller is detected; a repo without one is skipped"
@@ -215,7 +215,7 @@ fi
 # The detector must reach the PUT/PATCH decision for the matching repo. In dry-run
 # that surfaces as a `would:` line — proof it got past the grep rather than merely
 # not printing a skip.
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[lint / lint\]"; then
+if [ "$RC" -eq 0 ] && grep -q "would: protection(PUT new): require \[lint / lint\]" <<<"$OUT"; then
   pass "a detected caller reaches the protection decision"
 else
   fail "a detected caller reaches the protection decision"
@@ -235,7 +235,7 @@ jobs:
 OLD
 
 run_script WITH_PROTECTION=1
-if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q "matched NONE"; then
+if [ "$RC" -ne 0 ] && grep -q "matched NONE" <<<"$OUT"; then
   pass "zero detector matches is a loud non-zero failure"
 else
   fail "zero detector matches is a loud non-zero failure"
@@ -243,7 +243,7 @@ fi
 
 # WITH_PROTECTION off: the zero-match check must stay quiet (it examined nothing).
 run_script
-if [ "$RC" -eq 0 ] && ! printf '%s' "$OUT" | grep -q "matched NONE"; then
+if [ "$RC" -eq 0 ] && ! grep -q "matched NONE" <<<"$OUT"; then
   pass "the zero-match check is silent when protection is not requested"
 else
   fail "the zero-match check is silent when protection is not requested"
@@ -259,8 +259,8 @@ cp "$canonical" "$STUB_HOME/commit-lint.hasit"
 
 run_script APPLY=1 WITH_PROTECTION=1
 if [ "$RC" -ne 0 ] \
-  && printf '%s' "$OUT" | grep -q "::FAILED::" \
-  && printf '%s' "$OUT" | grep -qE "[0-9]+ mutation\(s\) FAILED"; then
+  && grep -q "::FAILED::" <<<"$OUT" \
+  && grep -qE "[0-9]+ mutation\(s\) FAILED" <<<"$OUT"; then
   pass "APPLY with failing mutations exits non-zero"
 else
   fail "APPLY with failing mutations exits non-zero"
@@ -271,8 +271,8 @@ fi
 STUB_HOME="$stub_dir/fleet-a"
 run_script ONLY=lacks
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "== lacks (PUBLIC) ==" \
-  && ! printf '%s' "$OUT" | grep -q "== hasit (PUBLIC) =="; then
+  && grep -q "== lacks (PUBLIC) ==" <<<"$OUT" \
+  && ! grep -q "== hasit (PUBLIC) ==" <<<"$OUT"; then
   pass "ONLY= limits the run to one repo"
 else
   fail "ONLY= limits the run to one repo"
@@ -298,16 +298,16 @@ printf 'bite / bite\nci / test (ubuntu-latest)\nlint / lint\n' >"$STUB_HOME/chec
 
 run_script WITH_PROTECTION=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, build, lint / lint, swift-latest / swift-latest\]" \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[lint / lint\] (admin bypass" \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, lint / lint\]"; then
+  && grep -q "would: protection(PUT new): require \[bite / bite, build, lint / lint, swift-latest / swift-latest\]" <<<"$OUT" \
+  && grep -q "would: protection(PUT new): require \[lint / lint\] (admin bypass" <<<"$OUT" \
+  && grep -q "would: protection(PUT new): require \[bite / bite, lint / lint\]" <<<"$OUT"; then
   pass "build, bite and swift-latest are required where HEAD demonstrably runs them, and only there"
 else
   fail "build, bite and swift-latest are required where HEAD demonstrably runs them, and only there"
 fi
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "n/a: branch protection (private repo" \
-  && ! printf '%s' "$OUT" | grep -q "unreadable: branch protection in secretish"; then
+  && grep -q "n/a: branch protection (private repo" <<<"$OUT" \
+  && ! grep -q "unreadable: branch protection in secretish" <<<"$OUT"; then
   pass "a private repo's protection is n/a, not an unreadable that reds the run"
 else
   fail "a private repo's protection is n/a, not an unreadable that reds the run"
@@ -326,9 +326,9 @@ done
 cp "$root/fleet/repo-policy.yml" "$STUB_HOME/repo-policy.appish"
 run_script WITH_PROTECTION=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[lint / lint, repo-policy / repo-policy, review-gate / gate\] (admin bypass" \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, build, lint / lint, repo-policy / repo-policy, swift-latest / swift-latest\]" \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[bite / bite, lint / lint\]" \
+  && grep -q "would: protection(PUT new): require \[lint / lint, repo-policy / repo-policy, review-gate / gate\] (admin bypass" <<<"$OUT" \
+  && grep -q "would: protection(PUT new): require \[bite / bite, build, lint / lint, repo-policy / repo-policy, swift-latest / swift-latest\]" <<<"$OUT" \
+  && grep -q "would: protection(PUT new): require \[bite / bite, lint / lint\]" <<<"$OUT" \
   && [ "$(printf '%s' "$OUT" | grep -c "review-gate / gate")" -eq 1 ] \
   && [ "$(printf '%s' "$OUT" | grep -c "repo-policy / repo-policy")" -eq 2 ]; then
   pass "the review gate and repo-policy are each required where the default branch carries the fleet's caller, and only there"
@@ -337,13 +337,41 @@ else
 fi
 rm -f "$STUB_HOME"/review-gate.* "$STUB_HOME"/repo-policy.*
 
+# Every list and file the detector searches holds its match in the first lines and
+# 300 KB behind it. A search fed through a pipe stops at the match, the writer dies
+# of SIGPIPE, and pipefail turns the match into "no": the run would skip the repo,
+# or leave a check out of what it requires (t-mdk6).
+appish_home="$STUB_HOME"
+STUB_HOME="$stub_dir/fleet-long"; mkdir -p "$STUB_HOME"
+printf 'longish\tPUBLIC\nheldish\tPUBLIC\n' >"$STUB_HOME/repos"
+awk 'BEGIN { for (i = 0; i < 20000; i++) print "matrix (" i ")" }' >"$stub_dir/many"
+sed 's/^/# /' "$stub_dir/many" >"$stub_dir/many-comments"
+cat "$canonical" "$stub_dir/many-comments" >"$STUB_HOME/commit-lint.longish"
+cat "$root/fleet/repo-policy.yml" "$stub_dir/many-comments" >"$STUB_HOME/repo-policy.longish"
+{ echo build; cat "$stub_dir/many"; } >"$STUB_HOME/check-runs.longish"
+{ echo "lint / lint"; cat "$stub_dir/many"; } >"$STUB_HOME/ruleset.longish"
+cp "$canonical" "$STUB_HOME/commit-lint.heldish"
+{ echo "lint / lint"; cat "$stub_dir/many"; } \
+  | jq -Rnc '{required_status_checks: {strict: false, contexts: [inputs]}}' >"$STUB_HOME/protection.heldish"
+
+run_script WITH_PROTECTION=1
+if [ "$RC" -eq 0 ] \
+  && grep -q "ok: a ruleset already requires 'lint / lint' in longish" <<<"$OUT" \
+  && grep -q "would: protection(PUT new): require \[build, repo-policy / repo-policy\]" <<<"$OUT" \
+  && grep -q "ok: branch protection already requires \[lint / lint\]" <<<"$OUT"; then
+  pass "a match with 300 KB behind it is found in every caller file and list"
+else
+  fail "a match with 300 KB behind it is found in every caller file and list"
+fi
+STUB_HOME="$appish_home"
+
 # A transient check-runs failure must NOT decide "no build" silently: it warns,
 # requires lint alone this run, and leaves build to the next (idempotent) run.
 : >"$STUB_HOME/check-runs-fail"
 run_script WITH_PROTECTION=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "warn: cannot read check-runs on appish@HEAD" \
-  && printf '%s' "$OUT" | grep -q "would: protection(PUT new): require \[lint / lint\] (admin bypass"; then
+  && grep -q "warn: cannot read check-runs on appish@HEAD" <<<"$OUT" \
+  && grep -q "would: protection(PUT new): require \[lint / lint\] (admin bypass" <<<"$OUT"; then
   pass "an unreadable check-run probe warns instead of silently deciding"
 else
   fail "an unreadable check-run probe warns instead of silently deciding"
@@ -359,8 +387,8 @@ cp "$canonical" "$STUB_HOME/commit-lint.hasit"
 
 run_script APPLY=1
 if [ "$RC" -eq 0 ] \
-  && ! printf '%s' "$OUT" | grep -qE "would:|landed:|applied:|::FAILED::" \
-  && printf '%s' "$OUT" | grep -q "landed=0 async=0 failed=0 unreadable=0" \
+  && ! grep -qE "would:|landed:|applied:|::FAILED::" <<<"$OUT" \
+  && grep -q "landed=0 async=0 failed=0 unreadable=0" <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ]; then
   pass "APPLY on a compliant fleet writes nothing and stays green"
 else
@@ -377,8 +405,8 @@ cp "$canonical" "$STUB_HOME/commit-lint.hasit"
 
 run_script
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "would: vulnerability-alerts=on" \
-  && printf '%s' "$OUT" | grep -q "DRY-RUN — NOTHING WAS APPLIED): would=1 unreadable=0" \
+  && grep -q "would: vulnerability-alerts=on" <<<"$OUT" \
+  && grep -q "DRY-RUN — NOTHING WAS APPLIED): would=1 unreadable=0" <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ]; then
   pass "a dry run reports drift, writes nothing, and exits 0 (the operator's preview)"
 else
@@ -387,8 +415,8 @@ fi
 
 run_script APPLY=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "landed: vulnerability-alerts=on" \
-  && printf '%s' "$OUT" | grep -q "landed=1 async=0 failed=0 unreadable=0" \
+  && grep -q "landed: vulnerability-alerts=on" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/fresh/vulnerability-alerts" ]; then
   pass "APPLY repairs a drifted repo and reads the setting back"
 else
@@ -404,8 +432,8 @@ printf 'fresh\tPUBLIC\n' >"$STUB_HOME/repos"
 
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
-  && printf '%s' "$OUT" | grep -q "::FAILED:: vulnerability-alerts=on — the call returned 2xx but the read-back does not show it" \
-  && ! printf '%s' "$OUT" | grep -q "landed:"; then
+  && grep -q "::FAILED:: vulnerability-alerts=on — the call returned 2xx but the read-back does not show it" <<<"$OUT" \
+  && ! grep -q "landed:" <<<"$OUT"; then
   pass "a 2xx whose read-back does not show the change is a FAILED mutation"
 else
   fail "a 2xx whose read-back does not show the change is a FAILED mutation"
@@ -422,10 +450,10 @@ cp "$canonical" "$STUB_HOME/commit-lint.hasit"
 
 run_script
 if [ "$RC" -ne 0 ] \
-  && ! printf '%s' "$OUT" | grep -q "would:" \
+  && ! grep -q "would:" <<<"$OUT" \
   && [ "$(printf '%s\n' "$OUT" | grep -c "unreadable: .* in ghost")" -eq 7 ] \
-  && printf '%s' "$OUT" | grep -q "would=0 unreadable=7" \
-  && printf '%s' "$OUT" | grep -q "7 setting(s) could not be read"; then
+  && grep -q "would=0 unreadable=7" <<<"$OUT" \
+  && grep -q "7 setting(s) could not be read" <<<"$OUT"; then
   pass "an unreadable repo is reported per setting, never counted as drift, and fails the dry run"
 else
   fail "an unreadable repo is reported per setting, never counted as drift, and fails the dry run"
@@ -433,9 +461,9 @@ fi
 
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
-  && ! printf '%s' "$OUT" | grep -qE "landed:|applied:|::FAILED::" \
+  && ! grep -qE "landed:|applied:|::FAILED::" <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ] \
-  && printf '%s' "$OUT" | grep -q "landed=0 async=0 failed=0 unreadable=7"; then
+  && grep -q "landed=0 async=0 failed=0 unreadable=7" <<<"$OUT"; then
   pass "APPLY never writes to a setting it could not read"
 else
   fail "APPLY never writes to a setting it could not read"
@@ -454,9 +482,9 @@ printf 'fresh\tPUBLIC\n' >"$STUB_HOME/repos"
 # follows it on the same now-unreadable repo (never written, as above).
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
-  && printf '%s' "$OUT" | grep -q "unreadable: vulnerability-alerts=on in fresh — read-back after the write: the call returned 2xx" \
-  && ! printf '%s' "$OUT" | grep -qE "::FAILED::|landed:" \
-  && printf '%s' "$OUT" | grep -q "landed=0 async=0 failed=0 unreadable=2" \
+  && grep -q "unreadable: vulnerability-alerts=on in fresh — read-back after the write: the call returned 2xx" <<<"$OUT" \
+  && ! grep -qE "::FAILED::|landed:" <<<"$OUT" \
+  && grep -q "landed=0 async=0 failed=0 unreadable=2" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/fresh/vulnerability-alerts" ]; then
   pass "a write whose read-back cannot read is unreadable, not a failed mutation"
 else
@@ -471,8 +499,8 @@ printf 'blip\tPUBLIC\n' >"$STUB_HOME/repos"
 
 run_script
 if [ "$RC" -eq 0 ] \
-  && ! printf '%s' "$OUT" | grep -qE "unreadable:|would:" \
-  && printf '%s' "$OUT" | grep -q "would=0 unreadable=0 across 1 repo(s)"; then
+  && ! grep -qE "unreadable:|would:" <<<"$OUT" \
+  && grep -q "would=0 unreadable=0 across 1 repo(s)" <<<"$OUT"; then
   pass "a single transient GET failure is retried and leaves no trace"
 else
   fail "a single transient GET failure is retried and leaves no trace"
@@ -489,9 +517,9 @@ printf 'born\tPUBLIC\n' >"$STUB_HOME/repos"
 
 run_script
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "would: delete_branch_on_merge=true" \
-  && printf '%s' "$OUT" | grep -q "would: code-scanning default setup=configured (languages=\[actions\])" \
-  && printf '%s' "$OUT" | grep -q "would=2 unreadable=0"; then
+  && grep -q "would: delete_branch_on_merge=true" <<<"$OUT" \
+  && grep -q "would: code-scanning default setup=configured (languages=\[actions\])" <<<"$OUT" \
+  && grep -q "would=2 unreadable=0" <<<"$OUT"; then
   pass "delete_branch_on_merge and code-scanning drift are reported"
 else
   fail "delete_branch_on_merge and code-scanning drift are reported"
@@ -499,9 +527,9 @@ fi
 
 run_script APPLY=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "landed: delete_branch_on_merge=true" \
-  && printf '%s' "$OUT" | grep -q "applied: code-scanning default setup=configured (languages=\[actions\]) (asynchronous" \
-  && printf '%s' "$OUT" | grep -q "landed=1 async=1 failed=0 unreadable=0" \
+  && grep -q "landed: delete_branch_on_merge=true" <<<"$OUT" \
+  && grep -q "applied: code-scanning default setup=configured (languages=\[actions\]) (asynchronous" <<<"$OUT" \
+  && grep -q "landed=1 async=1 failed=0 unreadable=0" <<<"$OUT" \
   && [ "$(sort "$STUB_HOME/mutations.log" | tr '\n' ' ')" = "PATCH repos/akira-toriyama/born PATCH repos/akira-toriyama/born/code-scanning/default-setup " ]; then
   pass "delete_branch_on_merge is read back; the asynchronous code-scanning write is counted apart"
 else
@@ -518,12 +546,12 @@ printf 'vault\tPRIVATE\n' >"$STUB_HOME/repos"
 
 run_script APPLY=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "n/a: private vuln reporting (private repo)" \
-  && printf '%s' "$OUT" | grep -q "n/a: code scanning default setup (private repo" \
-  && printf '%s' "$OUT" | grep -q "n/a: allow_auto_merge (private repo" \
-  && printf '%s' "$OUT" | grep -q "n/a: required_status_checks.strict (private repo" \
-  && printf '%s' "$OUT" | grep -q "landed: vulnerability-alerts=on" \
-  && printf '%s' "$OUT" | grep -q "landed=1 async=0 failed=0 unreadable=0" \
+  && grep -q "n/a: private vuln reporting (private repo)" <<<"$OUT" \
+  && grep -q "n/a: code scanning default setup (private repo" <<<"$OUT" \
+  && grep -q "n/a: allow_auto_merge (private repo" <<<"$OUT" \
+  && grep -q "n/a: required_status_checks.strict (private repo" <<<"$OUT" \
+  && grep -q "landed: vulnerability-alerts=on" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/vault/vulnerability-alerts" ]; then
   pass "a private repo gets the three settings that apply to it and nothing else"
 else
@@ -548,10 +576,10 @@ printf '%s' '{"required_status_checks":{"strict":false,"checks":[{"context":"lin
 
 run_script
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "would: allow_auto_merge=true" \
-  && printf '%s' "$OUT" | grep -q "would: required_status_checks.strict=false (checks preserved)" \
-  && printf '%s' "$OUT" | grep -q "n/a: required_status_checks.strict (no protected main with required checks in bare)" \
-  && printf '%s' "$OUT" | grep -q "would=2 unreadable=0 across 3 repo(s)" \
+  && grep -q "would: allow_auto_merge=true" <<<"$OUT" \
+  && grep -q "would: required_status_checks.strict=false (checks preserved)" <<<"$OUT" \
+  && grep -q "n/a: required_status_checks.strict (no protected main with required checks in bare)" <<<"$OUT" \
+  && grep -q "would=2 unreadable=0 across 3 repo(s)" <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ]; then
   pass "auto-merge off and strict on are drift; a level repo and an unprotected main are quiet"
 else
@@ -560,9 +588,9 @@ fi
 
 run_script APPLY=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "landed: allow_auto_merge=true" \
-  && printf '%s' "$OUT" | grep -q "landed: required_status_checks.strict=false (checks preserved)" \
-  && printf '%s' "$OUT" | grep -q "landed=2 async=0 failed=0 unreadable=0" \
+  && grep -q "landed: allow_auto_merge=true" <<<"$OUT" \
+  && grep -q "landed: required_status_checks.strict=false (checks preserved)" <<<"$OUT" \
+  && grep -q "landed=2 async=0 failed=0 unreadable=0" <<<"$OUT" \
   && [ "$(sort "$STUB_HOME/mutations.log" | tr '\n' ' ')" = "PATCH repos/akira-toriyama/behind PATCH repos/akira-toriyama/behind/branches/main/protection/required_status_checks " ] \
   && [ "$(cut -f2 "$STUB_HOME/bodies.log")" = '{"strict":false}' ] \
   && jq -e '.required_status_checks == {strict:false, checks:[{context:"build",app_id:15368},{context:"lint / lint",app_id:15368}], contexts:["build","lint / lint"]}
@@ -578,8 +606,8 @@ fi
 STUB_HOME="$stub_dir/fleet-a"
 run_script ONLY=lacsk APPLY=1
 if [ "$RC" -ne 0 ] \
-  && printf '%s' "$OUT" | grep -q "ONLY=lacsk matched no repo" \
-  && printf '%s' "$OUT" | grep -q "across 0 repo(s)"; then
+  && grep -q "ONLY=lacsk matched no repo" <<<"$OUT" \
+  && grep -q "across 0 repo(s)" <<<"$OUT"; then
   pass "ONLY= naming no repo is a loud non-zero, not a clean canary"
 else
   fail "ONLY= naming no repo is a loud non-zero, not a clean canary"
@@ -597,8 +625,8 @@ cp "$canonical" "$STUB_HOME/commit-lint.held"
 
 run_script APPLY=1 WITH_PROTECTION=1
 if [ "$RC" -ne 0 ] \
-  && printf '%s' "$OUT" | grep -q "landed: protection(PUT new): require \[lint / lint\]" \
-  && printf '%s' "$OUT" | grep -q "unreadable: branch protection in held" \
+  && grep -q "landed: protection(PUT new): require \[lint / lint\]" <<<"$OUT" \
+  && grep -q "unreadable: branch protection in held" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/hasit/branches/main/protection" ] \
   && jq -e '.required_status_checks.contexts == ["lint / lint"]' "$STUB_HOME/protection.hasit" >/dev/null; then
   pass "protection is read back after the PUT, and unreadable protection is never overwritten"
@@ -617,7 +645,7 @@ printf '%s' '{"required_status_checks":{"strict":false,"contexts":["scan / govul
 
 run_script APPLY=1 WITH_PROTECTION=1
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "landed: protection(PATCH): require" \
+  && grep -q "landed: protection(PATCH): require" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PATCH repos/akira-toriyama/held/branches/main/protection/required_status_checks" ] \
   && jq -e '(.required_status_checks.contexts | sort) == ["lint / lint","repo-policy / repo-policy","review-gate / gate","scan / govulncheck"]
             and .enforce_admins.enabled' "$STUB_HOME/protection.held" >/dev/null; then
@@ -642,11 +670,11 @@ done
 
 run_script APPLY=1 WITH_PROTECTION=1
 if [ "$RC" -ne 0 ] \
-  && printf '%s' "$OUT" | grep -q "unreadable: commit-lint caller in nolint" \
-  && printf '%s' "$OUT" | grep -q "unreadable: review-gate caller in nogate" \
-  && printf '%s' "$OUT" | grep -q "unreadable: repo-policy caller in nopolicy" \
-  && ! printf '%s' "$OUT" | grep -q "no commit-lint caller in" \
-  && printf '%s' "$OUT" | grep -q "landed=1 async=0 failed=0 unreadable=3" \
+  && grep -q "unreadable: commit-lint caller in nolint" <<<"$OUT" \
+  && grep -q "unreadable: review-gate caller in nogate" <<<"$OUT" \
+  && grep -q "unreadable: repo-policy caller in nopolicy" <<<"$OUT" \
+  && ! grep -q "no commit-lint caller in" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=3" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/hasit/branches/main/protection" ]; then
   pass "a caller file that cannot be read is unreadable, and that repo's protection is not written"
 else
@@ -671,8 +699,8 @@ printf 'lint / lint (docs)\n' >"$STUB_HOME/ruleset.alike"
 run_script APPLY=1 WITH_PROTECTION=1
 if [ "$RC" -ne 0 ] \
   && [ "$(printf '%s\n' "$OUT" | grep -c "ok: a ruleset already requires .* in ruled")" -eq 3 ] \
-  && printf '%s' "$OUT" | grep -q "unreadable: rulesets in lost — branch protection not touched this run" \
-  && printf '%s' "$OUT" | grep -q "landed=1 async=0 failed=0 unreadable=1" \
+  && grep -q "unreadable: rulesets in lost — branch protection not touched this run" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=1" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/alike/branches/main/protection" ]; then
   pass "rulesets that cannot be read are unreadable, and no classic protection is made beside them"
 else
@@ -702,8 +730,8 @@ fi
 rm -f "$STUB_HOME/mutations.log"
 run_script APPLY=1 WITH_PROTECTION=1 PROTECT_REPOS="hasit furrow-usage-example"
 if [ "$RC" -ne 0 ] \
-  && printf '%s' "$OUT" | grep -q "::error:: PROTECT_REPOS names furrow-usage-example" \
-  && ! printf '%s' "$OUT" | grep -q "== " \
+  && grep -q "::error:: PROTECT_REPOS names furrow-usage-example" <<<"$OUT" \
+  && ! grep -q "== " <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ]; then
   pass "PROTECT_REPOS naming a repo in SKIP_PROTECTION stops the run before it does anything"
 else

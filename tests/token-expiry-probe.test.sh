@@ -135,7 +135,7 @@ fi
 for bad in "" "200"; do
   # shellcheck disable=SC2086  # deliberate word-split: $bad is an argv fragment, empty means "no args"
   got="$(bash "$script" $bad 2>&1)"; rc=$?
-  if [ "$rc" -eq 0 ] && printf '%s' "$got" | grep -q '^due=false$'; then
+  if [ "$rc" -eq 0 ] && grep -q '^due=false$' <<<"$got"; then
     echo "ok   - called with '${bad:-<no args>}' -> exit 0, due=false"
   else
     echo "FAIL - called with '${bad:-<no args>}' (rc=$rc): $got"
@@ -146,7 +146,7 @@ done
 # EXPIRY_WARN_DAYS is honoured, not hard-coded at 30.
 got="$(printf 'GitHub-Authentication-Token-Expiration: 2026-09-15 00:00:00 UTC\n' > "$tmp/h2"; \
   EXPIRY_WARN_DAYS=60 PROBE_NOW="$NOW" bash "$script" 200 "$tmp/h2" 2>&1)"
-if printf '%s' "$got" | grep -q '^due=true$' && printf '%s' "$got" | grep -q 'kind=expiry'; then
+if grep -q '^due=true$' <<<"$got" && grep -q 'kind=expiry' <<<"$got"; then
   echo "ok   - EXPIRY_WARN_DAYS=60 widens the window (44 days now fires)"
 else
   echo "FAIL - EXPIRY_WARN_DAYS not honoured: $got"

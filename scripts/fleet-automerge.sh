@@ -153,7 +153,7 @@ nudge_rebase() {
   red=""
   while IFS= read -r ctx; do
     [ -n "$ctx" ] || continue
-    if printf '%s\n' "$failing" | grep -qxF "$ctx"; then red="$ctx"; break; fi
+    if grep -qxF "$ctx" <<<"$failing"; then red="$ctx"; break; fi
   done <<<"$req"
   [ -n "$red" ] || return 1
   if ! head_at="$(gh api "repos/$full/commits/$sha" --jq '.commit.committer.date' 2>/dev/null </dev/null)"; then

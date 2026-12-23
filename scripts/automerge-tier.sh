@@ -111,7 +111,7 @@ case "$head" in
     pair="${pair#(}"; pair="${pair%)}"
     from="${pair%% -> *}"; to="${pair##* -> }"
     for v in "$from" "$to"; do
-      printf '%s' "${v#v}" | grep -qE '^[0-9]+(\.[0-9]+)*$' || verdict hold "$from -> $to is not a release-to-release move"
+      grep -qE '^[0-9]+(\.[0-9]+)*$' <<<"${v#v}" || verdict hold "$from -> $to is not a release-to-release move"
     done
     t="$(tier_of "$from" "$to")"
     [ "$t" = same ] && verdict hold "$from -> $to moves nothing"

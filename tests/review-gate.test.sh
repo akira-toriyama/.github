@@ -166,7 +166,7 @@ bad() {
 expect() {
   local name="$1" want_rc="$2" want="$3" want_calls="${4:-}" calls
   calls="$(tr '\n' '|' <"$STUB_HOME/calls.log")"
-  if [ "$rc" = "$want_rc" ] && printf '%s\n' "$out" | grep -qE "$want" && [ "${calls%|}" = "$want_calls" ]; then
+  if [ "$rc" = "$want_rc" ] && grep -qE "$want" <<<"$out" && [ "${calls%|}" = "$want_calls" ]; then
     ok "$name"
   else
     bad "$name (want rc=$want_rc /$want/ calls=[$want_calls])"
@@ -235,7 +235,7 @@ lines dir/added.txt 1 5
 commit mixed >/dev/null
 want="$(g diff --numstat -M origin/main HEAD | awk '$1 != "-" { s += $1 + $2 } END { print s + 0 }')"
 gate opened "" '[]'
-if [ "$want" = "14" ] && printf '%s\n' "$out" | grep -q ": $want changed lines (additions + deletions)"; then
+if [ "$want" = "14" ] && grep -q ": $want changed lines (additions + deletions)" <<<"$out"; then
   ok "the count equals git diff --numstat's sum ($want) over lines shaped like a file header, a deletion, a rename and a binary"
 else
   bad "the count equals git diff --numstat's sum (numstat says $want, expected 14)"
@@ -382,9 +382,9 @@ expect "failed runs that cannot be listed are a warning, and the verdict stands"
 comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
 pull open "$reviewed_at" '["reviewed"]'
 gate labeled hold '["hold", "reviewed"]'
-if [ "$rc" = 0 ] && ! printf '%s\n' "$out" | grep -q "could not list"; then ok "another label's event that passes lists no runs"; else bad "another label's event that passes lists no runs"; fi
+if [ "$rc" = 0 ] && ! grep -q "could not list" <<<"$out"; then ok "another label's event that passes lists no runs"; else bad "another label's event that passes lists no runs"; fi
 gate labeled reviewed '["reviewed"]' GITHUB_RUN_ATTEMPT=2
-if [ "$rc" = 0 ] && ! printf '%s\n' "$out" | grep -q "could not list"; then ok "a re-run of the labeled run lists no runs"; else bad "a re-run of the labeled run lists no runs"; fi
+if [ "$rc" = 0 ] && ! grep -q "could not list" <<<"$out"; then ok "a re-run of the labeled run lists no runs"; else bad "a re-run of the labeled run lists no runs"; fi
 
 # --- a re-run reads the pull request as it is now -------------------------------
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"

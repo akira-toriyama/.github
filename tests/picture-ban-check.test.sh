@@ -73,7 +73,7 @@ run_case() {
     fails=$((fails + 1))
     return
   fi
-  if [ "$want" != "-" ] && ! printf '%s' "$got" | grep -qE "$want"; then
+  if [ "$want" != "-" ] && ! grep -qE "$want" <<<"$got"; then
     echo "FAIL - $name (missing /$want/)"
     echo "       out: $(printf '%s' "$got" | tr '\n' '|')"
     fails=$((fails + 1))
@@ -243,7 +243,7 @@ fi
 add_bytes "frame.bin" "$gif89"
 if out="$(git -C "$casedir" commit -q -m "picture" 2>&1)"; then
   echo "FAIL - the hook let a GIF commit through"; fails=$((fails + 1))
-elif printf '%s' "$out" | grep -q 'frame\.bin: a GIF by its first bytes'; then
+elif grep -q 'frame\.bin: a GIF by its first bytes' <<<"$out"; then
   echo "ok   - the hook stops a GIF commit and names the file"
 else
   echo "FAIL - the hook stopped the commit without the finding: $(printf '%s' "$out" | tr '\n' '|')"; fails=$((fails + 1))
@@ -280,7 +280,7 @@ text
 EOF
 if out="$(git -C "$casedir" commit -q -m "text" 2>&1)"; then
   echo "FAIL - a missing script let the commit through"; fails=$((fails + 1))
-elif printf '%s' "$out" | grep -q 'is missing' && printf '%s' "$out" | grep -q -- '--install-hook --force'; then
+elif grep -q 'is missing' <<<"$out" && grep -q -- '--install-hook --force' <<<"$out"; then
   echo "ok   - a missing script fails the commit and names the reinstall"
 else
   echo "FAIL - a missing script failed the commit without the reinstall line: $(printf '%s' "$out" | tr '\n' '|')"; fails=$((fails + 1))

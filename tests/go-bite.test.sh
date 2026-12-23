@@ -78,7 +78,7 @@ expect() {
   ok=1
   [ "$RC" -eq "$want" ] || ok=0
   for pat in "$@"; do
-    printf '%s' "$OUT" | grep -q -- "$pat" || ok=0
+    grep -q -- "$pat" <<<"$OUT" || ok=0
   done
   if [ "$ok" -eq 1 ]; then
     echo "ok   - $name"
@@ -832,7 +832,7 @@ func TestGreetVacuousBesideAGoroutine(t *testing.T) {
 }
 EOF
 run_gate
-printf '%s' "$OUT" | grep -q 'ends the test binary' && RC=99
+grep -q 'ends the test binary' <<<"$OUT" && RC=99
 expect 2 "a panic left behind by another test is not credited to the one it interrupts" \
   'without any selected test failing'
 
@@ -864,7 +864,7 @@ func TestGreetAfterAnInitPanic(t *testing.T) {
 }
 EOF
 run_gate
-printf '%s' "$OUT" | grep -q 'build constraint' && RC=99
+grep -q 'build constraint' <<<"$OUT" && RC=99
 expect 2 "a panic before the first test is an error that does not blame a build constraint" \
   'ended without a result for TestGreetAfterAnInitPanic'
 
@@ -909,10 +909,10 @@ expect 2 "a test that a build constraint leaves out is an error that says so" \
 # (akira-toriyama/glyph#66).
 #
 # This is asserted on the SOURCE rather than through a fixture on purpose: the
-# fault needs the searched text to outgrow a pipe buffer, which is 64 KiB on
-# Linux and 16 KiB on macOS, so a fixture that reproduces it on one runner can
-# pass vacuously on another — and a gate case that only sometimes tests
-# something is worse than one that says what it means.
+# fault is a race between the writer and grep, and a text smaller than a pipe
+# holds loses it only now and then (tests/contents-has.test.sh has the numbers).
+# A fixture would pass vacuously most of the time — and a gate case that only
+# sometimes tests something is worse than one that says what it means.
 # A private temp file, not a fixed /tmp path: a world-writable well-known name is
 # both a symlink target and a collision between two concurrent runs.
 pipe_hits="$(mktemp "${TMPDIR:-/tmp}/go-bite-test.XXXXXX")" || exit 1
@@ -935,13 +935,25 @@ RC=$?
 expect 2 "an unreachable base commit is an environment error" \
   'fetch-depth'
 
+# A path that git quotes is refused, also when a long list of paths follows it: 600 KB
+# is more than any pipe holds, so a search that reads the list through a pipe from
+# another command loses the match every time.
+repo_new
+: >"$REPO/a\"quote.txt"
+long="$(printf 'x%.0s' $(seq 200))"
+mkdir "$REPO/pad"
+for i in $(seq 3000); do : >"$REPO/pad/$i-$long"; done
+run_gate
+expect 2 "a path that needs quoting is refused in a diff of 3,000 files" \
+  'needs c-style quoting'
+
 # HEAD_SHA = BASE_SHA is what a local run on a clean main hands the gate. There is
 # no pull request in that range, and the gate must say so — not "only tests and
 # fixtures changed", which is false about an empty diff.
 repo_new
 OUT="$(cd "$REPO" && BASE_SHA="$BEFORE" HEAD_SHA="$BEFORE" bash "$script" 2>&1)"
 RC=$?
-printf '%s' "$OUT" | grep -q 'claims nothing about behaviour' && RC=99
+grep -q 'claims nothing about behaviour' <<<"$OUT" && RC=99
 expect 0 "an empty range is named as such, not as a test-only pull request" \
   'nothing to judge' 'the range is empty'
 
