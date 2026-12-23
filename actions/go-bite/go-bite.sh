@@ -117,7 +117,7 @@ before="$(git merge-base "$BASE_SHA" "$HEAD_SHA")" \
   || die "no merge base between $BASE_SHA and $HEAD_SHA"
 short="$(git rev-parse --short "$before")"
 
-work="$(mktemp -d)" || die "cannot create a work directory"
+work="$(mktemp -d "${TMPDIR:-/tmp}/go-bite.XXXXXX")" || die "cannot create a work directory"
 tree="$work/before"
 # Invoked indirectly by the `trap cleanup EXIT` below. Both codes are needed:
 # ubuntu-latest's linter reports SC2317 on the body, a newer one reports SC2329 on

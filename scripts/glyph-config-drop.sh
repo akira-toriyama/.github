@@ -70,7 +70,7 @@ case "$full" in */*) ;; *) usage ;; esac
 # The lints run after a cd into the throwaway repository.
 case "$glyph" in /*) ;; *) glyph="$(pwd)/$glyph" ;; esac
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/glyph-config-drop.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 { db="$(gh api "repos/$full" --jq .default_branch)" && [ -n "$db" ]; } \

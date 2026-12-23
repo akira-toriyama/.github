@@ -14,6 +14,8 @@
 #   3  REFUSED, and this is a bug in THIS script: the rewrite would have changed
 #      a line that carries no glyph pin, changed the line count, or left a pin
 #      still off <want>. Nothing is written. A caller must fail loudly, not skip.
+#      The same code when the script cannot run at all: the scanner is missing
+#      or fails, or mktemp cannot make a file.
 #   4  REFUSED, and this is the FILE's state: it carries a glyph pin no
 #      mechanical rewrite can move (an install step with no `version:`, or one
 #      that computes it). Nothing is written. A caller warns and leaves the file
@@ -79,7 +81,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 scan="$here/glyph-pin-scan.sh"
 [ -f "$scan" ] || { echo "$0: missing $scan — the rewriter has no eyes without it" >&2; exit 3; }
 
-tmp="$(mktemp)"; out="$(mktemp)"
+tmp="$(mktemp "${TMPDIR:-/tmp}/glyph-pin-rewrite.XXXXXX")" || exit 3
+out="$(mktemp "${TMPDIR:-/tmp}/glyph-pin-rewrite.XXXXXX")" || exit 3
 trap 'rm -f "$tmp" "$out" "$out.trim"' EXIT
 cat > "$tmp"
 

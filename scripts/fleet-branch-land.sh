@@ -95,7 +95,7 @@ case "$author_id" in
 esac
 author_email="${author_id}+${author}@users.noreply.github.com"
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/fleet-branch-land.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 # Who holds the login, asked before the first write (THE AUTHOR, above). Only a

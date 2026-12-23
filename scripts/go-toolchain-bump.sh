@@ -121,7 +121,7 @@ skip()  { echo "::warning::go-toolchain-bump: $1 — it was NOT examined this ru
 label=""
 oneline() { unless_private "$label" "$(cat "$1")" 300; }
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/go-toolchain-bump.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 err="$work/err"
 

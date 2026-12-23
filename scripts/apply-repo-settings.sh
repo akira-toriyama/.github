@@ -89,7 +89,7 @@ drift=0      # mutations a dry run WOULD make
 unread=0     # settings this run could not read — reported, never written, and fatal
 examined=0
 
-errf="$(mktemp)"
+errf="$(mktemp "${TMPDIR:-/tmp}/apply-repo-settings.XXXXXX")" || exit 1
 trap 'rm -f "$errf"' EXIT
 
 # A failed GET is retried once, unless its error is an answer (404) or a

@@ -74,7 +74,7 @@ if [ -z "$full" ] || [ -z "$branch" ] || [ "$#" -lt 1 ]; then
   exit 2
 fi
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/fleet-commit-bundle.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 message() {

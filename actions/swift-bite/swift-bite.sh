@@ -99,7 +99,7 @@ short="$(git rev-parse --short "$before")"
 git cat-file -e "$HEAD_SHA:Package.swift" 2>/dev/null \
   || die "no Package.swift at the repository root — swift-bite judges SwiftPM packages only"
 
-work="$(mktemp -d)" || die "cannot create a work directory"
+work="$(mktemp -d "${TMPDIR:-/tmp}/swift-bite.XXXXXX")" || die "cannot create a work directory"
 tree="$work/before"
 # Invoked indirectly by the `trap cleanup EXIT` below. Both codes are needed:
 # ubuntu-latest's linter reports SC2317 on the body, a newer one reports SC2329
