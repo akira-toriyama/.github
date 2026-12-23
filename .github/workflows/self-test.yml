@@ -240,15 +240,6 @@ jobs:
     with:
       paths: tests/fixtures/swift
 
-  smoke-repo-policy:
-    # The house-policy gate run against the hub itself (no translation-named
-    # file, no Package.swift, this pull request's own commits — the clean and
-    # skip sides; the violation sides are pinned by repo-policy-check-test and
-    # commit-identity-check-test below). Also executes the reusable's
-    # job.workflow_sha self-checkout and its history fetch before @v2 moves, so
-    # a break in that plumbing fails here, not in a fleet caller.
-    uses: $/.github/workflows/repo-policy.yml
-
   smoke-picture-ban:
     # The picture gate run against the hub itself (it tracks no picture, pack
     # or binary: the clean side; the violation side is pinned by

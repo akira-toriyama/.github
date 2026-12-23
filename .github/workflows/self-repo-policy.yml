@@ -1,0 +1,24 @@
+name: self repo-policy
+
+# The hub holds its OWN pull requests to the repo-policy gate it hands the fleet,
+# called by path so a change to the gate, its self-checkout of the hub and its
+# history fetch included, runs here before the tag moves. This caller is
+# maintained by hand: fleet-sync excludes this repo.
+#
+# It is a workflow of its own, not a job of self-test.yml, because main requires
+# its check. self-test.yml has a path filter, and a pull request it does not run
+# for would wait on the required check for good. So this file has no `paths:`.
+# The job id gives the check the name it has in every other repo,
+# `repo-policy / repo-policy`.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  repo-policy:
+    # `$/` is GitHub's self-repository reference: the reusable at this commit.
+    # self-test.yml explains why the hub writes it this way and not `./`.
+    uses: $/.github/workflows/repo-policy.yml
