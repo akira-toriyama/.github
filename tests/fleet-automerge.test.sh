@@ -24,7 +24,8 @@ trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers from files under $STUB_HOME and appends every call to
 # $STUB_HOME/calls.log:
-#   repos                 one repo name per line (gh repo list)
+#   repos                 one repo name per line (gh repo list), each public:
+#                         tests/private-names.test.sh has the private ones
 #   repo-<r>.json         {"allow_auto_merge":…, "default_branch":…}; absent = 500
 #   prs-<r>.json          the open pull list (gh pr list); absent = []
 #   prs-<r>.fail          present = listing fails
@@ -65,7 +66,7 @@ emit() { if [ -n "$jqexpr" ]; then printf '%s' "$1" | jq -r "$jqexpr"; else prin
 r="${repo##*/}"
 case "$cmd $sub $verb" in
   "repo list GET")
-    emit "$(jq -R '{name: .}' "$STUB_HOME/repos" | jq -s .)" ;;
+    emit "$(jq -R '{name: ., visibility: "PUBLIC"}' "$STUB_HOME/repos" | jq -s .)" ;;
   "api  GET")
     case "$path" in
       repos/*/pulls/*/commits)
@@ -145,7 +146,7 @@ fresh() {
 }
 repo() { # repo <name> <allow_auto_merge> — register a repo with default branch main
   printf '%s\n' "$1" >> "$STUB_HOME/repos"
-  printf '{"allow_auto_merge":%s,"default_branch":"main"}\n' "$2" > "$STUB_HOME/repo-$1.json"
+  printf '{"visibility":"public","allow_auto_merge":%s,"default_branch":"main"}\n' "$2" > "$STUB_HOME/repo-$1.json"
 }
 # pr <repo> <number> <head> <author> <title> [draft] [mergeState] [armed] [labels-json] [base]
 # — the head sha is `sha<number>`

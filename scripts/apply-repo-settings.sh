@@ -14,6 +14,7 @@
 #   APPLY=1 WITH_IMMUTABLE=1 ...             # also enable immutable releases on release repos
 #   APPLY=1 WITH_CODEQL_GO=1 ...             # also add CodeQL "go" (build) on GO_REPOS
 #   ONLY=facet APPLY=1 ...                   # limit to one repo (the canary)
+#   NAME_PRIVATE=1 ...                       # name the private repos, which are left out by default because the workflow's log is public
 #
 # Safe baseline (always): delete_branch_on_merge, allow_auto_merge (public repos),
 # required_status_checks.strict=false on a protected main (public repos), private
@@ -72,6 +73,9 @@ SKIP_PROTECTION="${SKIP_PROTECTION-akira-toriyama furrow-usage-example glyph-mon
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$here")"
+# What a line may print about a repo: $label, never $R or $full.
+# shellcheck source=scripts/private-names.sh
+. "$here/private-names.sh" || exit 1
 
 # Tallies across every repo. A fleet-wide run makes hundreds of calls and prints
 # hundreds of lines; without them the operator has to read all of it to notice
@@ -129,7 +133,7 @@ get_file() {
 }
 # unreadable <what> [<consequence>] — report a state this run could not read.
 unreadable() {
-  echo "    unreadable: $1 in $R — ${2:-not touched this run} (transient API failure? rate limit?)"
+  echo "    unreadable: $1 in $label — ${2:-not touched this run} (transient API failure? rate limit?)"
   unread=$((unread + 1))
 }
 
@@ -260,15 +264,18 @@ protection_matched=0     # repos whose commit-lint caller matched
 protection_unmatched=0   # repos whose caller was read and did not match, or that have none
 
 echo "mode: $([ "$APPLY" = 1 ] && echo APPLY || echo DRY-RUN)  token-flip=$WITH_TOKEN_FLIP protection=$WITH_PROTECTION immutable=$WITH_IMMUTABLE codeql-go=$WITH_CODEQL_GO"
+private_hint repo-settings-sync
 echo
 
 for line in "${REPOS[@]}"; do
   R="${line%%$'\t'*}"; VIS="${line##*$'\t'}"
-  in_list "$R" "$EXCLUDE" && { echo "skip(excluded): $R"; continue; }
+  label="$(repo_label "$R" "$VIS")"
+  stderr_for "$label"
+  in_list "$R" "$EXCLUDE" && { echo "skip(excluded): $label"; continue; }
   [ -n "$ONLY" ] && [ "$R" != "$ONLY" ] && continue
   full="$OWNER/$R"
   examined=$((examined + 1))
-  echo "== $R ($VIS) =="
+  echo "== $label ($VIS) =="
 
   # 1) auto-delete head branch on merge
   if cur=$(get_field "repos/$full" '.delete_branch_on_merge'); then
@@ -310,7 +317,7 @@ for line in "${REPOS[@]}"; do
       [ "$cur" = "false" ] || run "required_status_checks.strict=false (checks preserved)" strict \
         gh api -X PATCH "repos/$full/branches/main/protection/required_status_checks" --input - <<<'{"strict":false}'
     elif grep -q 'HTTP 404' "$errf"; then
-      echo "    n/a: required_status_checks.strict (no protected main with required checks in $R)"
+      echo "    n/a: required_status_checks.strict (no protected main with required checks in $label)"
     else
       unreadable "required_status_checks.strict"
     fi
@@ -348,7 +355,7 @@ for line in "${REPOS[@]}"; do
     cs_state=$(printf '%s' "$cs" | jq -r '.state // "?"')
     cs_has_actions=$(printf '%s' "$cs" | jq -e '(.languages // [])|index("actions")' >/dev/null 2>&1 && echo 1 || echo 0)
     if [ "$cs_state" = "configured" ] && [ "$cs_has_actions" = 1 ]; then
-      echo "    ok: code scanning already configured (actions) in $R"
+      echo "    ok: code scanning already configured (actions) in $label"
     elif [ "$cs_state" = "configured" ]; then
       body=$(printf '%s' "$cs" | jq -c '{state:"configured", languages:((.languages // [])+["actions"]|unique)}')
       run "code-scanning: add 'actions' to configured set $(printf '%s' "$cs" | jq -c '.languages')" - \
@@ -358,7 +365,7 @@ for line in "${REPOS[@]}"; do
         gh api -X PATCH "repos/$full/code-scanning/default-setup" \
           --input - <<<'{"state":"configured","languages":["actions"]}'
     elif [ "$cs_state" = "not-configured" ]; then
-      echo "    n/a: code scanning (no 'actions' language detected in $R)"
+      echo "    n/a: code scanning (no 'actions' language detected in $label)"
     else
       unreadable "code scanning default setup"
     fi
@@ -378,19 +385,19 @@ for line in "${REPOS[@]}"; do
   #    NEXT run — never a same-run clobber of the just-set baseline.
   if [ "$WITH_CODEQL_GO" = "1" ] && in_list "$R" "$GO_REPOS"; then
     if [ "$VIS" != "PUBLIC" ]; then
-      echo "    n/a: CodeQL 'go' opt-in ($R is private; needs GH Advanced Security)"
+      echo "    n/a: CodeQL 'go' opt-in (private repo; needs GH Advanced Security)"
     else
       cs=$(gh api "repos/$full/code-scanning/default-setup" 2>/dev/null) || cs='{}'
       cs_state=$(printf '%s' "$cs" | jq -r '.state // "?"')
       cs_has_go=$(printf '%s' "$cs" | jq -e '(.languages // [])|index("go")' >/dev/null 2>&1 && echo 1 || echo 0)
       if [ "$cs_state" = "configured" ] && [ "$cs_has_go" = 1 ]; then
-        echo "    ok: code scanning already analyzes 'go' in $R"
+        echo "    ok: code scanning already analyzes 'go' in $label"
       elif [ "$cs_state" = "configured" ]; then
         body=$(printf '%s' "$cs" | jq -c '{state:"configured", languages:((.languages // [])+["go"]|unique)}')
-        run "code-scanning: add 'go' to configured set $(printf '%s' "$cs" | jq -c '.languages') in $R" - \
+        run "code-scanning: add 'go' to configured set $(printf '%s' "$cs" | jq -c '.languages') in $label" - \
           gh api -X PATCH "repos/$full/code-scanning/default-setup" --input - <<<"$body"
       elif [ "$cs_state" = "not-configured" ]; then
-        echo "    defer: code scanning not configured in $R yet — 'go' lands after the 'actions' baseline settles (re-run)"
+        echo "    defer: code scanning not configured in $label yet — 'go' lands after the 'actions' baseline settles (re-run)"
       else
         unreadable "code scanning default setup (go opt-in)"
       fi
@@ -416,7 +423,7 @@ for line in "${REPOS[@]}"; do
   # 5) default workflow GITHUB_TOKEN -> read (opt-in; skip the unverified ones)
   if [ "$WITH_TOKEN_FLIP" = "1" ]; then
     if in_list "$R" "$SKIP_TOKEN_FLIP"; then
-      echo "    skip(token-flip): $R needs per-workflow permissions verification first"
+      echo "    skip(token-flip): $label needs per-workflow permissions verification first"
     elif cur=$(get_field "repos/$full/actions/permissions/workflow" '.default_workflow_permissions'); then
       [ "$cur" = "read" ] || run "default_workflow_permissions=read, can_approve=false" default_workflow_permissions \
         gh api -X PUT "repos/$full/actions/permissions/workflow" \
@@ -454,7 +461,7 @@ for line in "${REPOS[@]}"; do
   #    private repos as "unreadable" and exited 1 over a state that will never
   #    change.
   if [ "$WITH_PROTECTION" = "1" ] && in_list "$R" "$SKIP_PROTECTION"; then
-    echo "    skip(protection): SKIP_PROTECTION keeps $R without required checks"
+    echo "    skip(protection): SKIP_PROTECTION keeps $label without required checks"
   elif [ "$WITH_PROTECTION" = "1" ] && [ "$VIS" != "PUBLIC" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
     echo "    n/a: branch protection (private repo; branch protection is 403 on this plan)"
   elif [ "$WITH_PROTECTION" = "1" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
@@ -462,7 +469,7 @@ for line in "${REPOS[@]}"; do
       unreadable "commit-lint caller" "branch protection not touched this run"
     elif ! printf '%s' "$cl" | calls "$commit_lint_uses"; then
       protection_unmatched=$((protection_unmatched + 1))
-      echo "    skip(protection): no commit-lint caller in $R"
+      echo "    skip(protection): no commit-lint caller in $label"
     else
       protection_matched=$((protection_matched + 1))
       wants="lint / lint"
@@ -478,7 +485,7 @@ swift-latest / swift-latest'
           fi
         done <<<"$probed"
       else
-        echo "    warn: cannot read check-runs on $R@HEAD — 'build', 'bite / bite' and 'swift-latest / swift-latest' not considered this run (the next run heals)"
+        echo "    warn: cannot read check-runs on $label@HEAD — 'build', 'bite / bite' and 'swift-latest / swift-latest' not considered this run (the next run heals)"
       fi
       # A check of $pr_checks is required where the default branch carries the
       # fleet's caller for it. These checks run on pull requests alone, so HEAD
@@ -509,7 +516,7 @@ swift-latest / swift-latest'
       while IFS= read -r w; do
         [ -n "$w" ] || continue
         if printf '%s\n' "$held" | grep -qxF "$w"; then
-          echo "    ok: a ruleset already requires '$w' in $R"
+          echo "    ok: a ruleset already requires '$w' in $label"
         else
           need="$need$w
 "
@@ -571,6 +578,7 @@ swift-latest / swift-latest'
     fi
   fi
 done
+stderr_for ""
 
 echo
 if [ "$APPLY" = "1" ]; then

@@ -46,7 +46,7 @@ on:
         type: boolean
         default: true
       only-repo:
-        description: Limit to a single repo name (optional).
+        description: Limit to a single repo name (optional). The public log shows it, so never a private repo.
         type: string
         default: ''
   # Merging a canonical to main is the deploy: the apply runs on the push that
@@ -126,7 +126,7 @@ jobs:
           # green (zizmor 1.26.1 + this config); new repos are onboarded clean.
           # version-preview (t-a0eq) is fleet-wide on the same pre-audit discipline: all
           # 29 targets were surveyed first, and glyph v0.4.1 carries the release-floor
-          # guard that keeps the 11 tagless ones (projects: 1867 commits) from paying
+          # guard that keeps the 11 tagless ones (one holds 1867 commits) from paying
           # an API round-trip per commit. It comments only where PRs are opened. Its
           # dest is version-preview.yml, NOT pr-verdict.yml — see the collision guard.
           # dependabot.yml is NOT in this list — it is ASSEMBLED per repo inside
@@ -164,8 +164,8 @@ jobs:
           # for Claude (docs/prose-lint.md). They go to the repos with a root
           # CLAUDE.md. On 2026-12-22 the only repos that held such a document
           # without one were cli-tui-monorepo-trial and -2, in English.
-          # claude-memory holds none, and it has a textlint.yml of its own at
-          # the caller's dest (t-v4p9).
+          # One more repo without one has a textlint.yml of its own at the
+          # caller's dest (t-v4p9).
           MANIFEST="fleet/task-lane.yml:.github/workflows/task-lane.yml fleet/commit-lint.yml:.github/workflows/commit-lint.yml fleet/taplo.yml:.github/workflows/taplo.yml fleet/zizmor.yml:.github/workflows/zizmor.yml fleet/zizmor-config.yml:.github/zizmor.yml fleet/actionlint.yml:.github/workflows/actionlint.yml fleet/version-preview.yml:.github/workflows/version-preview.yml fleet/commit-convention.md:docs/commit-convention.md fleet/repo-policy.yml:.github/workflows/repo-policy.yml fleet/repin-vendorhash.sh:scripts/repin-vendorhash.sh:flake.nix+go.sum fleet/swift-latest.yml:.github/workflows/swift-latest.yml:Package.swift fleet/stop.sh:stop.sh:app.vars fleet/setup-signing-cert.sh:setup-signing-cert.sh:app.vars fleet/package.sh:package.sh:app.vars+Info.plist fleet/vale.yml:.github/workflows/vale.yml fleet/vale.ini:.vale.ini fleet/vale-spelling.yml:.github/vale/Fleet/Spelling.yml fleet/vale-sentence-length.yml:.github/vale/Fleet/SentenceLength.yml fleet/vale-accept.txt:.github/vale/config/vocabularies/Repo/fleet/accept.txt fleet/review-gate.yml:.github/workflows/review-gate.yml fleet/textlint.yml:.github/workflows/textlint.yml:CLAUDE.md fleet/textlint-config.yml:.github/textlint.yml:CLAUDE.md"
 
           # PRUNE: paths to DELETE from every target repo if present — how a canonical
@@ -241,7 +241,7 @@ jobs:
           # The Vale set (t-4a9x) waits in three repos whose committed
           # Markdown still has findings: zmk-vfx-lantern
           # (t-g0fv), canon (t-e4cp) and zmk-vfx-beacon (t-3rdj), all on the
-          # furrow board in akira-toriyama/projects.
+          # furrow board.
           HOLD="zmk-vfx-lantern:fleet/vale* canon:fleet/vale* zmk-vfx-beacon:fleet/vale*"
 
           # The read-back step re-checks these same lists; hand it the ONE
@@ -277,8 +277,11 @@ jobs:
           done
 
           mapfile -t REPOS < <(gh repo list "$OWNER" --no-archived --source --limit 200 \
-            --json name,isFork -q '.[] | select(.isFork==false) | .name' | sort)
+            --json name,isFork,visibility -q '.[] | select(.isFork==false) | .name + "\t" + .visibility' | sort)
           echo "candidate repos: ${#REPOS[@]}"
+          # shellcheck source=/dev/null
+          . scripts/private-names.sh
+          private_hint fleet-sync
           # A transient gh/API failure inside the process substitution can't trip
           # set -e, so guard the result. This catches an EMPTY list only — a
           # truncated one (say a single repo) still passes and quietly no-ops the
@@ -298,10 +301,15 @@ jobs:
           # lie this split exists to end: failed > 0 now fails the job.
           queued=0 applied=0 pending=0 failed=0 secrets_set=0
           mkdir -p "$RUNNER_TEMP/assembled"
-          for repo in "${REPOS[@]}"; do
-            case " $EXCLUDE " in *" $repo "*) echo "skip(excluded): $repo"; continue;; esac
-            if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
+          for line in "${REPOS[@]}"; do
+            repo="${line%%$'\t'*}"
             full="$OWNER/$repo"
+            # Everything printed about a repo goes by $label, and what gh says
+            # about it through unless_private (scripts/private-names.sh).
+            label="$(repo_label "$full" "${line##*$'\t'}")"
+            stderr_for "$label"
+            case " $EXCLUDE " in *" $repo "*) echo "skip(excluded): $label"; continue;; esac
+            if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
 
             # dependabot.yml is ASSEMBLED per repo: the base (github-actions only)
             # plus one fleet/dependabot.d/ block per package ecosystem whose ROOT
@@ -325,7 +333,7 @@ jobs:
               if gh api "repos/$full/contents/$manifest" >/dev/null 2>"$probe_err"; then
                 cat "fleet/dependabot.d/$eco.yml" >> "$dep_src"
               elif ! grep -q 'HTTP 404' "$probe_err"; then
-                echo "::warning::fleet: dependabot probe failed for $full $manifest (skipping dependabot.yml for this repo this run): $(head -c 200 "$probe_err")"
+                echo "::warning::fleet: dependabot probe failed for $label $manifest (skipping dependabot.yml for this repo this run): $(unless_private "$label" "$(cat "$probe_err")")"
                 dep_ok=false
                 failed=$((failed + 1))
                 break
@@ -361,7 +369,7 @@ jobs:
             for pair in $MANIFEST $dep_pair; do
               IFS=: read -r src dest probe <<<"$pair"
               if bash scripts/fleet-held.sh "$HOLD" "$repo" "$src"; then
-                echo "hold: $full $dest"; continue
+                echo "hold: $label $dest"; continue
               fi
               # A probed entry ships only where EVERY probe path exists at the
               # target's root. 404 is the normal "not this repo"; any other
@@ -372,9 +380,9 @@ jobs:
                 probe_err="$RUNNER_TEMP/manifest-probe.err"
                 if ! gh api "repos/$full/contents/$p" >/dev/null 2>"$probe_err"; then
                   if grep -q 'HTTP 404' "$probe_err"; then
-                    echo "skip(no-$p): $full $dest"; owed=false; break
+                    echo "skip(no-$p): $label $dest"; owed=false; break
                   fi
-                  echo "::warning::fleet: probe $p failed for $full (skipping $dest this run): $(head -c 200 "$probe_err")"
+                  echo "::warning::fleet: probe $p failed for $label (skipping $dest this run): $(unless_private "$label" "$(cat "$probe_err")")"
                   failed=$((failed + 1)); owed=error; break
                 fi
               done
@@ -383,15 +391,15 @@ jobs:
                 holds_rc=0
                 differs="$(printf '%s' "$remote_json" | bash scripts/fleet-file-mode.sh holds "$src" "$held_tree" "$dest")" || holds_rc=$?
                 if [ "$holds_rc" -eq 0 ]; then
-                  echo "ok(up-to-date): $full $dest"
+                  echo "ok(up-to-date): $label $dest"
                   continue
                 elif [ "$holds_rc" -ne 3 ]; then
-                  echo "::warning::fleet: cannot tell whether $full holds $dest (skipping it this run)"
+                  echo "::warning::fleet: cannot tell whether $label holds $dest (skipping it this run)"
                   failed=$((failed + 1)); continue
                 fi
-                case "$differs" in mode*) echo "mode-differs: $full $dest — $differs" ;; esac
+                case "$differs" in mode*) echo "mode-differs: $label $dest — $differs" ;; esac
               fi
-              echo "needs-sync: $full $dest"
+              echo "needs-sync: $label $dest"
               queued=$((queued + 1))
               [ "$DRY" = "true" ] && continue
               # The bundle script and the fallback below take `src:dest` — the
@@ -406,23 +414,23 @@ jobs:
             fallback_pairs=()
             if [ "${#changed_pairs[@]}" -gt 0 ]; then
               if ! db="$(gh api "repos/$full" --jq .default_branch)"; then
-                echo "::warning::fleet: cannot read default branch for $full; skipping its ${#changed_pairs[@]} changed file(s)"
+                echo "::warning::fleet: cannot read default branch for $label; skipping its ${#changed_pairs[@]} changed file(s)"
                 failed=$((failed + ${#changed_pairs[@]}))
               else
                 bundle_rc=0
                 out="$(bash scripts/fleet-commit-bundle.sh "$full" "$db" "${changed_pairs[@]}")" || bundle_rc=$?
                 if [ "$bundle_rc" -eq 0 ]; then
-                  echo "synced(one push): $full — $out"
+                  echo "synced(one push): $label — $out"
                   applied=$((applied + ${#changed_pairs[@]}))
                 elif [ "$bundle_rc" -eq 3 ]; then
                   # Protected default branch: land each file as a PR, exactly as
                   # the Contents-API path did. PR branches fire no release run,
                   # so bundling buys nothing there, and the per-file branches
                   # keep their names (pr-exists dedup depends on them).
-                  echo "direct push rejected for $full — landing each file as a PR"
+                  echo "direct push rejected for $label — landing each file as a PR"
                   fallback_pairs=("${changed_pairs[@]}")
                 else
-                  echo "::warning::fleet: bundled commit failed for $full; skipping its ${#changed_pairs[@]} changed file(s) this run"
+                  echo "::warning::fleet: bundled commit failed for $label; skipping its ${#changed_pairs[@]} changed file(s) this run"
                   failed=$((failed + ${#changed_pairs[@]}))
                 fi
               fi
@@ -436,9 +444,9 @@ jobs:
               branch="fleet-sync/${destbase%.*}"
               if ! gh api "repos/$full/git/ref/heads/$branch" >/dev/null 2>/dev/null; then
                 bsha="$(gh api "repos/$full/git/ref/heads/$db" --jq .object.sha)" \
-                  || { echo "::warning::fleet: cannot read $db tip for $full; skipping $dest"; failed=$((failed + 1)); continue; }
+                  || { echo "::warning::fleet: cannot read $db tip for $label; skipping $dest"; failed=$((failed + 1)); continue; }
                 gh api -X POST "repos/$full/git/refs" -f "ref=refs/heads/$branch" -f "sha=$bsha" >/dev/null \
-                  || { echo "::warning::fleet: cannot create branch $branch on $full; skipping $dest"; failed=$((failed + 1)); continue; }
+                  || { echo "::warning::fleet: cannot create branch $branch on $label; skipping $dest"; failed=$((failed + 1)); continue; }
               fi
               # A write commits whatever it is handed, identical bytes included, so
               # a re-run must skip a branch that already holds the canonical — its
@@ -456,11 +464,11 @@ jobs:
                 if [ "$holds_rc" -eq 0 ]; then
                   need_write=0
                 elif [ "$holds_rc" -ne 3 ]; then
-                  echo "::warning::fleet: cannot tell whether $full@$branch holds $dest; skipping"
+                  echo "::warning::fleet: cannot tell whether $label@$branch holds $dest; skipping"
                   failed=$((failed + 1)); continue
                 fi
               elif ! grep -q 'HTTP 404' "$berr"; then
-                echo "::warning::fleet: cannot read $dest on $full@$branch; skipping: $(head -c 200 "$berr")"
+                echo "::warning::fleet: cannot read $dest on $label@$branch; skipping: $(unless_private "$label" "$(cat "$berr")")"
                 failed=$((failed + 1)); continue
               fi
               if [ "$need_write" = 1 ]; then
@@ -470,7 +478,7 @@ jobs:
                 # and single-file subject the PUT did; the committer is the [bot]
                 # as well, where the PUT's was the PAT user.
                 bash scripts/fleet-commit-bundle.sh "$full" "$branch" "$src:$dest" >/dev/null \
-                  || { echo "::warning::fleet: cannot write $dest on $full@$branch; skipping"; failed=$((failed + 1)); continue; }
+                  || { echo "::warning::fleet: cannot write $dest on $label@$branch; skipping"; failed=$((failed + 1)); continue; }
               fi
               # `gh pr create` exits non-zero BOTH when a PR already exists and on a
               # real failure; capture stderr so a genuine error isn't logged as the
@@ -478,12 +486,12 @@ jobs:
               if pr_err="$(gh pr create --repo "$full" --base "$db" --head "$branch" \
                    --title ":wrench:(fleet)= sync $dest" \
                    --body "Automated standard-file sync from akira-toriyama/.github (fleet-sync). The default branch is protected, so this lands as a PR." 2>&1)"; then
-                echo "pr-opened: $full $dest"
+                echo "pr-opened: $label $dest"
                 pending=$((pending + 1))
               else
                 case "$pr_err" in
-                  *"already exists"*) echo "pr-exists: $full $dest"; pending=$((pending + 1)) ;;
-                  *) echo "::warning::fleet: pr-create failed for $full $dest: $pr_err"; failed=$((failed + 1)) ;;
+                  *"already exists"*) echo "pr-exists: $label $dest"; pending=$((pending + 1)) ;;
+                  *) echo "::warning::fleet: pr-create failed for $label $dest: $(unless_private "$label" "$pr_err")"; failed=$((failed + 1)) ;;
                 esac
               fi
             done
@@ -504,13 +512,13 @@ jobs:
               reusable_rc=0
               printf '%s' "$dead_json" | jq -r '.content // empty' | bash scripts/contents-has.sh workflow_call || reusable_rc=$?
               if [ "$reusable_rc" -eq 0 ]; then
-                echo "skip(reusable): $full $dead defines a reusable — not a caller; refusing to prune"
+                echo "skip(reusable): $label $dead defines a reusable — not a caller; refusing to prune"
                 continue
               elif [ "$reusable_rc" -ne 1 ]; then
-                echo "::warning::fleet: could not read $full $dead to tell a caller from a reusable — not pruning it this run"
+                echo "::warning::fleet: could not read $label $dead to tell a caller from a reusable — not pruning it this run"
                 continue
               fi
-              echo "needs-prune: $full $dead"
+              echo "needs-prune: $label $dead"
               queued=$((queued + 1))
               [ "$DRY" = "true" ] && continue
               dead_sha="$(printf '%s' "$dead_json" | jq -r '.sha')"
@@ -527,22 +535,22 @@ jobs:
                 -f "author[email]=348354577+hub-fleet-sync[bot]@users.noreply.github.com"
                 -f "sha=$dead_sha")
               if gh api "${dargs[@]}" >/dev/null 2>/dev/null; then
-                echo "pruned: $full $dead"
+                echo "pruned: $label $dead"
                 applied=$((applied + 1))
                 continue
               fi
               # Protected default branch: land the deletion as a PR, mirroring the
               # sync path's fallback. Per-repo failures warn and carry on.
-              echo "direct delete rejected for $full $dead — using a PR"
+              echo "direct delete rejected for $label $dead — using a PR"
               db="$(gh api "repos/$full" --jq .default_branch)" \
-                || { echo "::warning::fleet: cannot read default branch for $full; skipping prune of $dead"; failed=$((failed + 1)); continue; }
+                || { echo "::warning::fleet: cannot read default branch for $label; skipping prune of $dead"; failed=$((failed + 1)); continue; }
               deadbase="$(basename "$dead")"
               branch="fleet-sync/prune-${deadbase%.*}"
               if ! gh api "repos/$full/git/ref/heads/$branch" >/dev/null 2>/dev/null; then
                 bsha="$(gh api "repos/$full/git/ref/heads/$db" --jq .object.sha)" \
-                  || { echo "::warning::fleet: cannot read $db tip for $full; skipping prune of $dead"; failed=$((failed + 1)); continue; }
+                  || { echo "::warning::fleet: cannot read $db tip for $label; skipping prune of $dead"; failed=$((failed + 1)); continue; }
                 gh api -X POST "repos/$full/git/refs" -f "ref=refs/heads/$branch" -f "sha=$bsha" >/dev/null \
-                  || { echo "::warning::fleet: cannot create branch $branch on $full; skipping prune of $dead"; failed=$((failed + 1)); continue; }
+                  || { echo "::warning::fleet: cannot create branch $branch on $label; skipping prune of $dead"; failed=$((failed + 1)); continue; }
               fi
               # Only delete on the branch if it is still there (a re-run must not fail
               # on an already-pruned branch).
@@ -552,17 +560,17 @@ jobs:
                   -f "author[name]=hub-fleet-sync[bot]" \
                   -f "author[email]=348354577+hub-fleet-sync[bot]@users.noreply.github.com" \
                   -f "sha=$(printf '%s' "$bjson" | jq -r '.sha')" -f "branch=$branch" >/dev/null \
-                  || { echo "::warning::fleet: cannot delete $dead on $full@$branch; skipping"; failed=$((failed + 1)); continue; }
+                  || { echo "::warning::fleet: cannot delete $dead on $label@$branch; skipping"; failed=$((failed + 1)); continue; }
               fi
               if pr_err="$(gh pr create --repo "$full" --base "$db" --head "$branch" \
                    --title ":fire:(fleet)= drop retired $dead" \
                    --body "Automated retirement of a standard file from akira-toriyama/.github (fleet-sync). The default branch is protected, so this lands as a PR." 2>&1)"; then
-                echo "prune-pr-opened: $full $dead"
+                echo "prune-pr-opened: $label $dead"
                 pending=$((pending + 1))
               else
                 case "$pr_err" in
-                  *"already exists"*) echo "prune-pr-exists: $full $dead"; pending=$((pending + 1)) ;;
-                  *) echo "::warning::fleet: prune pr-create failed for $full $dead: $pr_err"; failed=$((failed + 1)) ;;
+                  *"already exists"*) echo "prune-pr-exists: $label $dead"; pending=$((pending + 1)) ;;
+                  *) echo "::warning::fleet: prune pr-create failed for $label $dead: $(unless_private "$label" "$pr_err")"; failed=$((failed + 1)) ;;
                 esac
               fi
             done
@@ -575,17 +583,17 @@ jobs:
             #    secret waits for the next run after that PR merges. This only gates
             #    NEW fan-out; it does not prune an already-set secret.
             if [ -z "${WRITE_PAT:-}" ]; then
-              echo "::warning::PROJECTS_WRITE_PAT not set on .github; skipping secret fan-out for $full"
+              echo "::warning::PROJECTS_WRITE_PAT not set on .github; skipping secret fan-out for $label"
             elif ! gh api "repos/$full/contents/.github/workflows/task-lane.yml" >/dev/null 2>/dev/null; then
-              echo "skip-secret(no task-lane stub on default branch): $full"
+              echo "skip-secret(no task-lane stub on default branch): $label"
             elif [ "$DRY" = "true" ]; then
-              echo "would-set-secrets: $full (PROJECTS_WRITE_PAT)"
+              echo "would-set-secrets: $label (PROJECTS_WRITE_PAT)"
             else
-              if printf '%s' "$WRITE_PAT" | gh secret set PROJECTS_WRITE_PAT --repo "$full"; then
-                echo "secrets-set: $full"
+              if printf '%s' "$WRITE_PAT" | gh secret set PROJECTS_WRITE_PAT --repo "$full" >/dev/null; then
+                echo "secrets-set: $label"
                 secrets_set=$((secrets_set + 1))
               else
-                echo "::warning::fleet: secret fan-out failed for $full"
+                echo "::warning::fleet: secret fan-out failed for $label"
                 failed=$((failed + 1))
               fi
             fi
@@ -621,29 +629,31 @@ jobs:
                     tap_consumer=true
                     break
                   elif [ "$consumer_rc" -ne 1 ]; then
-                    echo "::warning::fleet: tap-gate could not decode $full $wf (treated as non-consumer this run)"
+                    echo "::warning::fleet: tap-gate could not decode $label $wf (treated as non-consumer this run)"
                   fi
                 elif ! grep -q 'HTTP 404' "$gate_err"; then
-                  echo "::warning::fleet: tap-gate read failed for $full $wf (treated as non-consumer this run): $(head -c 200 "$gate_err")"
+                  echo "::warning::fleet: tap-gate read failed for $label $wf (treated as non-consumer this run): $(unless_private "$label" "$(cat "$gate_err")")"
                 fi
               done
             fi
             if [ -z "${TAP_KEY:-}" ]; then
-              echo "::warning::HOMEBREW_TAP_DEPLOY_KEY not set on .github; skipping its fan-out for $full"
+              echo "::warning::HOMEBREW_TAP_DEPLOY_KEY not set on .github; skipping its fan-out for $label"
             elif [ "$tap_consumer" != "true" ]; then
-              echo "skip-tap-secret(no HOMEBREW_TAP_DEPLOY_KEY consumer in release-channel workflows): $full"
+              echo "skip-tap-secret(no HOMEBREW_TAP_DEPLOY_KEY consumer in release-channel workflows): $label"
             elif [ "$DRY" = "true" ]; then
-              echo "would-set-secrets: $full (HOMEBREW_TAP_DEPLOY_KEY)"
+              echo "would-set-secrets: $label (HOMEBREW_TAP_DEPLOY_KEY)"
             else
-              if printf '%s' "$TAP_KEY" | gh secret set HOMEBREW_TAP_DEPLOY_KEY --repo "$full"; then
-                echo "tap-secret-set: $full (HOMEBREW_TAP_DEPLOY_KEY)"
+              if printf '%s' "$TAP_KEY" | gh secret set HOMEBREW_TAP_DEPLOY_KEY --repo "$full" >/dev/null; then
+                echo "tap-secret-set: $label (HOMEBREW_TAP_DEPLOY_KEY)"
                 secrets_set=$((secrets_set + 1))
               else
-                echo "::warning::fleet: tap-secret fan-out failed for $full (HOMEBREW_TAP_DEPLOY_KEY)"
+                echo "::warning::fleet: tap-secret fan-out failed for $label (HOMEBREW_TAP_DEPLOY_KEY)"
                 failed=$((failed + 1))
               fi
             fi
           done
+
+          stderr_for ""
 
           echo "done: queued=$queued applied=$applied pending(pr)=$pending failed=$failed secrets-set=$secrets_set; dry-run=$DRY across ${#REPOS[@]} repo(s)"
 
@@ -722,14 +732,19 @@ jobs:
           record() { jq -cn --arg repo "$1" --arg dest "$2" --arg state "$3" '{repo: $repo, dest: $dest, state: $state}' >> "$RESULTS"; }
 
           mapfile -t REPOS < <(gh repo list "$OWNER" --no-archived --source --limit 200 \
-            --json name,isFork -q '.[] | select(.isFork==false) | .name' | sort)
+            --json name,isFork,visibility -q '.[] | select(.isFork==false) | .name + "\t" + .visibility' | sort)
           [ "${#REPOS[@]}" -ge 1 ] || { echo "::error::read-back: empty repo list from gh repo list — cannot verify anything."; exit 1; }
 
           ok=0; pending=0; stale=0; unreadable=0; na=0; held=0; audited=0
-          for repo in "${REPOS[@]}"; do
+          # shellcheck source=/dev/null
+          . scripts/private-names.sh
+          for line in "${REPOS[@]}"; do
+            repo="${line%%$'\t'*}"
             case " $EXCLUDE " in *" $repo "*) continue;; esac
             if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
             full="$OWNER/$repo"
+            label="$(repo_label "$full" "${line##*$'\t'}")"
+            stderr_for "$label"
             audited=$((audited + 1))
 
             # dependabot.yml is per-repo assembled; the sync step left this
@@ -740,7 +755,7 @@ jobs:
             if [ -f "$RUNNER_TEMP/assembled/$repo.yml" ]; then
               dep_pair="$RUNNER_TEMP/assembled/$repo.yml:.github/dependabot.yml"
             else
-              echo "note: $full dependabot.yml not verified (assembly was skipped this run)"
+              echo "note: $label dependabot.yml not verified (assembly was skipped this run)"
             fi
 
             # The mode half of "holds the canonical", read once per repo (the
@@ -766,7 +781,7 @@ jobs:
                     record "$full" "$dest" "not-applicable"
                     na=$((na + 1)); owed=false; break
                   fi
-                  echo "::error::read-back: cannot probe $full $p — cannot tell whether $dest is owed: $(head -c 200 "$err")"
+                  echo "::error::read-back: cannot probe $label $p — cannot tell whether $dest is owed: $(unless_private "$label" "$(cat "$err")")"
                   record "$full" "$dest" "unreadable"
                   unreadable=$((unreadable + 1)); owed=error; break
                 fi
@@ -779,13 +794,13 @@ jobs:
                   record "$full" "$dest" "ok"
                   ok=$((ok + 1)); continue
                 elif [ "$holds_rc" -ne 3 ]; then
-                  echo "::error::read-back: cannot tell whether $full holds $dest — cannot confirm it was distributed"
+                  echo "::error::read-back: cannot tell whether $label holds $dest — cannot confirm it was distributed"
                   record "$full" "$dest" "unreadable"
                   unreadable=$((unreadable + 1)); continue
                 fi
-                echo "read-back: $full $dest — $differs"
+                echo "read-back: $label $dest — $differs"
               elif ! grep -q 'HTTP 404' "$err"; then
-                echo "::error::read-back: cannot read $full $dest — cannot confirm it was distributed: $(head -c 200 "$err")"
+                echo "::error::read-back: cannot read $label $dest — cannot confirm it was distributed: $(unless_private "$label" "$(cat "$err")")"
                 record "$full" "$dest" "unreadable"
                 unreadable=$((unreadable + 1)); continue
               fi
@@ -800,11 +815,11 @@ jobs:
                  && gh api "repos/$full/git/trees/$btip?recursive=1" > "$branch_tree" 2>/dev/null \
                  && printf '%s' "$bjson" | bash scripts/fleet-file-mode.sh holds "$src" "$branch_tree" "$dest" >/dev/null 2>&1 \
                  && [ -n "$(gh pr list --repo "$full" --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
-                echo "pending(pr-open): $full $dest"
+                echo "pending(pr-open): $label $dest"
                 record "$full" "$dest" "pending-pr"
                 pending=$((pending + 1)); continue
               fi
-              echo "::error::read-back: $full $dest is STALE after an apply run — the write did not land and no open PR carries it"
+              echo "::error::read-back: $label $dest is STALE after an apply run — the write did not land and no open PR carries it"
               record "$full" "$dest" "stale"
               stale=$((stale + 1))
             done
@@ -820,7 +835,7 @@ jobs:
                   record "$full" "$dead" "prune-skipped-reusable"
                   ok=$((ok + 1)); continue
                 elif [ "$reusable_rc" -ne 1 ]; then
-                  echo "::error::read-back: cannot decode $full $dead to tell a caller from a reusable"
+                  echo "::error::read-back: cannot decode $label $dead to tell a caller from a reusable"
                   record "$full" "$dead" "prune-unreadable"
                   unreadable=$((unreadable + 1)); continue
                 fi
@@ -828,15 +843,15 @@ jobs:
                 branch="fleet-sync/prune-${deadbase%.*}"
                 if ! gh api "repos/$full/contents/$dead?ref=$branch" >/dev/null 2>&1 \
                    && [ -n "$(gh pr list --repo "$full" --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
-                  echo "pending(prune-pr-open): $full $dead"
+                  echo "pending(prune-pr-open): $label $dead"
                   record "$full" "$dead" "prune-pending-pr"
                   pending=$((pending + 1)); continue
                 fi
-                echo "::error::read-back: $full still carries retired $dead after an apply run"
+                echo "::error::read-back: $label still carries retired $dead after an apply run"
                 record "$full" "$dead" "prune-stale"
                 stale=$((stale + 1))
               elif ! grep -q 'HTTP 404' "$err"; then
-                echo "::error::read-back: cannot read $full $dead: $(head -c 200 "$err")"
+                echo "::error::read-back: cannot read $label $dead: $(unless_private "$label" "$(cat "$err")")"
                 record "$full" "$dead" "prune-unreadable"
                 unreadable=$((unreadable + 1))
               else
@@ -845,6 +860,8 @@ jobs:
               fi
             done
           done
+
+          stderr_for ""
 
           echo "read-back: $audited repo(s) verified / ${#REPOS[@]} listed; $ok ok, $pending pending(pr), $stale stale, $unreadable unreadable, $na not-applicable, $held held"
           {

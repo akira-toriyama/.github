@@ -27,11 +27,11 @@ fails=0
 stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/go-toolchain-bump-test.XXXXXX")" || exit 1
 trap 'rm -rf "$stub_dir"' EXIT
 
-# The script finds its two helpers beside itself, so it runs from a sandbox:
-# the real orchestrator and the real rewriter, copied, and a stub lander.
+# The script finds its helpers beside itself, so it runs from a sandbox: the
+# real orchestrator, rewriter and private-names.sh, copied, and a stub lander.
 sandbox="$stub_dir/scripts"
 mkdir -p "$sandbox"
-cp "$script" "$root/scripts/go-toolchain-rewrite.sh" "$sandbox/"
+cp "$script" "$root/scripts/go-toolchain-rewrite.sh" "$root/scripts/private-names.sh" "$sandbox/"
 
 # The stub lander appends its arguments to $STUB_HOME/land.log (one line per
 # call, the message's newlines shown as \n), keeps the file it was handed as
@@ -179,7 +179,7 @@ fresh() {
 repo() {
   local n="$1" db="${2:-main}" fork="${3:-false}"
   jq --arg n "$n" --arg db "$db" --argjson fork "$fork" \
-    '. + [{name: $n, isFork: $fork, defaultBranchRef: {name: $db}}]' "$STUB_HOME/repos.json" > "$STUB_HOME/repos.tmp" \
+    '. + [{name: $n, visibility: "PUBLIC", isFork: $fork, defaultBranchRef: {name: $db}}]' "$STUB_HOME/repos.json" > "$STUB_HOME/repos.tmp" \
     && mv "$STUB_HOME/repos.tmp" "$STUB_HOME/repos.json"
   printf 'tip0%s00000000000000' "$n" > "$STUB_HOME/tip-$n"
 }

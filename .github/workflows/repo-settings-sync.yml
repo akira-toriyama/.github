@@ -52,7 +52,7 @@ on:
         type: boolean
         default: true
       only-repo:
-        description: Limit to a single repo name (optional).
+        description: Limit to a single repo name (optional). The public log shows it, so never a private repo.
         type: string
         default: ''
   # Merging a change to the script IS the deploy (the fleet-sync shape, t-7t07).

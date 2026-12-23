@@ -6,6 +6,8 @@
 #   usage:  fleet-repin.sh <owner> [only-repo]
 #   env:    APPLY=1 writes; anything else is a dry run that reads everything and
 #           writes nothing (the fleet-sync shape: dispatch defaults to dry)
+#           NAME_PRIVATE=1 prints the names and the pull request titles of private
+#           repositories, which are left out by default (scripts/private-names.sh)
 #   stdout: one line per pull request the run had an opinion on —
 #             repinned / would-repin / already-repinned / unchanged / held /
 #             skipped(no-go.sum) / skipped(no-flake) / skipped(no-vendorhash) /
@@ -68,13 +70,20 @@ repinned=0 would_repin=0 already=0 unchanged=0 held=0 skipped=0 failed=0 nrepos=
 fail() { echo "::error::fleet-repin: failed: $1"; failed=$((failed + 1)); }
 skip() { echo "skipped($1): $2"; skipped=$((skipped + 1)); }
 
+# What a line may print about a repo: $label for its name, and text it did not
+# write itself (a title, a branch, gh's words) through unless_private.
+# shellcheck source=scripts/private-names.sh
+. "$(dirname "${BASH_SOURCE[0]}")/private-names.sh" || exit 1
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 if [ -n "$only" ]; then
-  repos="$only"
+  # A repo whose visibility cannot be read counts as private.
+  visibility="$(gh api "repos/$owner/$only" --jq '.visibility // "" | ascii_upcase' 2>/dev/null)" || visibility=""
+  repos="$only"$'\t'"$visibility"
 else
-  repos="$(gh repo list "$owner" --no-archived --source --limit 200 --json name --jq '.[].name' 2>/dev/null | sort)" \
+  repos="$(gh repo list "$owner" --no-archived --source --limit 200 --json name,visibility --jq '.[] | [.name, .visibility] | @tsv' 2>/dev/null | sort)" \
     || { echo "::error::fleet-repin: cannot list $owner's repositories" >&2; exit 1; }
   [ -n "$repos" ] || { echo "::error::fleet-repin: the repository list is empty — refusing to call that a fleet run" >&2; exit 1; }
 fi
@@ -85,38 +94,43 @@ candidates='[.[] | select(.headRefName | startswith("dependabot/go_modules/"))] 
 
 # The pull list is read on fd 3 and the repo list on fd 4: gh inside the loops
 # must not eat the loops' own stdin.
-while IFS= read -r -u 4 name; do
+private_hint fleet-repin
+while IFS=$'\t' read -r -u 4 name visibility; do
   [ -n "$name" ] || continue
   nrepos=$((nrepos + 1))
   full="$owner/$name"
+  label="$(repo_label "$full" "$visibility")"
+  stderr_for "$label"
 
   if ! prs="$(gh pr list --repo "$full" --state open --limit 50 \
         --json number,title,headRefName,baseRefName,author,labels,isDraft,mergeStateStatus \
         --jq "$candidates" 2>/dev/null </dev/null)"; then
-    fail "$full cannot list its open pull requests"; continue
+    fail "$label cannot list its open pull requests"; continue
   fi
   [ -n "$prs" ] || continue
 
   if ! db="$(gh api "repos/$full" --jq .default_branch 2>/dev/null </dev/null)"; then
-    fail "$full cannot read the repository settings"; continue
+    fail "$label cannot read the repository settings"; continue
   fi
 
   while IFS=$'\t' read -r -u 3 num head base author draft ms hold title; do
-    tag="$full#$num"
+    tag="$label#$num"
+    shown="$(unless_private "$label" "$title" 300)"
+    shown_head="$(unless_private "$label" "$head")"
 
-    if [ "$draft" = "true" ]; then echo "held: $tag draft — $title"; held=$((held + 1)); continue; fi
-    if [ "$hold" = "true" ]; then echo "held: $tag label hold — $title"; held=$((held + 1)); continue; fi
+    if [ "$draft" = "true" ]; then echo "held: $tag draft — $shown"; held=$((held + 1)); continue; fi
+    if [ "$hold" = "true" ]; then echo "held: $tag label hold — $shown"; held=$((held + 1)); continue; fi
     case "$author" in app/dependabot|dependabot|"dependabot[bot]") ;;
-      *) echo "held: $tag author $author is not dependabot — $title"; held=$((held + 1)); continue ;;
+      *) echo "held: $tag author $author is not dependabot — $shown"; held=$((held + 1)); continue ;;
     esac
-    if [ "$base" != "$db" ]; then echo "held: $tag base $base is not the default branch $db — $title"; held=$((held + 1)); continue; fi
-    if [ "$ms" = "DIRTY" ]; then echo "held: $tag merge conflict (dependabot rebases its own) — $title"; held=$((held + 1)); continue; fi
+    if [ "$base" != "$db" ]; then echo "held: $tag base $base is not the default branch $db — $shown"; held=$((held + 1)); continue; fi
+    if [ "$ms" = "DIRTY" ]; then echo "held: $tag merge conflict (dependabot rebases its own) — $shown"; held=$((held + 1)); continue; fi
 
     if ! files="$(gh api "repos/$full/pulls/$num/files" --paginate --jq '.[].filename' 2>/dev/null </dev/null)"; then
-      fail "$tag cannot read its changed files — $title"; continue
+      fail "$tag cannot read its changed files — $shown"; continue
     fi
-    if ! printf '%s\n' "$files" | grep -qx 'go.sum'; then skip no-go.sum "$tag the bump leaves go.sum alone — $title"; continue; fi
-    if printf '%s\n' "$files" | grep -qx 'flake.nix'; then echo "already-repinned: $tag — $title"; already=$((already + 1)); continue; fi
+    if ! printf '%s\n' "$files" | grep -qx 'go.sum'; then skip no-go.sum "$tag the bump leaves go.sum alone — $shown"; continue; fi
+    if printf '%s\n' "$files" | grep -qx 'flake.nix'; then echo "already-repinned: $tag — $shown"; already=$((already + 1)); continue; fi
 
     # The head's flake.nix: its blob sha is what the write below names, so the
     # write refuses a branch that moved between this read and the PUT.
@@ -128,34 +142,34 @@ while IFS= read -r -u 4 name; do
       pins_rc=0
       printf '%s' "$flake_json" | jq -r '.content // empty' | bash "$(dirname "${BASH_SOURCE[0]}")/contents-has.sh" -E '^[[:space:]]*vendorHash = ' || pins_rc=$?
       if [ "$pins_rc" -eq 1 ]; then
-        skip no-vendorhash "$tag flake.nix pins no vendorHash — $title"; continue
+        skip no-vendorhash "$tag flake.nix pins no vendorHash — $shown"; continue
       elif [ "$pins_rc" -ne 0 ]; then
-        fail "$tag cannot decode flake.nix at $head — $title"; continue
+        fail "$tag cannot decode flake.nix at $shown_head — $shown"; continue
       fi
     elif grep -q 'HTTP 404' "$err"; then
-      skip no-flake "$tag no flake.nix at $head — $title"; continue
+      skip no-flake "$tag no flake.nix at $shown_head — $shown"; continue
     else
-      fail "$tag cannot read flake.nix at $head: $(head -c 200 "$err") — $title"; continue
+      fail "$tag cannot read flake.nix at $shown_head: $(unless_private "$label" "$(cat "$err")") — $shown"; continue
     fi
     if ! gh api "repos/$full/contents/scripts/repin-vendorhash.sh?ref=$head" >/dev/null 2>"$err" </dev/null; then
       if grep -q 'HTTP 404' "$err"; then
-        skip no-script "$tag scripts/repin-vendorhash.sh is not on $head (fleet-sync has not shipped it) — $title"; continue
+        skip no-script "$tag scripts/repin-vendorhash.sh is not on $shown_head (fleet-sync has not shipped it) — $shown"; continue
       fi
-      fail "$tag cannot read scripts/repin-vendorhash.sh at $head: $(head -c 200 "$err") — $title"; continue
+      fail "$tag cannot read scripts/repin-vendorhash.sh at $shown_head: $(unless_private "$label" "$(cat "$err")") — $shown"; continue
     fi
 
-    if [ "$apply" != "1" ]; then echo "would-repin: $tag — $title"; would_repin=$((would_repin + 1)); continue; fi
+    if [ "$apply" != "1" ]; then echo "would-repin: $tag — $shown"; would_repin=$((would_repin + 1)); continue; fi
 
     clone="$work/$name-$num"
     rm -rf "$clone"
     if ! gh repo clone "$full" "$clone" -- --quiet --depth 1 --branch "$head" >/dev/null 2>"$err" </dev/null; then
-      fail "$tag cannot clone $head: $(head -c 200 "$err") — $title"; continue
+      fail "$tag cannot clone $shown_head: $(unless_private "$label" "$(cat "$err")") — $shown"; continue
     fi
     if ! out="$( (cd "$clone" && sh scripts/repin-vendorhash.sh) 2>&1 </dev/null)"; then
-      fail "$tag scripts/repin-vendorhash.sh failed: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ' | head -c 300) — $title"; continue
+      fail "$tag scripts/repin-vendorhash.sh failed: $(unless_private "$label" "$(printf '%s' "$out" | tail -n 3)" 300) — $shown"; continue
     fi
     if cmp -s "$clone/flake.nix" <(printf '%s' "$flake_json" | jq -r '.content' | base64 -d); then
-      echo "unchanged: $tag the ritual left flake.nix as it was ($(printf '%s' "$out" | tail -n 1 | head -c 120)) — $title"
+      echo "unchanged: $tag the ritual left flake.nix as it was ($(unless_private "$label" "$(printf '%s' "$out" | tail -n 1)" 120)) — $shown"
       unchanged=$((unchanged + 1)); continue
     fi
 
@@ -166,7 +180,7 @@ while IFS= read -r -u 4 name; do
           -f "author[name]=hub-fleet-repin[bot]" \
           -f "author[email]=348590270+hub-fleet-repin[bot]@users.noreply.github.com" \
           -f "content=$b64" -f "branch=$head" -f "sha=$flake_sha" >/dev/null 2>"$err" </dev/null; then
-      fail "$tag write refused: $(head -c 300 "$err" | tr '\n' ' ') — $title"; continue
+      fail "$tag write refused: $(unless_private "$label" "$(cat "$err")" 300) — $shown"; continue
     fi
     seen=false; back_ok=true
     for attempt in 1 2 3 4 5 6; do
@@ -177,15 +191,16 @@ while IFS= read -r -u 4 name; do
       [ "$attempt" -lt 6 ] && sleep "${FLEET_REPIN_READBACK_DELAY:-5}"
     done
     if [ "$back_ok" != true ]; then
-      fail "$tag written, but the read-back failed — $title"; continue
+      fail "$tag written, but the read-back failed — $shown"; continue
     fi
     if [ "$seen" = true ]; then
-      echo "repinned: $tag $(printf '%s' "$out" | tail -n 1 | head -c 160) — $title"; repinned=$((repinned + 1))
+      echo "repinned: $tag $(unless_private "$label" "$(printf '%s' "$out" | tail -n 1)" 160) — $shown"; repinned=$((repinned + 1))
     else
-      fail "$tag write answered success but the pull request's diff shows no flake.nix after 6 reads — $title"
+      fail "$tag write answered success but the pull request's diff shows no flake.nix after 6 reads — $shown"
     fi
   done 3<<<"$prs"
 done 4<<<"$repos"
+stderr_for ""
 
 echo "done: repinned=$repinned would-repin=$would_repin already-repinned=$already unchanged=$unchanged held=$held skipped=$skipped failed=$failed dry-run=$dry across $nrepos repo(s)"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

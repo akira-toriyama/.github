@@ -148,8 +148,8 @@ jobs:
 
           repo_rows="$(gh repo list "$OWNER" --no-archived --source --limit 200 \
             --json name,isFork,visibility -q '.[] | select(.isFork==false) | .name + "\t" + .visibility' | sort)"
-          mapfile -t REPOS < <(printf '%s\n' "$repo_rows" | cut -f1)
-          [ "${#REPOS[@]}" -ge 1 ] || { echo "::error::empty repo list from gh repo list — aborting (transient API failure?)."; exit 1; }
+          mapfile -t REPOS <<<"$repo_rows"
+          [ -n "$repo_rows" ] || { echo "::error::empty repo list from gh repo list — aborting (transient API failure?)."; exit 1; }
 
           # The private-repo canary. The failure mode this audit acquired on
           # 2026-07-28 was not an error but a silently NARROWER list — six
@@ -163,6 +163,9 @@ jobs:
             exit 1
           fi
           echo "auditing ${#REPOS[@]} repos ($private_n private)"
+          # shellcheck source=/dev/null
+          . scripts/private-names.sh
+          private_hint glyph-pin-audit
 
           # A repo this loop cannot READ is not a repo that PASSED. Both reads
           # below used to be `|| true` + `continue`, so a transient API failure
@@ -173,8 +176,12 @@ jobs:
           # is counted and fails the run at the end, next to drift.
           drift=0
           apifail=0
-          for repo in "${REPOS[@]}"; do
-            full="$OWNER/$repo"
+          for row in "${REPOS[@]}"; do
+            full="$OWNER/${row%%$'\t'*}"
+            # Everything printed about a repo goes by $label, and what gh says
+            # about it through unless_private (scripts/private-names.sh).
+            label="$(repo_label "$full" "${row##*$'\t'}")"
+            stderr_for "$label"
             # glyph is audited like every other repo. It reaches its own composite
             # by self-repository reference (`$/.github/actions/…`, t-fzhx), which
             # never matches (nor did the old `./.glyph-action/…`), and the
@@ -186,7 +193,7 @@ jobs:
             if ! tree="$(gh api "repos/$full/git/trees/HEAD?recursive=1" --jq \
               '.tree[] | select(.path | startswith(".github/")) | select(.path | test("\\.ya?ml$")) | .path' 2>"$tree_err")"; then
               if grep -qE 'HTTP (404|409)' "$tree_err"; then continue; fi # empty repo / no default branch — nothing to audit
-              echo "::error::cannot list the tree of $full — this repo was NOT audited: $(head -c 200 "$tree_err")"
+              echo "::error::cannot list the tree of $label — this repo was NOT audited: $(unless_private "$label" "$(cat "$tree_err")")"
               apifail=$((apifail + 1))
               continue
             fi
@@ -197,12 +204,12 @@ jobs:
               [ -n "$path" ] || continue
               body_err="$RUNNER_TEMP/audit-body.err"
               if ! raw="$(gh api "repos/$full/contents/$path" --jq '.content' 2>"$body_err")"; then
-                echo "::error::cannot read $full $path — this file was NOT audited: $(head -c 200 "$body_err")"
+                echo "::error::cannot read $label $path — this file was NOT audited: $(unless_private "$label" "$(cat "$body_err")")"
                 apifail=$((apifail + 1))
                 continue
               fi
               if ! body="$(printf '%s\n' "$raw" | base64 -d 2>/dev/null)"; then
-                echo "::error::cannot decode $full $path — this file was NOT audited"
+                echo "::error::cannot decode $label $path — this file was NOT audited"
                 apifail=$((apifail + 1))
                 continue
               fi
@@ -213,7 +220,7 @@ jobs:
                 case "$kind" in
                   uses)
                     if [ "$ref" != "$want" ]; then
-                      echo "::error::$full $path:$line pins glyph $ref — canonical is $want"
+                      echo "::error::$label $path:$line pins glyph $ref — canonical is $want"
                       drift=$((drift + 1))
                     fi
                     ;;
@@ -221,23 +228,23 @@ jobs:
                     # A branch, a SHA, a moving major or a prerelease. Whatever it
                     # resolves to today it can resolve to something else tomorrow,
                     # so it is drift even when it currently points at $want.
-                    echo "::error::$full $path:$line references glyph at '$ref', which is not a concrete release tag — canonical is $want"
+                    echo "::error::$label $path:$line references glyph at '$ref', which is not a concrete release tag — canonical is $want"
                     drift=$((drift + 1))
                     ;;
                   version)
                     # The workflow file can be entirely current and this still
                     # wrong; that combination is why the check exists.
                     if [ "$ref" != "$want" ]; then
-                      echo "::error::$full $path:$line installs the glyph $ref BINARY — canonical is $want"
+                      echo "::error::$label $path:$line installs the glyph $ref BINARY — canonical is $want"
                       drift=$((drift + 1))
                     fi
                     ;;
                   version-missing)
-                    echo "::error::$full $path:$line pins actions/install@$ref but passes no version: — the input is required, so this step cannot run"
+                    echo "::error::$label $path:$line pins actions/install@$ref but passes no version: — the input is required, so this step cannot run"
                     drift=$((drift + 1))
                     ;;
                   version-unreadable)
-                    echo "::error::$full $path:$line pins actions/install@$ref and computes its version: — this audit cannot tell which binary it installs. Pass a literal tag."
+                    echo "::error::$label $path:$line pins actions/install@$ref and computes its version: — this audit cannot tell which binary it installs. Pass a literal tag."
                     drift=$((drift + 1))
                     ;;
                 esac
@@ -255,15 +262,16 @@ jobs:
               cfg_err="$RUNNER_TEMP/audit-cfg.err"
               if ! gh api "repos/$full/contents/glyph.toml" >/dev/null 2>"$cfg_err"; then
                 if grep -qE 'HTTP 404' "$cfg_err"; then
-                  echo "::error::$full consumes glyph $want (config-first engine) but has no committed glyph.toml — every gate there answers usage (exit 2). glyph-pin-rewrite's config arm adds the file."
+                  echo "::error::$label consumes glyph $want (config-first engine) but has no committed glyph.toml — every gate there answers usage (exit 2). glyph-pin-rewrite's config arm adds the file."
                   drift=$((drift + 1))
                 else
-                  echo "::error::cannot tell whether $full has a glyph.toml — its config state was NOT audited: $(head -c 200 "$cfg_err")"
+                  echo "::error::cannot tell whether $label has a glyph.toml — its config state was NOT audited: $(unless_private "$label" "$(cat "$cfg_err")")"
                   apifail=$((apifail + 1))
                 fi
               fi
             fi
           done
+          stderr_for ""
 
           if [ "$drift" -gt 0 ] || [ "$apifail" -gt 0 ]; then
             echo "::error::glyph pin audit failed: $drift reference(s) off $want, $apifail read failure(s) — a repo that could not be read has not passed."
