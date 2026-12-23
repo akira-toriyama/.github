@@ -40,7 +40,7 @@ expect "a missing argument"                         2 "$hold" canon
 
 # The glob must be matched, never expanded: a file in the working directory
 # whose name the entry would match as a path must not change the answer.
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/fleet-held-test.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/canon:fleet"
 : > "$tmp/canon:fleet/vale-decoy"

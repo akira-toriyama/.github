@@ -20,7 +20,7 @@ fails=0
 
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 
-stub_dir="$(mktemp -d)"
+stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/merge-when-green-test.XXXXXX")" || exit 1
 trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers `pr checks` and `pr merge` from files under $STUB_HOME

@@ -42,7 +42,7 @@ fi
 # capability probe
 probe() {
   local dir
-  dir="$(mktemp -d)"
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/swift-bite-test.XXXXXX")" || exit 1
   mkdir -p "$dir/Sources/Mini" "$dir/Tests/MiniTests"
   cat >"$dir/Package.swift" <<'EOF'
 // swift-tools-version:6.0
@@ -90,7 +90,7 @@ fi
 # repo_new creates a git repo whose "before" commit holds a package with one
 # always-passing swift-testing test, and leaves $REPO/$BEFORE set.
 repo_new() {
-  REPO="$(mktemp -d)"
+  REPO="$(mktemp -d "${TMPDIR:-/tmp}/swift-bite-test.XXXXXX")" || exit 1
   git -C "$REPO" init --quiet -b main
   git -C "$REPO" config user.email bite@example.invalid
   git -C "$REPO" config user.name bite

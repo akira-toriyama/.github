@@ -75,7 +75,7 @@ same_() { case_ "$1" "$2" "$2" "$3"; }
 # into the file it is about to land must not find half a go.mod there.
 refuse_() {
   local name="$1" in_="$2" want_rc="$3" needle="$4" arg="${5-$WANT}" out err rc
-  err="$(mktemp)"
+  err="$(mktemp "${TMPDIR:-/tmp}/go-toolchain-rewrite-test.XXXXXX")" || exit 1
   out="$(printf '%s\n' "$in_" | bash "$script" "$arg" 2>"$err")"; rc=$?
   if [ "$rc" -ne "$want_rc" ]; then
     fail_ "$name" "expected rc=$want_rc, got rc=$rc" "stderr: $(head -3 "$err")"
@@ -377,7 +377,8 @@ else fail_ "a second argument is usage (exit 2)" "rc=$rc"; fi
 
 # A file that ships without a trailing newline must come back without one. awk
 # terminates its last line either way, so this is a real byte difference.
-nonl_in="$(mktemp)"; nonl_out="$(mktemp)"
+nonl_in="$(mktemp "${TMPDIR:-/tmp}/go-toolchain-rewrite-test.XXXXXX")" || exit 1
+nonl_out="$(mktemp "${TMPDIR:-/tmp}/go-toolchain-rewrite-test.XXXXXX")" || exit 1
 printf 'module x\n\ngo 1.26.0\n\ntoolchain go1.26.11' > "$nonl_in"
 printf 'module x\n\ngo 1.26.0\n\ntoolchain go1.26.12' > "$nonl_in.want"
 if bash "$script" "$WANT" < "$nonl_in" > "$nonl_out" 2>/dev/null && cmp -s "$nonl_in.want" "$nonl_out"; then
@@ -407,7 +408,7 @@ rm -f "$nonl_in" "$nonl_in.want" "$nonl_out"
 # (the glyph-pin-rewrite.test.sh pattern).
 mutant_() { # <name> <sed-expression> <expected-rc> <go.mod>
   local name="$1" expr="$2" want_rc="$3" in_="$4" dir rc out
-  dir="$(mktemp -d)"
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/go-toolchain-rewrite-test.XXXXXX")" || exit 1
   if ! sed "$expr" "$script" > "$dir/go-toolchain-rewrite.sh"; then
     fail_ "$name" "sed failed to build the mutant"
     rm -rf "$dir"; return

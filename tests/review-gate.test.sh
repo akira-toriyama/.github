@@ -32,7 +32,7 @@ fails=0
 
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/review-gate-test.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # A `gh` that answers `gh api` from files under $STUB_HOME and appends every

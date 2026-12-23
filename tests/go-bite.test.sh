@@ -24,7 +24,7 @@ export TEST_ARGS="-count=1"
 # repo_new creates a git repo whose "before" commit holds a package with one
 # always-passing test, and leaves $REPO/$BEFORE set.
 repo_new() {
-  REPO="$(mktemp -d)"
+  REPO="$(mktemp -d "${TMPDIR:-/tmp}/go-bite-test.XXXXXX")" || exit 1
   git -C "$REPO" init --quiet -b main
   git -C "$REPO" config user.email bite@example.invalid
   git -C "$REPO" config user.name bite
@@ -699,7 +699,7 @@ expect 0 "a vacuous test beside a biting one is reported, not hidden" \
 # something is worse than one that says what it means.
 # A private temp file, not a fixed /tmp path: a world-writable well-known name is
 # both a symlink target and a collision between two concurrent runs.
-pipe_hits="$(mktemp)"
+pipe_hits="$(mktemp "${TMPDIR:-/tmp}/go-bite-test.XXXXXX")" || exit 1
 # shellcheck disable=SC2016  # the pattern is literal source text being searched for
 if grep -nE 'printf .%s. "\$out" \| *grep' "$script" >"$pipe_hits"; then
   echo "FAIL - the gate searches \$out through a pipe (SIGPIPE + pipefail reads a match as a miss)"

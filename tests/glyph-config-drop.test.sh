@@ -21,7 +21,7 @@ fails=0
 
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 
-stub_dir="$(mktemp -d)"
+stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/glyph-config-drop-test.XXXXXX")" || exit 1
 trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers repo o/r from files under $STUB_HOME and appends every

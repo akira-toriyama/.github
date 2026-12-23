@@ -68,7 +68,7 @@ same_() { case_ "$1" "$2" "$2"; }
 # refuse_ <name> <yaml> <expected-rc> <expected-stderr-substring>
 refuse_() {
   local name="$1" in_="$2" want_rc="$3" needle="$4" out err rc
-  err="$(mktemp)"
+  err="$(mktemp "${TMPDIR:-/tmp}/glyph-pin-rewrite-test.XXXXXX")" || exit 1
   out="$(printf '%s\n' "$in_" | bash "$script" "$WANT" 2>"$err")"; rc=$?
   if [ "$rc" -ne "$want_rc" ]; then
     fail_ "$name" "expected rc=$want_rc, got rc=$rc" "stderr: $(head -3 "$err")"
@@ -441,7 +441,8 @@ done
 # A file that ships without a trailing newline must come back without one. awk
 # terminates its last line either way, so this is a real byte difference — and
 # it would make "unchanged" untrue for every such file, forever.
-nonl_in="$(mktemp)"; nonl_out="$(mktemp)"
+nonl_in="$(mktemp "${TMPDIR:-/tmp}/glyph-pin-rewrite-test.XXXXXX")" || exit 1
+nonl_out="$(mktemp "${TMPDIR:-/tmp}/glyph-pin-rewrite-test.XXXXXX")" || exit 1
 printf 'jobs:\n  lint:\n    uses: akira-toriyama/glyph/.github/workflows/lint.yml@v0.11.2' > "$nonl_in"
 if bash "$script" "$WANT" < "$nonl_in" > "$nonl_out" 2>/dev/null &&
    [ "$(tail -c 1 "$nonl_out" | wc -l | tr -d ' ')" -eq 0 ] &&
@@ -488,7 +489,7 @@ fi
 # as go-bite-self in self-test.yml: hold the guard to the standard it enforces.
 mutant_() { # <name> <sed-expression> <expected-rc> <yaml>
   local name="$1" expr="$2" want_rc="$3" in_="$4" dir rc out
-  dir="$(mktemp -d)"
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/glyph-pin-rewrite-test.XXXXXX")" || exit 1
   cp "$root/scripts/glyph-pin-scan.sh" "$root/scripts/glyph-pin-rewrite.sh" "$dir/"
   if ! sed "$expr" "$root/scripts/glyph-pin-rewrite.sh" > "$dir/glyph-pin-rewrite.sh"; then
     fail_ "$name" "sed failed to build the mutant"
