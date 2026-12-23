@@ -242,11 +242,7 @@ jobs:
           # Markdown still has findings: zmk-vfx-lantern
           # (t-g0fv), canon (t-e4cp) and zmk-vfx-beacon (t-3rdj), all on the
           # furrow board in akira-toriyama/projects.
-          #
-          # package.sh (t-s3yv) waits in four apps whose app.vars does not
-          # name the bundle and the icon yet: facet, halo, perch and wand
-          # (t-nep1). It would exit 2 there, and their release run calls it.
-          HOLD="zmk-vfx-lantern:fleet/vale* canon:fleet/vale* zmk-vfx-beacon:fleet/vale* facet:fleet/package.sh halo:fleet/package.sh perch:fleet/package.sh wand:fleet/package.sh"
+          HOLD="zmk-vfx-lantern:fleet/vale* canon:fleet/vale* zmk-vfx-beacon:fleet/vale*"
 
           # The read-back step re-checks these same lists; hand it the ONE
           # definition rather than keeping a second copy to drift
