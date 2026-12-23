@@ -10,7 +10,7 @@
 #   ./apply-repo-settings.sh                 # DRY RUN: report the diff, change nothing
 #   APPLY=1 ./apply-repo-settings.sh         # apply the SAFE baseline (7 settings), read each write back
 #   APPLY=1 WITH_TOKEN_FLIP=1 ...            # also flip default token -> read (see SKIP_TOKEN_FLIP)
-#   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite, and the review gate where its caller is (additive)
+#   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite, and the review gate where its caller is (additive; see SKIP_PROTECTION)
 #   APPLY=1 WITH_IMMUTABLE=1 ...             # also enable immutable releases on release repos
 #   APPLY=1 WITH_CODEQL_GO=1 ...             # also add CodeQL "go" (build) on GO_REPOS
 #   ONLY=facet APPLY=1 ...                   # limit to one repo (the canary)
@@ -62,6 +62,12 @@ GO_REPOS="${GO_REPOS:-cifail pare furrow glyph}"
 # to keep the merge-blocking "lint / lint" check on the originally-intended app
 # repos only (not every repo that gained a caller via a fleet-sync gap-fill).
 PROTECT_REPOS="${PROTECT_REPOS:-}"
+# Public repos whose main stays without required checks: the user's decision of
+# 2026-12-20 (docs/repo-settings.md, "Where the review gate is required"). They
+# carry the callers, so WITH_PROTECTION=1 would otherwise protect them like any
+# other repo. It leaves them alone, and refuses a PROTECT_REPOS that names one.
+# When the user reverses the decision for a repo, take it out of this default.
+SKIP_PROTECTION="${SKIP_PROTECTION-akira-toriyama furrow-usage-example glyph-monorepo-livefire}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$here")"
@@ -103,6 +109,18 @@ get_toggle() {
   for try in 1 2; do
     if gh api "$1" >/dev/null 2>"$errf"; then echo on; return 0; fi
     if grep -q 'HTTP 404' "$errf"; then echo off; return 0; fi
+    transient || return 1
+    [ "$try" = 1 ] && sleep 2
+  done
+  return 1
+}
+# get_file <path> — the raw file behind a contents endpoint; nothing when the repo
+# has no such file (404); exit 1 = any other failure (unreadable).
+get_file() {
+  local v try
+  for try in 1 2; do
+    if v=$(gh api -H "Accept: application/vnd.github.raw" "$1" 2>"$errf"); then printf '%s\n' "$v"; return 0; fi
+    grep -q 'HTTP 404' "$errf" && return 0
     transient || return 1
     [ "$try" = 1 ] && sleep 2
   done
@@ -181,6 +199,17 @@ ruleset_requires() {
   return 1
 }
 
+# A repo named in both lists is a contradiction only the operator can settle, so
+# it stops the run before the first call instead of being skipped or protected.
+if [ "$WITH_PROTECTION" = "1" ]; then
+  for r in $PROTECT_REPOS; do
+    in_list "$r" "$SKIP_PROTECTION" || continue
+    echo "::error:: PROTECT_REPOS names $r, which SKIP_PROTECTION keeps without required checks. Nothing was run."
+    echo "          Take $r out of PROTECT_REPOS or, if the decision behind SKIP_PROTECTION has changed, out of SKIP_PROTECTION."
+    exit 1
+  done
+fi
+
 # Read the repo list WITHOUT `mapfile`: this script is run by hand, from the dev
 # machine, and macOS ships bash 3.2 where mapfile does not exist. It used to abort
 # with "mapfile: command not found" followed by "REPOS: unbound variable" — on the
@@ -224,8 +253,8 @@ review_gate_uses="$(awk '$1 == "uses:" && $2 ~ /^akira-toriyama\// { sub(/@.*$/,
   exit 1
 }
 review_gate_re="${review_gate_uses//./[.]}"
-protection_considered=0
-protection_matched=0
+protection_matched=0     # repos whose commit-lint caller matched
+protection_unmatched=0   # repos whose caller was read and did not match, or that have none
 
 echo "mode: $([ "$APPLY" = 1 ] && echo APPLY || echo DRY-RUN)  token-flip=$WITH_TOKEN_FLIP protection=$WITH_PROTECTION immutable=$WITH_IMMUTABLE codeql-go=$WITH_CODEQL_GO"
 echo
@@ -414,17 +443,21 @@ for line in "${REPOS[@]}"; do
   #    (preserving enforce_admins / force-push / strict / reviews — a full PUT
   #    would reset allow_force_pushes etc.). For unprotected repos we PUT a fresh
   #    config matching the .github reference. Contexts an active ruleset already
-  #    requires, and repos outside PROTECT_REPOS, are skipped. A private repo is
+  #    requires, repos outside PROTECT_REPOS, and repos in SKIP_PROTECTION are
+  #    skipped. A caller file that cannot be read leaves the repo's protection
+  #    untouched: the wanted contexts are unknown without it. A private repo is
   #    n/a, not unreadable: this plan answers 403 to every protection endpoint
   #    there (1b), and the 2026-11-02 dry run read all 7 private repos as
   #    "unreadable" and exited 1 over a state that will never change.
-  if [ "$WITH_PROTECTION" = "1" ] && [ "$VIS" != "PUBLIC" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
+  if [ "$WITH_PROTECTION" = "1" ] && in_list "$R" "$SKIP_PROTECTION"; then
+    echo "    skip(protection): SKIP_PROTECTION keeps $R without required checks"
+  elif [ "$WITH_PROTECTION" = "1" ] && [ "$VIS" != "PUBLIC" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
     echo "    n/a: branch protection (private repo; branch protection is 403 on this plan)"
   elif [ "$WITH_PROTECTION" = "1" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
-    protection_considered=$((protection_considered + 1))
-    cl=$(gh api -H "Accept: application/vnd.github.raw" \
-      "repos/$full/contents/.github/workflows/commit-lint.yml" 2>/dev/null || true)
-    if ! printf '%s' "$cl" | grep -qE "^[[:space:]]*uses:[[:space:]]*${commit_lint_re}@"; then
+    if ! cl=$(get_file "repos/$full/contents/.github/workflows/commit-lint.yml"); then
+      unreadable "commit-lint caller" "branch protection not touched this run"
+    elif ! printf '%s' "$cl" | grep -qE "^[[:space:]]*uses:[[:space:]]*${commit_lint_re}@"; then
+      protection_unmatched=$((protection_unmatched + 1))
       echo "    skip(protection): no commit-lint caller in $R"
     else
       protection_matched=$((protection_matched + 1))
@@ -451,9 +484,10 @@ swift-latest / swift-latest'
       # so every pull request event starts one. A pull request whose last
       # event is older than the caller has no run yet, and waits on the
       # required check until a push or a label event starts one.
-      rg=$(gh api -H "Accept: application/vnd.github.raw" \
-        "repos/$full/contents/.github/workflows/review-gate.yml" 2>/dev/null || true)
-      if printf '%s' "$rg" | grep -qE "^[[:space:]]*uses:[[:space:]]*${review_gate_re}@"; then
+      if ! rg=$(get_file "repos/$full/contents/.github/workflows/review-gate.yml"); then
+        unreadable "review-gate caller" "branch protection not touched this run"
+        wants=""
+      elif printf '%s' "$rg" | grep -qE "^[[:space:]]*uses:[[:space:]]*${review_gate_re}@"; then
         wants=$(printf '%s\n%s' "review-gate / gate" "$wants")
       fi
       need=""
@@ -467,7 +501,7 @@ swift-latest / swift-latest'
         fi
       done <<<"$wants"
       if [ -z "$need" ]; then
-        : # every wanted context is ruleset-held
+        : # every wanted context is ruleset-held, or the review-gate caller was unreadable
       else
         # An unprotected branch is a 404; anything else is a state this run must
         # not act on — a fresh PUT over protection it merely failed to read would
@@ -538,8 +572,8 @@ fi
 # of them — so zero matches out of a non-empty candidate list means the caller's
 # shape moved, not that the fleet stopped using commit-lint.
 rc=0
-if [ "$WITH_PROTECTION" = "1" ] && [ "$protection_considered" -gt 0 ] && [ "$protection_matched" -eq 0 ]; then
-  echo "::error:: WITH_PROTECTION=1 examined $protection_considered repo(s) and matched NONE."
+if [ "$WITH_PROTECTION" = "1" ] && [ "$protection_unmatched" -gt 0 ] && [ "$protection_matched" -eq 0 ]; then
+  echo "::error:: WITH_PROTECTION=1 examined $protection_unmatched repo(s) and matched NONE."
   echo "          Expected \`uses: $commit_lint_uses@…\` (read from fleet/commit-lint.yml)."
   echo "          Either the fleet has not been synced with that caller, or the canonical moved again."
   rc=1

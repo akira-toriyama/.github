@@ -105,10 +105,17 @@ Opt-in (need per-repo judgement, hence flags):
   repos get a fresh **PUT** matching the `.github` template. Contexts whose *ruleset*
   already requires them (e.g. `canon`) are skipped. `PROTECT_REPOS` is an allowlist so
   the merge-blocking check stays on the intended app repos, not every repo that
-  gained a commit-lint caller via a fleet-sync gap-fill.
+  gained a commit-lint caller via a fleet-sync gap-fill. `SKIP_PROTECTION` lists
+  the repos that stay without required checks
+  ([Where the review gate is required](#where-the-review-gate-is-required)). A
+  `PROTECT_REPOS` that names one of them stops the run before it changes
+  anything.
   A repo counts as having a caller when its `.github/workflows/commit-lint.yml`
   carries the `uses:` line that [`fleet/commit-lint.yml`](../fleet/commit-lint.yml)
-  distributes — read from that file at run time, not restated in the script. If it
+  distributes — read from that file at run time, not restated in the script. When
+  the script cannot read a repo's `commit-lint.yml` or `review-gate.yml` (any
+  failure but a 404, which means that the repo has no such file), the caller is
+  `unreadable:` and the run leaves that repo's protection as it is. If the line
   matches **zero** repos the run now fails loudly instead of reporting a clean
   sweep: between #82 and this change the detector still named the hub's own retired
   reusable, so every repo printed `skip(protection)` and nothing was ever applied.
@@ -212,12 +219,10 @@ setting that requires the check there.
 | `canon`, `zmk-vfx-beacon`, `zmk-vfx-lantern` | The repository ruleset `main protection` | A PUT of the ruleset by hand: the script reads a ruleset and never writes one |
 | `akira-toriyama`, `furrow-usage-example`, `glyph-monorepo-livefire` | None: the gate runs there, and a merge can pass it while it is red | Left out by the same decision |
 
-The script holds no list of the three repositories in the last row. A run
-with `WITH_PROTECTION=1` protects each of them and requires the gate there,
-unless `PROTECT_REPOS` is set and leaves them out. On 2026-12-20 a dry run
-with `ONLY=<repo> WITH_PROTECTION=1` and no `PROTECT_REPOS` printed
-`would: protection(PUT new): require [lint / lint, review-gate / gate]` for
-each of the three.
+The three repositories in the last row are the default of `SKIP_PROTECTION` in
+the script. They carry both callers, so without that list a run with
+`WITH_PROTECTION=1` would protect them. To require the checks in one of them,
+take it out of the default.
 
 ### `capsule`, `homebrew-tap` and `stile`
 

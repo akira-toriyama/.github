@@ -33,6 +33,9 @@ trap 'rm -rf "$stub_dir"' EXIT
 #   $STUB_HOME/repos                  the `gh repo list` output (name<TAB>VISIBILITY)
 #   $STUB_HOME/commit-lint.<name>     that repo's .github/workflows/commit-lint.yml
 #                                     (absent = 404, like a repo with no caller)
+#   $STUB_HOME/commit-lint-502.<name>, review-gate-502.<name>
+#                                     present = every GET of that caller file fails
+#                                     502; the rest of the repo answers
 #   $STUB_HOME/fail-mutations         present = every -X call fails (403/expired token)
 #   $STUB_HOME/stale-writes           present = every -X call returns 2xx but changes
 #                                     nothing (the read-back must catch it)
@@ -158,12 +161,14 @@ case "$rest" in
     elif jq -e '.required_status_checks != null' "$f" >/dev/null 2>&1; then emit "$(jq -c '.required_status_checks' "$f")"
     else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   contents/.github/workflows/commit-lint.yml)
+    if [ -e "$STUB_HOME/commit-lint-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
     f="$STUB_HOME/commit-lint.$name"
-    [ -f "$f" ] || exit 1
+    [ -f "$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     cat "$f" ;;
   contents/.github/workflows/review-gate.yml)
+    if [ -e "$STUB_HOME/review-gate-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
     f="$STUB_HOME/review-gate.$name"
-    [ -f "$f" ] || exit 1
+    [ -f "$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     cat "$f" ;;
   *)                                         emit '{}' ;;
 esac
@@ -584,6 +589,71 @@ if [ "$RC" -ne 0 ] \
   pass "protection is read back after the PUT, and unreadable protection is never overwritten"
 else
   fail "protection is read back after the PUT, and unreadable protection is never overwritten"
+fi
+
+# A caller file the run could not read is not a missing caller. Read as one, a
+# failed commit-lint read skips the repo, and a failed review-gate read leaves
+# the gate out of the required checks: both under exit 0. `nolint` and `nogate`
+# each lose one caller file to a 502, and `hasit` shows that the rest of the run
+# goes on. The missing file (404) is the first case of this table.
+STUB_HOME="$stub_dir/fleet-caller-unreadable"; mkdir -p "$STUB_HOME"
+printf 'hasit\tPUBLIC\nnolint\tPUBLIC\nnogate\tPUBLIC\n' >"$STUB_HOME/repos"
+for n in hasit nolint nogate; do
+  cp "$canonical" "$STUB_HOME/commit-lint.$n"
+  cp "$root/fleet/review-gate.yml" "$STUB_HOME/review-gate.$n"
+done
+: >"$STUB_HOME/commit-lint-502.nolint"
+: >"$STUB_HOME/review-gate-502.nogate"
+
+run_script APPLY=1 WITH_PROTECTION=1
+if [ "$RC" -ne 0 ] \
+  && printf '%s' "$OUT" | grep -q "unreadable: commit-lint caller in nolint" \
+  && printf '%s' "$OUT" | grep -q "unreadable: review-gate caller in nogate" \
+  && ! printf '%s' "$OUT" | grep -q "no commit-lint caller in" \
+  && printf '%s' "$OUT" | grep -q "landed=1 async=0 failed=0 unreadable=2" \
+  && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/hasit/branches/main/protection" ]; then
+  pass "a caller file that cannot be read is unreadable, and that repo's protection is not written"
+else
+  fail "a caller file that cannot be read is unreadable, and that repo's protection is not written"
+fi
+
+# The three public repos that the user decided to leave without required checks
+# (2026-12-20) carry both callers, so nothing but SKIP_PROTECTION keeps a run
+# without PROTECT_REPOS from protecting them. The last run empties the list to
+# show that this fixture does get protected without it.
+STUB_HOME="$stub_dir/fleet-skip"; mkdir -p "$STUB_HOME"
+printf 'akira-toriyama\tPUBLIC\nfurrow-usage-example\tPUBLIC\nglyph-monorepo-livefire\tPUBLIC\nhasit\tPUBLIC\n' >"$STUB_HOME/repos"
+for n in akira-toriyama furrow-usage-example glyph-monorepo-livefire hasit; do
+  cp "$canonical" "$STUB_HOME/commit-lint.$n"
+  cp "$root/fleet/review-gate.yml" "$STUB_HOME/review-gate.$n"
+done
+
+run_script APPLY=1 WITH_PROTECTION=1
+if [ "$RC" -eq 0 ] \
+  && [ "$(printf '%s\n' "$OUT" | grep -c "skip(protection): SKIP_PROTECTION keeps")" -eq 3 ] \
+  && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/hasit/branches/main/protection" ]; then
+  pass "WITH_PROTECTION=1 leaves the three repos in SKIP_PROTECTION unprotected"
+else
+  fail "WITH_PROTECTION=1 leaves the three repos in SKIP_PROTECTION unprotected"
+fi
+
+rm -f "$STUB_HOME/mutations.log"
+run_script APPLY=1 WITH_PROTECTION=1 PROTECT_REPOS="hasit furrow-usage-example"
+if [ "$RC" -ne 0 ] \
+  && printf '%s' "$OUT" | grep -q "::error:: PROTECT_REPOS names furrow-usage-example" \
+  && ! printf '%s' "$OUT" | grep -q "== " \
+  && [ ! -e "$STUB_HOME/mutations.log" ]; then
+  pass "PROTECT_REPOS naming a repo in SKIP_PROTECTION stops the run before it does anything"
+else
+  fail "PROTECT_REPOS naming a repo in SKIP_PROTECTION stops the run before it does anything"
+fi
+
+run_script WITH_PROTECTION=1 SKIP_PROTECTION= PROTECT_REPOS=furrow-usage-example
+if [ "$RC" -eq 0 ] \
+  && [ "$(printf '%s\n' "$OUT" | grep -c "would: protection(PUT new): require \[lint / lint, review-gate / gate\]")" -eq 1 ]; then
+  pass "an empty SKIP_PROTECTION protects the same repo, so the list is what held it back"
+else
+  fail "an empty SKIP_PROTECTION protects the same repo, so the list is what held it back"
 fi
 
 [ "$fails" -eq 0 ] || { echo "$fails apply-repo-settings case(s) failed"; exit 1; }
