@@ -8,7 +8,7 @@ name: taplo
 # Caller skeleton (.github/workflows/taplo.yml in each config.toml repo):
 #   on:
 #     pull_request: { paths: ['**/*.toml'] }
-#     push:        { paths: ['**/*.toml'] }
+#     push:        { branches: [main], paths: ['**/*.toml'] }
 #     workflow_dispatch:
 #   jobs:
 #     taplo:
