@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Table-test scripts/review-gate.sh — the gate the review-gate reusable runs on
 # a pull request. Runs the REAL script against real git repositories under
-# mktemp and a stubbed `gh` on PATH. Needs bash, git, jq, awk, sort and comm.
+# mktemp and a stubbed `gh` on PATH. Needs bash, git, jq and awk.
 #
 # What a green live run cannot show and these cases pin:
 #   - the line count is `git diff --numstat`'s sum, on a diff that holds a
@@ -12,6 +12,8 @@
 #     from the last push, and merging the base branch in adds none of the
 #     base's lines (the fixture proves `git diff <reviewed> <head>` would have
 #     failed that pull request);
+#   - a blank line added to a reviewed file does not make its tab-indented
+#     lines count as changed, as the comm of ubuntu-26.04 did;
 #   - a record is read only from github-actions[bot]'s comment, and a label
 #     without a record fails;
 #   - every FAIL on a labelled pull request takes the label off, and a FAIL
@@ -289,6 +291,33 @@ comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
 lines b.txt 1 10; commit "ten more" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "exactly 10 lines after the review pass" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 10 lines changed since" "$PATCH_COMMENT"
+
+# An added blank line is `<path>\t+`, and an added indented line starts with
+# that and goes on with a tab. With one more blank line in the file than the
+# review saw, the comm of ubuntu-26.04 (uutils 0.10.0) counts every indented
+# line of the file twice, on every run: 28 here. GNU's and macOS's count 4.
+fresh
+go_funcs() { # go_funcs <file> <count> — <count> functions, a blank line after each
+  local n
+  for ((n = 1; n <= $2; n++)); do printf 'func f%d() int {\n\treturn %d\n}\n\n' "$n" "$n"; done >"$repo/$1"
+}
+go_funcs a.go 12; reviewed_at="$(commit "twelve functions")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+go_funcs a.go 13; commit "one more function" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "one more function in a reviewed file is 4 lines changed since, whatever the lines it shares start with" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 4 lines changed since" "$PATCH_COMMENT"
+go_funcs a.go 15; commit "two more functions" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and three more functions are 12, which fail" 1 "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# a line counts as often as it repeats
+fresh
+printf 'same\nsame\nsame\n' >"$repo/a.txt"; lines b.txt 1 20; reviewed_at="$(commit "three copies")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+printf 'same\n' >"$repo/a.txt"; commit "one copy" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "dropping two of three equal lines is 2 lines changed since" 0 "and 2 lines changed since" "$PATCH_COMMENT"
 
 # the label taken off by hand withdraws the review
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
