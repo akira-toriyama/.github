@@ -10,7 +10,7 @@
 #   ./apply-repo-settings.sh                 # DRY RUN: report the diff, change nothing
 #   APPLY=1 ./apply-repo-settings.sh         # apply the SAFE baseline (7 settings), read each write back
 #   APPLY=1 WITH_TOKEN_FLIP=1 ...            # also flip default token -> read (see SKIP_TOKEN_FLIP)
-#   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite, and the review gate where its caller is (additive; see SKIP_PROTECTION)
+#   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite, and the review gate and repo-policy where their callers are (additive; see SKIP_PROTECTION)
 #   APPLY=1 WITH_IMMUTABLE=1 ...             # also enable immutable releases on release repos
 #   APPLY=1 WITH_CODEQL_GO=1 ...             # also add CodeQL "go" (build) on GO_REPOS
 #   ONLY=facet APPLY=1 ...                   # limit to one repo (the canary)
@@ -63,9 +63,10 @@ GO_REPOS="${GO_REPOS:-cifail pare furrow glyph}"
 # repos only (not every repo that gained a caller via a fleet-sync gap-fill).
 PROTECT_REPOS="${PROTECT_REPOS:-}"
 # Public repos whose main stays without required checks: the user's decision of
-# 2026-12-20 (docs/repo-settings.md, "Where the review gate is required"). They
-# carry the callers, so WITH_PROTECTION=1 would otherwise protect them like any
-# other repo. It leaves them alone, and refuses a PROTECT_REPOS that names one.
+# 2026-12-20 (docs/repo-settings.md, "Where the review gate and repo-policy are
+# required"). They carry the callers, so WITH_PROTECTION=1 would otherwise protect
+# them like any other repo. It leaves them alone, and refuses a PROTECT_REPOS that
+# names one.
 # When the user reverses the decision for a repo, take it out of this default.
 SKIP_PROTECTION="${SKIP_PROTECTION-akira-toriyama furrow-usage-example glyph-monorepo-livefire}"
 
@@ -188,15 +189,13 @@ run() {
 
 in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
-# 0 if an active branch ruleset on repo $1 already requires status-check context $2.
-ruleset_requires() {
-  local f="$1" ctx="$2" id
-  for id in $(gh api "repos/$f/rulesets" --jq '.[]|select(.target=="branch" and .enforcement=="active").id' 2>/dev/null); do
-    if gh api "repos/$f/rulesets/$id" \
-      --jq '[.rules[]|select(.type=="required_status_checks").parameters.required_status_checks[].context]' 2>/dev/null \
-      | grep -qF "$ctx"; then return 0; fi
-  done
-  return 1
+# required_by_rulesets <repo> — the status-check contexts that active rulesets
+# require on that repo's main, one per line; nothing when no ruleset does; exit 1 =
+# unreadable. The endpoint answers for the branch across every ruleset, so one read
+# is the whole answer.
+required_by_rulesets() {
+  get_field "repos/$1/rules/branches/main?per_page=100" \
+    '.[] | select(.type == "required_status_checks").parameters.required_status_checks[].context'
 }
 
 # A repo named in both lists is a contradiction only the operator can settle, so
@@ -227,32 +226,36 @@ while IFS= read -r repo_line; do
   REPOS+=("$repo_line")
 done < <(printf '%s\n' "$repo_list")
 
-# The `uses:` line fleet-sync actually distributes as each repo's commit-lint
-# caller, DERIVED from the canonical rather than restated here. The literal that
+# canonical_uses <file> — the `uses:` line that fleet/<file> gives each repo, without
+# its ref. DERIVED from the canonical rather than restated here. The literal that
 # used to live at the detector below still named the hub's own commit-lint
 # reusable, which #82 repointed at glyph on 2026-07-12 and #111 later deleted —
 # so for two weeks every repo failed the match, every repo printed
 # "skip(protection)", and WITH_PROTECTION=1 applied nothing while exiting 0.
 # Reading the canonical means the next repoint moves this with it.
-commit_lint_uses="$(awk '$1 == "uses:" && $2 ~ /^akira-toriyama\// { sub(/@.*$/, "", $2); print $2; exit }' \
-  "$root/fleet/commit-lint.yml")"
+canonical_uses() {
+  awk '$1 == "uses:" && $2 ~ /^akira-toriyama\// { sub(/@.*$/, "", $2); print $2; exit }' "$root/fleet/$1"
+}
+# calls <uses> — 0 when the workflow on stdin calls that reusable, at any ref. The
+# path is escaped for ERE: it is full of dots that would otherwise be wildcards.
+calls() { grep -qE "^[[:space:]]*uses:[[:space:]]*${1//./[.]}@"; }
+
+commit_lint_uses="$(canonical_uses commit-lint.yml)"
 [ -n "$commit_lint_uses" ] || {
   echo "::error:: could not read the caller \`uses:\` from $root/fleet/commit-lint.yml"
   echo "          without it the protection detector matches nothing and skips the whole fleet silently"
   exit 1
 }
-# Escape for ERE: the path is full of dots that would otherwise be wildcards.
-commit_lint_re="${commit_lint_uses//./[.]}"
-# The review-gate caller's `uses:` line, read from its canonical the same way
-# and for the same reason.
-review_gate_uses="$(awk '$1 == "uses:" && $2 ~ /^akira-toriyama\// { sub(/@.*$/, "", $2); print $2; exit }' \
-  "$root/fleet/review-gate.yml")"
-[ -n "$review_gate_uses" ] || {
-  echo "::error:: could not read the caller \`uses:\` from $root/fleet/review-gate.yml"
-  echo "          without it no repo is seen to carry the review gate, and the gate is never required"
-  exit 1
-}
-review_gate_re="${review_gate_uses//./[.]}"
+# The checks that run on pull requests alone, as `<caller's file>|<context>`.
+pr_checks='review-gate.yml|review-gate / gate
+repo-policy.yml|repo-policy / repo-policy'
+while IFS='|' read -r f _; do
+  [ -n "$(canonical_uses "$f")" ] || {
+    echo "::error:: could not read the caller \`uses:\` from $root/fleet/$f"
+    echo "          without it no repo is seen to carry that caller, and its check is never required"
+    exit 1
+  }
+done <<<"$pr_checks"
 protection_matched=0     # repos whose commit-lint caller matched
 protection_unmatched=0   # repos whose caller was read and did not match, or that have none
 
@@ -444,11 +447,12 @@ for line in "${REPOS[@]}"; do
   #    would reset allow_force_pushes etc.). For unprotected repos we PUT a fresh
   #    config matching the .github reference. Contexts an active ruleset already
   #    requires, repos outside PROTECT_REPOS, and repos in SKIP_PROTECTION are
-  #    skipped. A caller file that cannot be read leaves the repo's protection
-  #    untouched: the wanted contexts are unknown without it. A private repo is
-  #    n/a, not unreadable: this plan answers 403 to every protection endpoint
-  #    there (1b), and the 2026-11-02 dry run read all 7 private repos as
-  #    "unreadable" and exited 1 over a state that will never change.
+  #    skipped. A caller file or rulesets that cannot be read leave the repo's
+  #    protection untouched: the contexts it lacks are unknown without them. A
+  #    private repo is n/a, not unreadable: this plan answers 403 to every
+  #    protection endpoint there (1b), and the 2026-11-02 dry run read all 7
+  #    private repos as "unreadable" and exited 1 over a state that will never
+  #    change.
   if [ "$WITH_PROTECTION" = "1" ] && in_list "$R" "$SKIP_PROTECTION"; then
     echo "    skip(protection): SKIP_PROTECTION keeps $R without required checks"
   elif [ "$WITH_PROTECTION" = "1" ] && [ "$VIS" != "PUBLIC" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
@@ -456,7 +460,7 @@ for line in "${REPOS[@]}"; do
   elif [ "$WITH_PROTECTION" = "1" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
     if ! cl=$(get_file "repos/$full/contents/.github/workflows/commit-lint.yml"); then
       unreadable "commit-lint caller" "branch protection not touched this run"
-    elif ! printf '%s' "$cl" | grep -qE "^[[:space:]]*uses:[[:space:]]*${commit_lint_re}@"; then
+    elif ! printf '%s' "$cl" | calls "$commit_lint_uses"; then
       protection_unmatched=$((protection_unmatched + 1))
       echo "    skip(protection): no commit-lint caller in $R"
     else
@@ -476,24 +480,35 @@ swift-latest / swift-latest'
       else
         echo "    warn: cannot read check-runs on $R@HEAD — 'build', 'bite / bite' and 'swift-latest / swift-latest' not considered this run (the next run heals)"
       fi
-      # `review-gate / gate` (fleet/review-gate.yml: job `review-gate` calling
-      # the hub's reusable, whose job is `gate`) is required where the default
-      # branch carries that caller. The gate runs on pull requests alone, so
-      # HEAD never has a check-run of that name for the probe above to find.
-      # The caller is what gives a pull request its run: it has no path filter,
-      # so every pull request event starts one. A pull request whose last
-      # event is older than the caller has no run yet, and waits on the
-      # required check until a push or a label event starts one.
-      if ! rg=$(get_file "repos/$full/contents/.github/workflows/review-gate.yml"); then
-        unreadable "review-gate caller" "branch protection not touched this run"
+      # A check of $pr_checks is required where the default branch carries the
+      # fleet's caller for it. These checks run on pull requests alone, so HEAD
+      # never has a check-run of theirs for the probe above to find. The caller
+      # is what gives a pull request its run: none has a path filter, so every
+      # pull request gets one. A pull request whose last event is older than the
+      # caller has no run yet, and waits on the required check until its next
+      # event (a push, or for the gate also a label) starts one.
+      while IFS='|' read -r f ctx; do
+        if ! caller=$(get_file "repos/$full/contents/.github/workflows/$f"); then
+          unreadable "${f%.yml} caller" "branch protection not touched this run"
+          wants=""
+          break
+        elif printf '%s' "$caller" | calls "$(canonical_uses "$f")"; then
+          wants=$(printf '%s\n%s' "$ctx" "$wants")
+        fi
+      done <<<"$pr_checks"
+      # Rulesets this run could not read are not rulesets that require nothing.
+      # Read as such, they get the repo a second, classic protection beside the
+      # ruleset: on 2026-12-23 a dry run that lost these reads planned one for
+      # zmk-vfx-beacon and zmk-vfx-lantern and exited 0 (t-ry80).
+      held=""
+      if [ -n "$wants" ] && ! held=$(required_by_rulesets "$full"); then
+        unreadable "rulesets" "branch protection not touched this run"
         wants=""
-      elif printf '%s' "$rg" | grep -qE "^[[:space:]]*uses:[[:space:]]*${review_gate_re}@"; then
-        wants=$(printf '%s\n%s' "review-gate / gate" "$wants")
       fi
       need=""
       while IFS= read -r w; do
         [ -n "$w" ] || continue
-        if ruleset_requires "$full" "$w"; then
+        if printf '%s\n' "$held" | grep -qxF "$w"; then
           echo "    ok: a ruleset already requires '$w' in $R"
         else
           need="$need$w
@@ -501,7 +516,7 @@ swift-latest / swift-latest'
         fi
       done <<<"$wants"
       if [ -z "$need" ]; then
-        : # every wanted context is ruleset-held, or the review-gate caller was unreadable
+        : # every wanted context is ruleset-held, or a caller or the rulesets were unreadable
       else
         # An unprotected branch is a 404; anything else is a state this run must
         # not act on — a fresh PUT over protection it merely failed to read would
