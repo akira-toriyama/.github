@@ -186,8 +186,9 @@ apply() {
   )"
 }
 
-for wf in fleet-sync glyph-pin-rewrite fleet-automerge fleet-repin go-toolchain-bump repo-settings-sync \
-  glyph-pin-audit furrow-pin-audit platform-floor-audit; do
+# The workstation runner's own list, so that no workflow on it goes untested.
+workflows="$(sed -n "s/^workflows='\(.*\)'$/\1/p" scripts/fleet-run-local.sh)"
+for wf in ${workflows:?no list in scripts/fleet-run-local.sh}; do
   case "$wf" in
     fleet-sync) modes='works protected refused unreadable' ;;
     *-audit) modes='works unreadable' ;;

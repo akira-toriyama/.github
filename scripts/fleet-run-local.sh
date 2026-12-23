@@ -20,7 +20,7 @@
 # that a dry run of it writes nothing.
 set -uo pipefail
 
-workflows='commit-identity-audit fleet-automerge fleet-repin fleet-sync furrow-pin-audit glyph-pin-audit glyph-pin-rewrite go-toolchain-bump platform-floor-audit repo-settings-sync'
+workflows='fleet-automerge fleet-repin fleet-sync furrow-pin-audit glyph-pin-audit glyph-pin-rewrite go-toolchain-bump platform-floor-audit repo-settings-sync'
 
 workflow="${1:-}"
 case " $workflows " in

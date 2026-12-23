@@ -276,7 +276,7 @@ while IFS=' ' read -r -u 4 name visibility db; do
     fi
     others="$(printf '%s\n' "$names" | awk -v b="$bot" 'NF && $0 != b' | sort -u | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"
     if [ -n "$others" ]; then
-      echo "::warning::go-toolchain-bump: stale-left: $tag on $shown carries commit(s) not authored by $bot ($others) — close it by hand ($why)"
+      echo "::warning::go-toolchain-bump: stale-left: $tag on $shown carries commit(s) not authored by $bot ($(unless_private "$label" "$others")) — close it by hand ($why)"
       stale_left=$((stale_left + 1)); continue
     fi
     if [ "$apply" != "1" ]; then
