@@ -151,6 +151,18 @@ one) counts that copy stale.
   keychain made with `security create-keychain` cannot stand in for it: it
   shows no partition list and accepts a wrong password (macOS 26, 2026-11-07).
 
+- `package.sh` → `package.sh` in each repo whose root carries both an `app.vars`
+  and an `Info.plist` (the probe on its `MANIFEST` entry: the family apps
+  without glance, which ships a bare binary). Builds the release binary and
+  assembles the signed `.app` bundle. With `--dev` the bundle gets a name and a
+  bundle id of its own. The script derives them from `Info.plist`, so no repo
+  keeps a second plist. It reads `APP` (the bundle's name), `EXE` and `ICON`
+  (the path of the `.icns` file) from `app.vars` at run time, and ships
+  executable. The version goes into the bundle's `Info.plist` and into the
+  binary: `RELEASE_TAG` if set, else `git describe`. glyph's reusable
+  `release.yml` calls the script with `RELEASE_TAG` and `CODESIGN_ID=-`. A
+  Homebrew formula does not call it: each formula has build steps of its own.
+
 - `repin-vendorhash.sh` → `scripts/repin-vendorhash.sh` in each repo whose root
   carries both a `flake.nix` and a `go.sum` (the probe on its `MANIFEST` entry:
   the Go tools furrow, glyph, cifail, pare, rundiff and prq, and the live-fire
