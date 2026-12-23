@@ -12,7 +12,7 @@ script="$(dirname "$here")/scripts/fleet-file-mode.sh"
 fails=0
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/fleet-file-mode-test.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # expect <name> <want-exit> <want-stdout> <stdin-file> -- <args...>

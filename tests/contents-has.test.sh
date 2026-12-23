@@ -29,7 +29,7 @@ bad() {
 
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/contents-has-test.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 # expect <name> <want-rc> <stdin-file> <args...>

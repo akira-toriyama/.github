@@ -31,7 +31,7 @@ workflow="$root/.github/workflows/glyph-pin-rewrite.yml"
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 [ -f "$workflow" ] || { echo "FAIL - $workflow is missing"; exit 1; }
 
-stub_dir="$(mktemp -d)"
+stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/fleet-branch-land-test.XXXXXX")" || exit 1
 trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers the Git Data API from files under $STUB_HOME and appends

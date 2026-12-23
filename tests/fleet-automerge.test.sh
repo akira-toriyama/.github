@@ -19,7 +19,7 @@ fails=0
 
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 
-stub_dir="$(mktemp -d)"
+stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/fleet-automerge-test.XXXXXX")" || exit 1
 trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers from files under $STUB_HOME and appends every call to

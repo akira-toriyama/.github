@@ -19,7 +19,7 @@ fails=0
 
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/token-expiry-probe-test.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 NOW='2026-08-02T00:00:00Z'

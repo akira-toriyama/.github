@@ -15,7 +15,7 @@ fails=0
 
 [ -f "$script" ] || { echo "FAIL - $script is missing"; exit 1; }
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/repo-policy-check-test.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # repo <name>  — fresh git repo to stage a case in; TRACKED files only count,
