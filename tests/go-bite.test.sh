@@ -6,6 +6,9 @@
 #
 # The exit-code contract under test: 0 the tests bite (or the gate stood down),
 # 1 the tests pin nothing, 2 usage/environment error.
+#
+# Before you push a change here, add a case that fails on the old go-bite.sh, or put
+# a `Bite-exempt: <reason>` trailer on EVERY commit: see go-bite-self in self-test.yml.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

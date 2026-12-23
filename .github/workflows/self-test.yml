@@ -978,7 +978,7 @@ jobs:
           printf '%s\n' "$out"
           echo "::$quiet::"
           if [ "$rc" -eq 0 ]; then
-            echo "::error::the go-bite table passes against the PRE-CHANGE gate — the new cases pin nothing. Add a case that fails without this change, or waive it with a \`Bite-exempt: <reason>\` commit trailer on every commit."
+            echo "::error::the go-bite table passes against the PRE-CHANGE gate — the new cases pin nothing. Add a case that fails without this change, or waive it with a \`Bite-exempt: <reason>\` commit trailer on every commit. If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it."
             exit 1
           fi
           # Non-zero alone is not evidence: the harness also aborts non-zero on a
@@ -1065,7 +1065,7 @@ jobs:
           out="$(bash tests/swift-bite.test.sh 2>&1)" || rc=$?
           printf '%s\n' "$out"
           if [ "$rc" -eq 0 ]; then
-            echo "::error::the swift-bite table passes against the PRE-CHANGE gate — the new cases pin nothing. Add a case that fails without this change, or waive it with a \`Bite-exempt: <reason>\` commit trailer on every commit."
+            echo "::error::the swift-bite table passes against the PRE-CHANGE gate — the new cases pin nothing. Add a case that fails without this change, or waive it with a \`Bite-exempt: <reason>\` commit trailer on every commit. If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it."
             exit 1
           fi
           # Non-zero alone is not evidence: the harness also aborts non-zero on
