@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # The commit identity check: which email addresses the commits of a repository
 # may carry. Run by the repo-policy reusable
-# (.github/workflows/repo-policy.yml) over the commits of a pull request;
-# table-tested by tests/commit-identity-check.test.sh. The rule for whoever
-# writes a commit is CONTRIBUTING.md, "Commit identity".
+# (.github/workflows/repo-policy.yml) over the commits of a pull request, and
+# with --main by scripts/commit-identity-audit.sh over the default branch of
+# every repository; table-tested by tests/commit-identity-check.test.sh. The
+# rule for whoever writes a commit is CONTRIBUTING.md, "Commit identity".
 #
-#   usage:  commit-identity-check.sh [--fork] <repo-dir> <revision>...
+#   usage:  commit-identity-check.sh [--fork | --main] <repo-dir> <revision>...
 #           <revision>... goes to `git log` as it is: a range (main..topic),
-#           or a branch and `--since=…`
+#           or a branch and `--since-as-filter=…` (plain `--since` stops at the
+#           first older commit, and hides what lies behind it)
 #   stdout: one "<commit> <role> <address>: <message>" per refused address,
 #           what to do about them, then a summary with the number of commits
-#           that were read
+#           that were read. With --main, "<commit> <role>: <kind of address>"
+#           and the summary: the audit's log is public, and it covers private
+#           repositories, so the address itself is never printed
 #   exit:   0 every address is allowed, 1 an address is refused, 2 nothing was
 #           judged (a bad argument, git cannot read the revisions, or they hold
 #           no commit: zero commits read must not pass as clean)
@@ -28,22 +32,23 @@
 # lines, and an address is published wherever it stands. No other trailer is
 # read: Dependabot signs off as support@github.com.
 #
-# WHAT IS ALLOWED. Without --fork, the addresses in allowed() and nothing else,
-# so the owner's own mailbox is refused like a stranger's. This is the one list
-# of them. With --fork, every address but a made-up one (made_up()): the
-# commits of a contributor carry the contributor's own address.
+# WHAT IS ALLOWED. The addresses in allowed() and nothing else, so the owner's
+# own mailbox is refused like a stranger's. This is the one list of them.
+# --main adds the few in allowed_on_main(), whose commits reach a default
+# branch without a pull request. With --fork, every address but a made-up one
+# (made_up()): the commits of a contributor carry the contributor's own address.
 set -uo pipefail
 
 # `case` below ignores letter case, as mail domains and GitHub logins do.
 shopt -s nocasematch
 
-usage='usage: commit-identity-check.sh [--fork] <repo-dir> <revision>...'
+usage='usage: commit-identity-check.sh [--fork | --main] <repo-dir> <revision>...'
 
-fork=0
-if [ "${1:-}" = "--fork" ]; then
-  fork=1
-  shift
-fi
+mode=branch
+case "${1:-}" in
+  --fork) mode=fork; shift ;;
+  --main) mode=main; shift ;;
+esac
 [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
 dir="$1"
 shift
@@ -60,6 +65,19 @@ allowed() { # $1 = role, $2 = address
     # GitHub itself, which commits what is done on its site or through its API.
     # It is never the author.
     noreply@github.com) [ "$1" = "committer" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# Tools that push to a default branch themselves. A pull request never holds
+# their commits, so there these addresses stay refused.
+allowed_on_main() { # $1 = address
+  case "$1" in
+    # GoReleaser, which pushes each release's formula to homebrew-tap.
+    bot@goreleaser.com) return 0 ;;
+    # furrow's sync-task-lane, which pushes a task's lane to the board. No
+    # account holds this name (2026-12-21); the address is furrow's to change.
+    furrow-lane@users.noreply.github.com) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -82,11 +100,21 @@ made_up() { # $1 = address
 
 # Sets `reason` and succeeds when the address is refused.
 refused() { # $1 = role, $2 = address
-  if [ "$fork" -eq 0 ] && allowed "$1" "$2"; then
+  if [ "$mode" != fork ] && allowed "$1" "$2"; then
     return 1
+  elif [ "$mode" = main ]; then
+    allowed_on_main "$2" && return 1
+    if made_up "$2"; then
+      reason="a made-up address"
+    else
+      case "$2" in
+        *@users.noreply.github.com) reason="a GitHub noreply address that is not on the list" ;;
+        *) reason="a mailbox" ;;
+      esac
+    fi
   elif made_up "$2"; then
     reason="a made-up address — GitHub credits the commit to whoever registers it"
-  elif [ "$fork" -eq 0 ]; then
+  elif [ "$mode" = branch ]; then
     reason="not an address this fleet commits with (the list: allowed() in scripts/commit-identity-check.sh)"
   else
     return 1
@@ -95,17 +123,23 @@ refused() { # $1 = role, $2 = address
 
 violations=0
 report() { # $1 = commit, $2 = role, $3 = address
+  violations=$((violations + 1))
+  if [ "$mode" = main ]; then
+    printf '%s %s: %s\n' "${1:0:12}" "$2" "$reason"
+    return
+  fi
   # A control character in an address could start a line that Actions reads as
   # a command.
   printf '%s %s <%s>: %s\n' "${1:0:12}" "$2" "${3//[[:cntrl:]]/?}" "$reason"
-  violations=$((violations + 1))
 }
 
 log="$(mktemp "${TMPDIR:-/tmp}/commit-identity.XXXXXX")" || exit 2
 trap 'rm -f "$log"' EXIT
 # Through a file, not a pipe into the loop: a git that fails half way must not
 # read as the end of the list.
-if ! git -C "$dir" -c log.showSignature=false log -z \
+# Without log.mailmap=false, git reads .mailmap from HEAD in a bare repository,
+# and in the audit's treeless clone that is one more download.
+if ! git -C "$dir" -c log.showSignature=false -c log.mailmap=false log -z \
   --format='%H%x00%ae%x00%ce%x00%B' "$@" -- > "$log"; then
   echo "commit-identity: git cannot read the commits of: $*" >&2
   exit 2
@@ -131,7 +165,7 @@ if [ "$commits" -eq 0 ]; then
   exit 2
 fi
 if [ "$violations" -gt 0 ]; then
-  cat <<'EOF'
+  [ "$mode" = main ] || cat <<'EOF'
 
 What to do, in the clone that made the commits:
   1. Find what sets the address: `git config --show-origin --get-all user.email`,
