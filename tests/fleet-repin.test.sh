@@ -25,7 +25,8 @@ trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers from files under $STUB_HOME and appends every call to
 # $STUB_HOME/calls.log:
-#   repos                 one repo name per line (gh repo list)
+#   repos                 one repo name per line (gh repo list), each public:
+#                         tests/private-names.test.sh has the private ones
 #   repo-<r>.json         {"default_branch":…}; absent = 500
 #   prs-<r>.json          the open pull list (gh pr list); absent = []
 #   files-<r>-<n>.txt     the pull's changed filenames; absent = 500
@@ -60,7 +61,7 @@ emit() { if [ -n "$jqexpr" ]; then printf '%s' "$1" | jq -r "$jqexpr"; else prin
 r="${repo##*/}"
 case "$cmd $sub $verb" in
   "repo list GET")
-    emit "$(jq -R '{name: .}' "$STUB_HOME/repos" | jq -s .)" ;;
+    emit "$(jq -R '{name: ., visibility: "PUBLIC"}' "$STUB_HOME/repos" | jq -s .)" ;;
   "repo clone GET")
     rr="${path##*/}"
     [ -e "$STUB_HOME/clone-$rr-$ref.fail" ] && { echo "fatal: Remote branch $ref not found" >&2; exit 1; }
@@ -120,7 +121,7 @@ fresh() {
 }
 repo() { # repo <name> — register a repo with default branch main
   printf '%s\n' "$1" >> "$STUB_HOME/repos"
-  printf '{"default_branch":"main"}\n' > "$STUB_HOME/repo-$1.json"
+  printf '{"visibility":"public","default_branch":"main"}\n' > "$STUB_HOME/repo-$1.json"
 }
 # pr <repo> <number> <head> <author> <title> [draft] [mergeState] [labels-json] [base]
 pr() {

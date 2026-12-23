@@ -210,7 +210,9 @@ exists: a merged canonical used to wait most of a day for a timer. It is
 | `PROJECTS_WRITE_PAT` | fine-grained PAT scoped to the tracker repo (`projects`) with **Contents: Read & write only**, auto-expiring — fanned out to each repo as `PROJECTS_WRITE_PAT`. Replaces the retired furrow-status-bot App master key (t-ke0v): a leak now reaches only the tracker and expires on its own. |
 | `HOMEBREW_TAP_DEPLOY_KEY` | private half of `homebrew-tap`'s **write deploy key** — the cask-push credential every releasing repo uses (t-6bhz). Fanned out to each repo whose release-channel workflow (`release.yml`, `update-tap.yml`, or `goreleaser.yml`) references it. No expiry by design: a deploy key has no rotation calendar to miss, and a leak grants git push to the one tap repo, not an account-scoped API surface. |
 
-Manual runs **default to dry-run** (log only). Use `only-repo` to target one repo.
+Manual runs **default to dry-run** (log only). Use `only-repo` to target one repo. The
+public log shows its value, so never name a private repo there
+([`README.md`, "Private repositories in the logs"](../README.md#private-repositories-in-the-logs)).
 
 ## Holding a canonical back
 

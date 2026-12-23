@@ -406,6 +406,21 @@ jobs:
       - name: Table-test commit-identity-audit
         run: bash tests/commit-identity-audit.test.sh
 
+  # What the public log of the nine other fleet workflows says about a private
+  # repo: nothing that names it. The table runs each workflow's own step text
+  # over a stubbed account that holds one, when every call works and when every
+  # call fails, and does the same with the runner that puts the names back on
+  # a workstation.
+  private-names-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Table-test what the fleet workflows print about a private repo
+        run: bash tests/private-names.test.sh
+
   # The picture gate's decision half, and the pre-commit hook it installs.
   # Every rule fails SILENTLY when it regresses (a header pattern that stops
   # matching reads exactly like a repository without pictures), so the table

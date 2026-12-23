@@ -48,7 +48,7 @@ on:
         type: boolean
         default: true
       only-repo:
-        description: Limit to a single repo name (optional).
+        description: Limit to a single repo name (optional). The public log shows it, so never a private repo.
         type: string
         default: ''
   # Landed in two steps like fleet-automerge (#245) and repo-settings-sync: a

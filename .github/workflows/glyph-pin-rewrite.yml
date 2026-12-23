@@ -89,7 +89,7 @@ on:
         type: boolean
         default: true
       only-repo:
-        description: Limit to a single repo name (optional).
+        description: Limit to a single repo name (optional). The public log shows it, so never a private repo.
         type: string
         default: ''
       config-ref:
@@ -237,36 +237,45 @@ jobs:
           echo "fleet-managed dests (skipped here):$MANAGED"
           echo "repos fleet-sync skips (their dests rewritten here): $EXCLUDE"
 
-          # Each line is "<name> <default-branch>": the default branch comes free
-          # with the listing, and the per-repo pass below pins itself to ONE tip
-          # sha of it — the listing, the file reads and the landing all see the
+          # Each line is "<name> <visibility> <default-branch>". The default branch
+          # comes free with the listing, and the per-repo pass below pins itself to
+          # ONE tip sha of it — the listing, the file reads and the landing all see the
           # same commit, so a push landing mid-run cannot slip an older file's
           # rewrite over the newer one.
           mapfile -t REPOS < <(gh repo list "$OWNER" --no-archived --source --limit 200 \
-            --json name,isFork,defaultBranchRef -q '.[] | select(.isFork==false) | "\(.name) \(.defaultBranchRef.name)"' | sort)
+            --json name,isFork,visibility,defaultBranchRef -q '.[] | select(.isFork==false) | "\(.name) \(.visibility) \(.defaultBranchRef.name)"' | sort)
           [ "${#REPOS[@]}" -ge 1 ] || { echo "::error::empty repo list from gh repo list — aborting (transient API failure?)."; exit 1; }
           echo "considering ${#REPOS[@]} repos"
+          # shellcheck source=/dev/null
+          . scripts/private-names.sh
+          private_hint glyph-pin-rewrite
 
           rewritten=0; prs=0; unfixable=0; skipped=0; hard=0; configs=0
           for line in "${REPOS[@]}"; do
-            repo="${line%% *}"; db="${line#* }"
+            read -r repo visibility db <<<"$line"
             if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
             full="$OWNER/$repo"
+            # Everything printed about a repo goes by $label, and what gh or a
+            # helper says about it through unless_private (scripts/private-names.sh).
+            label="$(repo_label "$full" "$visibility")"
+            stderr_for "$label"
             managed_here="$MANAGED"
             case " $EXCLUDE " in *" $repo "*) managed_here="" ;; esac
 
-            base="$(gh api "repos/$full/git/ref/heads/$db" --jq .object.sha 2>/dev/null || true)"
+            # `|| x=""`, not `|| true`: a failed gh api prints the answer's body on
+            # stdout, and that is neither a sha nor a path.
+            base="$(gh api "repos/$full/git/ref/heads/$db" --jq .object.sha 2>/dev/null)" || base=""
             if [ -z "$base" ]; then
-              echo "::warning::glyph-pin-rewrite: could not read the tip of $full@$db — it was NOT examined this run"
+              echo "::warning::glyph-pin-rewrite: could not read the tip of $label@$db — it was NOT examined this run"
               skipped=$((skipped + 1))
               continue
             fi
             tree="$(gh api "repos/$full/git/trees/$base?recursive=1" --jq \
-              '.tree[] | select(.path | startswith(".github/")) | select(.path | test("\\.ya?ml$")) | .path' 2>/dev/null || true)"
+              '.tree[] | select(.path | startswith(".github/")) | select(.path | test("\\.ya?ml$")) | .path' 2>/dev/null)" || tree=""
             if [ -z "$tree" ]; then
               # NOT silent. A repo this loop could not read is a repo it did not
               # repair, and "no pull request" reads exactly like "nothing to fix".
-              echo "::warning::glyph-pin-rewrite: could not list .github/**.yml for $full — it was NOT examined this run"
+              echo "::warning::glyph-pin-rewrite: could not list .github/**.yml for $label — it was NOT examined this run"
               skipped=$((skipped + 1))
               continue
             fi
@@ -282,7 +291,7 @@ jobs:
               # One rewritten file per path: they are landed together, below.
               orig="$RUNNER_TEMP/orig.yml"; new="$RUNNER_TEMP/new/${path//\//__}"
               if ! gh api "repos/$full/contents/$path?ref=$base" --jq '.content' 2>/dev/null | base64 -d > "$orig" 2>/dev/null || [ ! -s "$orig" ]; then
-                echo "::warning::glyph-pin-rewrite: could not read $full $path — it was NOT examined this run"
+                echo "::warning::glyph-pin-rewrite: could not read $label $path — it was NOT examined this run"
                 skipped=$((skipped + 1))
                 continue
               fi
@@ -329,7 +338,7 @@ jobs:
                   # A pin no mechanical rewrite can move (an install step with no
                   # version:, or one that computes it). The audit is already red
                   # about it and staying red is correct — this must not paper over it.
-                  echo "::warning::glyph-pin-rewrite: $full $path carries a pin that cannot be moved mechanically: $(head -c 300 "$RUNNER_TEMP/rw.err" | tr '\n' ' ')"
+                  echo "::warning::glyph-pin-rewrite: $label $path carries a pin that cannot be moved mechanically: $(unless_private "$label" "$(cat "$RUNNER_TEMP/rw.err")" 300)"
                   unfixable=$((unfixable + 1))
                   continue
                   ;;
@@ -337,7 +346,7 @@ jobs:
                   # The rewriter refused because the rewrite was WRONG (or it
                   # broke). That is a defect in this mechanism, not in the target
                   # repo, and it must fail the job loudly rather than skip a repo.
-                  echo "::error::glyph-pin-rewrite: rewriter exited $rc on $full $path — $(head -c 300 "$RUNNER_TEMP/rw.err" | tr '\n' ' ')"
+                  echo "::error::glyph-pin-rewrite: rewriter exited $rc on $label $path — $(unless_private "$label" "$(cat "$RUNNER_TEMP/rw.err")" 300)"
                   hard=1
                   continue
                   ;;
@@ -345,7 +354,7 @@ jobs:
 
               cmp -s "$orig" "$new" && continue   # already level
 
-              echo "needs-rewrite: $full $path"
+              echo "needs-rewrite: $label $path"
               rewritten=$((rewritten + 1))
               [ "$DRY" = "true" ] && continue
 
@@ -366,14 +375,14 @@ jobs:
               if gh api "repos/$full/contents/glyph.toml?ref=$base" >/dev/null 2>"$cfg_err"; then
                 : # config present — the repo's own grammar, never touched here
               elif grep -qE 'HTTP 404' "$cfg_err"; then
-                echo "needs-config: $full"
+                echo "needs-config: $label"
                 configs=$((configs + 1))
                 if [ "$DRY" != "true" ]; then
                   pairs+=("$config_src:glyph.toml")
                   changed_paths="$changed_paths glyph.toml"
                 fi
               else
-                echo "::warning::glyph-pin-rewrite: cannot tell whether $full has a glyph.toml ($(head -c 120 "$cfg_err" | tr '\n' ' ')) — NOT opening a pin move it might not be ready for"
+                echo "::warning::glyph-pin-rewrite: cannot tell whether $label has a glyph.toml ($(unless_private "$label" "$(cat "$cfg_err")" 120)) — NOT opening a pin move it might not be ready for"
                 skipped=$((skipped + 1)); continue
               fi
             fi
@@ -421,23 +430,25 @@ jobs:
             land_rc=$?
             set -e
             case "$land_rc" in
-              0) echo "${land_out%% *}: $full $branch@$(printf '%.7s' "${land_out##* }") ($changed_paths )" ;;
-              3) echo "::warning::glyph-pin-rewrite: $branch on $full carries commits this workflow did not author — left as is; update or close it by hand ($(head -c 300 "$RUNNER_TEMP/land.err" | tr '\n' ' '))"
+              0) echo "${land_out%% *}: $label $branch@$(printf '%.7s' "${land_out##* }") ($changed_paths )" ;;
+              3) echo "::warning::glyph-pin-rewrite: $branch on $label carries commits this workflow did not author — left as is; update or close it by hand ($(unless_private "$label" "$(cat "$RUNNER_TEMP/land.err")" 300))"
                  skipped=$((skipped + 1)); continue ;;
-              *) echo "::warning::glyph-pin-rewrite: cannot land $branch on $full; skipping ($(head -c 300 "$RUNNER_TEMP/land.err" | tr '\n' ' '))"
+              *) echo "::warning::glyph-pin-rewrite: cannot land $branch on $label; skipping ($(unless_private "$label" "$(cat "$RUNNER_TEMP/land.err")" 300))"
                  skipped=$((skipped + 1)); continue ;;
             esac
             if pr_err="$(gh pr create --repo "$full" --base "$db" --head "$branch" \
                  --title "$title" --body "$body" 2>&1)"; then
-              echo "pr-opened: $full ($changed_paths )"
+              echo "pr-opened: $label ($changed_paths )"
               prs=$((prs + 1))
             else
               case "$pr_err" in
-                *"already exists"*) echo "pr-exists: $full ($changed_paths )" ;;
-                *) echo "::warning::glyph-pin-rewrite: pr-create failed for $full: $pr_err" ;;
+                *"already exists"*) echo "pr-exists: $label ($changed_paths )" ;;
+                *) echo "::warning::glyph-pin-rewrite: pr-create failed for $label: $(unless_private "$label" "$pr_err")" ;;
               esac
             fi
           done
+
+          stderr_for ""
 
           echo "done: canonical=$want rewrites=$rewritten configs=$configs prs=$prs unfixable=$unfixable skipped=$skipped dry-run=$DRY across ${#REPOS[@]} repo(s)"
           # `skipped` is reported, not swallowed. It is the count of places this run

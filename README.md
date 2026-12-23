@@ -212,6 +212,28 @@ be read. Each workflow's header has the details.
 | [`platform-floor-audit.yml`](.github/workflows/platform-floor-audit.yml) | a repo that depends on sill declares a lower macOS floor than sill's latest release |
 | [`commit-identity-audit.yml`](.github/workflows/commit-identity-audit.yml) | a default branch holds a commit of the last 7 days with an email address that [`scripts/commit-identity-check.sh`](scripts/commit-identity-check.sh) does not allow. The run's public log names the commit, and neither the address nor a private repo. A dispatch takes an earlier first day (`-f since=YYYY-MM-DD`) |
 
+## Private repositories in the logs
+
+The run logs of this repository are public. So a workflow here that goes over the
+account's repositories prints "a private repository" where it prints the name of a
+public one, and leaves out what `gh` or `git` said about it and the titles of its
+pull requests. The functions for that are in
+[`scripts/private-names.sh`](scripts/private-names.sh), and
+[`tests/private-names.test.sh`](tests/private-names.test.sh) runs each workflow over
+a stubbed account that holds a private repository.
+
+To see the names, run the workflow's loop on a workstation. It reads the real
+repositories and writes nothing:
+
+```sh
+bash scripts/fleet-run-local.sh fleet-sync          # any workflow its usage lists
+bash scripts/fleet-run-local.sh fleet-sync <repo>   # one repository
+```
+
+[`commit-identity-audit.sh`](scripts/commit-identity-audit.sh) has its own option,
+`--name-private`. A dispatch input is printed before any script runs, so never give
+`only-repo` a private repository.
+
 ## Versioning the reusables
 
 Callers pin the **moving `@v2`** tag; merging to `main` does not reach them until

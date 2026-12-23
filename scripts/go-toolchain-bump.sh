@@ -7,6 +7,8 @@
 #   usage:  go-toolchain-bump.sh <owner> [only-repo]
 #   env:    APPLY=1 writes; anything else is a dry run that reads everything and
 #           writes nothing (the fleet-sync shape: dispatch defaults to dry)
+#           NAME_PRIVATE=1 prints the names of private repositories, which are left
+#           out by default (scripts/private-names.sh)
 #           BOT_ID  the user id of hub-go-toolchain-bump[bot]. Required with
 #           APPLY=1, never read without it (see THE AUTHOR)
 #   stdout: one line per repo that has a root go.mod —
@@ -99,6 +101,9 @@ if [ "$apply" = "1" ]; then
 fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
+# What a line may print about a repo: $label, never $name or $full.
+# shellcheck source=scripts/private-names.sh
+. "$here/private-names.sh" || exit 1
 rewrite="$here/go-toolchain-rewrite.sh"
 land="$here/fleet-branch-land.sh"
 for f in "$rewrite" "$land"; do
@@ -112,7 +117,9 @@ closed_stale=0 would_close=0 stale_left=0 unfixable=0 skipped=0 failed=0 nrepos=
 
 fail()  { echo "::error::go-toolchain-bump: failed: $1"; failed=$((failed + 1)); }
 skip()  { echo "::warning::go-toolchain-bump: $1 — it was NOT examined this run"; skipped=$((skipped + 1)); }
-oneline() { head -c 300 "$1" | tr '\n' ' '; }
+# The words of gh or of a helper, from a file, for one line of the log.
+label=""
+oneline() { unless_private "$label" "$(cat "$1")" 300; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -132,10 +139,10 @@ if [ -z "$newest" ]; then
 fi
 newest_patch() { printf '%s\n' "$newest" | awk -v m="$1" '$1 == m { print $2 }'; }
 
-# "<name> <default-branch>" per repo. A repo with no default branch (the
+# "<name> <visibility> <default-branch>" per repo. A repo with no default branch (the
 # field null, or its name empty) is an empty repo and has no go.mod to read.
-if ! repos="$(gh repo list "$owner" --no-archived --source --limit 200 --json name,isFork,defaultBranchRef \
-      --jq '.[] | select(.isFork == false and (.defaultBranchRef.name // "") != "") | "\(.name) \(.defaultBranchRef.name)"' 2>/dev/null | sort)"; then
+if ! repos="$(gh repo list "$owner" --no-archived --source --limit 200 --json name,isFork,visibility,defaultBranchRef \
+      --jq '.[] | select(.isFork == false and (.defaultBranchRef.name // "") != "") | "\(.name) \(.visibility) \(.defaultBranchRef.name)"' 2>/dev/null | sort)"; then
   echo "::error::go-toolchain-bump: cannot list $owner's repositories" >&2; exit 1
 fi
 [ -n "$repos" ] || { echo "::error::go-toolchain-bump: the repository list is empty — refusing to call that a fleet run" >&2; exit 1; }
@@ -149,45 +156,48 @@ stale_q='[.[] | select(.headRefName | startswith("go-toolchain/"))] | sort_by(.n
 
 # The repo list is read on fd 4 and a repo's pull list on fd 3: gh inside the
 # loops must not eat the loops' own stdin.
-while IFS=' ' read -r -u 4 name db; do
+private_hint go-toolchain-bump
+while IFS=' ' read -r -u 4 name visibility db; do
   [ -n "$name" ] || continue
   nrepos=$((nrepos + 1))
   full="$owner/$name"
+  label="$(repo_label "$full" "$visibility")"
+  stderr_for "$label"
 
   base="$(gh api "repos/$full/git/ref/heads/$db" --jq .object.sha 2>/dev/null </dev/null)" || base=""
-  if [ -z "$base" ]; then skip "could not read the tip of $full@$db"; continue; fi
+  if [ -z "$base" ]; then skip "could not read the tip of $label@$db"; continue; fi
 
   if mod_json="$(gh api "repos/$full/contents/go.mod?ref=$base" 2>"$err" </dev/null)"; then
     :
   elif grep -q 'HTTP 404' "$err"; then
     no_go_mod=$((no_go_mod + 1)); continue
   else
-    skip "could not read go.mod of $full@$db ($(oneline "$err"))"; continue
+    skip "could not read go.mod of $label@$db ($(oneline "$err"))"; continue
   fi
   orig="$work/go.mod"; new="$work/go.mod.new"
   if ! printf '%s' "$mod_json" | jq -r '.content // empty' 2>/dev/null | base64 -d > "$orig" 2>/dev/null || [ ! -s "$orig" ]; then
-    skip "could not decode go.mod of $full@$db"; continue
+    skip "could not decode go.mod of $label@$db"; continue
   fi
 
   # What the line says now, through the rewriter's own reader.
   cur="$(bash "$rewrite" --read < "$orig" 2>"$err")"; rc=$?
   case "$rc" in
     0) ;;
-    4) echo "::warning::go-toolchain-bump: $full go.mod carries a toolchain line that cannot be moved mechanically: $(oneline "$err")"
+    4) echo "::warning::go-toolchain-bump: $label go.mod carries a toolchain line that cannot be moved mechanically: $(oneline "$err")"
        unfixable=$((unfixable + 1)); continue ;;
-    *) fail "the rewriter's reader exited $rc on $full go.mod — $(oneline "$err")"; continue ;;
+    *) fail "the rewriter's reader exited $rc on $label go.mod — $(oneline "$err")"; continue ;;
   esac
 
   # keep: the one branch an open go-toolchain/ pull of this repo may be on.
   keep=""; settled=true; why=""
   if [ "$cur" = "no-toolchain" ]; then
-    echo "no-toolchain: $full"; no_toolchain=$((no_toolchain + 1))
+    echo "no-toolchain: $label"; no_toolchain=$((no_toolchain + 1))
     why="go.mod on $db has no toolchain line"
   else
     minor="${cur#go1.}"; minor="${minor%%.*}"
     patch="$(newest_patch "$minor")"
     if [ -z "$patch" ]; then
-      echo "::warning::go-toolchain-bump: $full is on $cur and the proxy lists no release of go1.$minor — left as it is"
+      echo "::warning::go-toolchain-bump: $label is on $cur and the proxy lists no release of go1.$minor — left as it is"
       unfixable=$((unfixable + 1)); continue
     fi
     want="go1.$minor.$patch"
@@ -195,17 +205,17 @@ while IFS=' ' read -r -u 4 name db; do
     bash "$rewrite" "$want" < "$orig" > "$new" 2>"$err"; rc=$?
     case "$rc" in
       0) ;;
-      4) echo "::warning::go-toolchain-bump: $full go.mod carries a toolchain line that cannot be moved to $want mechanically: $(oneline "$err")"
+      4) echo "::warning::go-toolchain-bump: $label go.mod carries a toolchain line that cannot be moved to $want mechanically: $(oneline "$err")"
          unfixable=$((unfixable + 1)); continue ;;
-      *) fail "the rewriter exited $rc on $full go.mod, target $want — $(oneline "$err")"; continue ;;
+      *) fail "the rewriter exited $rc on $label go.mod, target $want — $(oneline "$err")"; continue ;;
     esac
 
     if cmp -s "$orig" "$new"; then
       if [ "$cur" = "$want" ]; then
-        echo "up-to-date: $full $cur"
+        echo "up-to-date: $label $cur"
         why="$db is already at $cur"
       else
-        echo "up-to-date: $full $cur (the go line already requires $want or newer)"
+        echo "up-to-date: $label $cur (the go line already requires $want or newer)"
         why="the go line on $db already requires $want or newer"
       fi
       up_to_date=$((up_to_date + 1))
@@ -215,30 +225,30 @@ while IFS=' ' read -r -u 4 name db; do
       why="the target is now $want, on the branch $branch"
       title=":arrow_up:(deps)~ raise the Go toolchain to $want ($cur -> $want)"
       if [ "$apply" != "1" ]; then
-        echo "would-bump: $full $cur -> $want"
+        echo "would-bump: $label $cur -> $want"
       else
         land_out="$(bash "$land" "$bot" "$bot_id" "$full" "$base" "$branch" "$title"$'\n\n''go.mod' "$new:go.mod" 2>"$err" </dev/null)"; rc=$?
         case "$rc" in
           0) sha="${land_out##* }"
              case "$land_out" in
-               landed\ *) echo "landed: $full $branch@${sha:0:7} ($cur -> $want)"; landed=$((landed + 1)) ;;
-               *)         echo "level: $full $branch@${sha:0:7} ($cur -> $want)"; level=$((level + 1)) ;;
+               landed\ *) echo "landed: $label $branch@${sha:0:7} ($cur -> $want)"; landed=$((landed + 1)) ;;
+               *)         echo "level: $label $branch@${sha:0:7} ($cur -> $want)"; level=$((level + 1)) ;;
              esac ;;
-          3) echo "::warning::go-toolchain-bump: $branch on $full carries commits this writer did not author — left as it is; update or close it by hand ($(oneline "$err"))"
+          3) echo "::warning::go-toolchain-bump: $branch on $label carries commits this writer did not author — left as it is; update or close it by hand ($(oneline "$err"))"
              skipped=$((skipped + 1)); settled=false ;;
-          4) fail "$full cannot land $branch: the writer's bot does not resolve ($(oneline "$err"))"; settled=false ;;
-          *) fail "$full cannot land $branch ($(oneline "$err"))"; settled=false ;;
+          4) fail "$label cannot land $branch: the writer's bot does not resolve ($(oneline "$err"))"; settled=false ;;
+          *) fail "$label cannot land $branch ($(oneline "$err"))"; settled=false ;;
         esac
         if [ "$settled" = true ]; then
           # shellcheck disable=SC2016  # the backticks are markdown code spans in the PR body, not command substitution
           body="$(printf 'Raises the `toolchain` line of `go.mod` from **%s** to **%s**, the newest patch of Go 1.%s on proxy.golang.org.\n\nOnly that line changed. The rewriter refuses and writes nothing if any other byte moves.\n\nWhy a hub job opens this: Dependabot never moves the toolchain line, and a Go standard-library advisory raises no Dependabot alert. A stdlib fix reaches this repo only when this line is raised.\n\nMerging releases nothing. The `~` in the title asks for a patch release at the next tag, because the toolchain decides the standard library a shipped binary links.\n\nTo stop this bump, label the pull request `hold`. A closed one is opened again by the next run.\n\nSee `akira-toriyama/.github`: `scripts/go-toolchain-bump.sh`, `scripts/go-toolchain-rewrite.sh`.\n' \
             "$cur" "$want" "$minor")"
           if url="$(gh pr create --repo "$full" --base "$db" --head "$branch" --title "$title" --body "$body" 2>"$err" </dev/null)"; then
-            echo "pr-opened: $full $(printf '%s\n' "$url" | tail -n 1)"; prs=$((prs + 1))
+            echo "pr-opened: $label $(unless_private "$label" "$(printf '%s\n' "$url" | tail -n 1)")"; prs=$((prs + 1))
           elif grep -q 'already exists' "$err"; then
-            echo "pr-exists: $full $branch"
+            echo "pr-exists: $label $branch"
           else
-            fail "$full has $branch but its pull request could not be opened ($(oneline "$err"))"; settled=false
+            fail "$label has $branch but its pull request could not be opened ($(oneline "$err"))"; settled=false
           fi
         fi
       fi
@@ -250,15 +260,15 @@ while IFS=' ' read -r -u 4 name db; do
   [ "$settled" = true ] || continue
   if ! open="$(gh pr list --repo "$full" --state open --limit 50 --json number,headRefName,author \
         --jq "$stale_q" 2>/dev/null </dev/null)"; then
-    skip "could not list the open pull requests of $full, so its stale go-toolchain/ pulls were not looked for"; continue
+    skip "could not list the open pull requests of $label, so its stale go-toolchain/ pulls were not looked for"; continue
   fi
   [ -n "$open" ] || continue
   while IFS=$'\t' read -r -u 3 num head author; do
     [ -n "$num" ] || continue
     [ "$head" != "$keep" ] || continue
-    tag="$full#$num"
+    tag="$label#$num"; shown="$(unless_private "$label" "$head")"
     if [ "$author" != "$owner" ]; then
-      echo "::warning::go-toolchain-bump: stale-left: $tag on $head was opened by $author, not the hub's PAT user $owner — close it by hand ($why)"
+      echo "::warning::go-toolchain-bump: stale-left: $tag on $shown was opened by $author, not the hub's PAT user $owner — close it by hand ($why)"
       stale_left=$((stale_left + 1)); continue
     fi
     if ! names="$(gh api --paginate "repos/$full/pulls/$num/commits" --jq '.[].commit.author.name' 2>/dev/null </dev/null)"; then
@@ -266,11 +276,11 @@ while IFS=' ' read -r -u 4 name db; do
     fi
     others="$(printf '%s\n' "$names" | awk -v b="$bot" 'NF && $0 != b' | sort -u | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"
     if [ -n "$others" ]; then
-      echo "::warning::go-toolchain-bump: stale-left: $tag on $head carries commit(s) not authored by $bot ($others) — close it by hand ($why)"
+      echo "::warning::go-toolchain-bump: stale-left: $tag on $shown carries commit(s) not authored by $bot ($(unless_private "$label" "$others")) — close it by hand ($why)"
       stale_left=$((stale_left + 1)); continue
     fi
     if [ "$apply" != "1" ]; then
-      echo "would-close-stale: $tag $head — $why"; would_close=$((would_close + 1)); continue
+      echo "would-close-stale: $tag $shown — $why"; would_close=$((would_close + 1)); continue
     fi
     if ! gh api -X POST "repos/$full/issues/$num/comments" \
           -f "body=Closed by go-toolchain-bump: $why. Nothing on this branch was merged, and the branch is deleted." >/dev/null 2>"$err" </dev/null; then
@@ -280,13 +290,14 @@ while IFS=' ' read -r -u 4 name db; do
     if [ "$state" != "closed" ]; then
       fail "$tag was not closed: the answer says '${state}' ($(oneline "$err"))"; continue
     fi
-    echo "closed-stale: $tag $head — $why"; closed_stale=$((closed_stale + 1))
+    echo "closed-stale: $tag $shown — $why"; closed_stale=$((closed_stale + 1))
     if ! gh api -X DELETE "repos/$full/git/refs/heads/$head" >/dev/null 2>"$err" </dev/null; then
-      echo "::warning::go-toolchain-bump: $tag is closed but its branch $head could not be deleted ($(oneline "$err")) — delete it by hand"
+      echo "::warning::go-toolchain-bump: $tag is closed but its branch $shown could not be deleted ($(oneline "$err")) — delete it by hand"
       skipped=$((skipped + 1))
     fi
   done 3<<<"$open"
 done 4<<<"$repos"
+stderr_for ""
 
 echo "done: bumps=$bumps landed=$landed level=$level prs=$prs up-to-date=$up_to_date no-toolchain=$no_toolchain no-go-mod=$no_go_mod closed-stale=$closed_stale would-close-stale=$would_close stale-left=$stale_left unfixable=$unfixable skipped=$skipped failed=$failed dry-run=$dry across $nrepos repo(s)"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
