@@ -22,6 +22,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # The macOS runner images turn Reduce Motion on, and the gate exits 2 when every selected test skips itself.
+    - name: Turn Reduce Motion off
+      shell: bash
+      run: defaults write com.apple.universalaccess reduceMotion -bool false
+
     # The whole gate is the script, so the table test in tests/swift-bite.test.sh
     # runs exactly what CI runs. Inputs travel as env, never interpolated into
     # the shell (zizmor template-injection).
