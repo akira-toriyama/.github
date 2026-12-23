@@ -242,10 +242,11 @@ jobs:
 
   smoke-repo-policy:
     # The house-policy gate run against the hub itself (no translation-named
-    # file, no Package.swift — both paths exercise the clean/skip side; the
-    # violation side is pinned by repo-policy-check-test below). Also executes
-    # the reusable's job.workflow_sha self-checkout before @v2 moves, so a
-    # break in that plumbing fails here, not in a fleet caller.
+    # file, no Package.swift, this pull request's own commits — the clean and
+    # skip sides; the violation sides are pinned by repo-policy-check-test and
+    # commit-identity-check-test below). Also executes the reusable's
+    # job.workflow_sha self-checkout and its history fetch before @v2 moves, so
+    # a break in that plumbing fails here, not in a fleet caller.
     uses: $/.github/workflows/repo-policy.yml
 
   smoke-picture-ban:
@@ -381,6 +382,23 @@ jobs:
           persist-credentials: false
       - name: Table-test repo-policy-check
         run: bash tests/repo-policy-check.test.sh
+
+  # The same gate's check of the commits' email addresses. It too fails
+  # SILENTLY: an allowlist pattern that matches too much, or a range that reads
+  # no commit, looks exactly like clean commits. The table pins each allowed
+  # address against its look-alike, each place an address can stand (author,
+  # committer, a Co-authored-by line), the fork's looser rule, and that zero
+  # commits read is not a pass.
+  commit-identity-check-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Builds throwaway git fixtures under mktemp; never pushes.
+          persist-credentials: false
+      - name: Table-test commit-identity-check
+        run: bash tests/commit-identity-check.test.sh
 
   # The picture gate's decision half, and the pre-commit hook it installs.
   # Every rule fails SILENTLY when it regresses (a header pattern that stops
@@ -806,6 +824,7 @@ jobs:
           # Mac under /bin/bash 3.2 and the BSD od, tr and head.
           bash tests/picture-ban-check.test.sh
           bash tests/review-gate.test.sh
+          bash tests/commit-identity-check.test.sh
 
   # RUN the go-bite gate over a case table (the real .sh) so a break fails HERE, not
   # in a fleet caller after @v2 moves. Each case builds a throwaway Go repo under
