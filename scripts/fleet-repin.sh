@@ -75,7 +75,7 @@ skip() { echo "skipped($1): $2"; skipped=$((skipped + 1)); }
 # shellcheck source=scripts/private-names.sh
 . "$(dirname "${BASH_SOURCE[0]}")/private-names.sh" || exit 1
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/fleet-repin.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 if [ -n "$only" ]; then

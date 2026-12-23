@@ -74,7 +74,7 @@ if ! awk 'NF > 0 { found = 1 } END { exit !found }' "$list"; then
   exit 2
 fi
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/merge-when-green.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 all=0

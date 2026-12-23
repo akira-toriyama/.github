@@ -28,7 +28,7 @@ fails=0
 
 # Without its own directory there is no stub, and every APPLY=1 below would reach
 # the real `gh`.
-stub_dir="$(mktemp -d)" || { echo "FAIL - mktemp -d gave no directory for the gh stub"; exit 1; }
+stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/apply-repo-settings-test.XXXXXX")" || { echo "FAIL - mktemp -d gave no directory for the gh stub"; exit 1; }
 trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers from files under $STUB_HOME instead of the network.

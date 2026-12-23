@@ -122,7 +122,8 @@ git -C "$dir" rev-parse -q --verify "$base^{commit}" >/dev/null \
 git -C "$dir" rev-parse -q --verify "$HEAD_SHA^{commit}" >/dev/null \
   || die "the head commit $HEAD_SHA is not in the checkout at $dir"
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-gate.XXXXXX")" \
+  || die "cannot create a work directory — nothing was judged and nothing was written"
 trap 'rm -rf "$tmp"' EXIT
 
 # pr_lines <commit> — the pull request's changed lines at <commit>, one

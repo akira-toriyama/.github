@@ -121,7 +121,8 @@ rebase_asked=0 would_rebase=0 skipped_no_auto=0 skipped_unprotected=0 failed=0 n
 fail() { echo "::error::fleet-automerge: failed: $1"; failed=$((failed + 1)); }
 # gh's own words, flattened and capped, for a log line that has to stand alone.
 oneline() { unless_private "$label" "$1" 300; }
-errf="$(mktemp)"; trap 'rm -f "$errf"' EXIT
+errf="$(mktemp "${TMPDIR:-/tmp}/fleet-automerge.XXXXXX")" || exit 1
+trap 'rm -f "$errf"' EXIT
 
 # nudge_rebase — the caller has an armed, BLOCKED dependabot/ pull in $full/$num
 # at head $sha against $db (header: THE REBASE NUDGE). Reads, in order: behind

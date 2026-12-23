@@ -23,6 +23,7 @@
 #   3  REFUSED, and this is a bug in THIS script: the rewrite changed a line
 #      other than the toolchain line, changed the line count, or left the line
 #      off <want>. Nothing is written. A caller must fail loudly, not skip.
+#      The same code when mktemp cannot make a file.
 #   4  REFUSED, and this is the FILE's state: its toolchain line is not one a
 #      mechanical rewrite may move (see THE ONE SHAPE), or it sits on another
 #      minor than <want>, or it is already newer than <want>. Nothing is
@@ -101,7 +102,8 @@ else
   usage "got '$want' — the target must be a Go release, go1.N.P: not a prerelease, not a minor alone, not empty."
 fi
 
-tmp="$(mktemp)"; out="$(mktemp)"
+tmp="$(mktemp "${TMPDIR:-/tmp}/go-toolchain-rewrite.XXXXXX")" || exit 3
+out="$(mktemp "${TMPDIR:-/tmp}/go-toolchain-rewrite.XXXXXX")" || exit 3
 trap 'rm -f "$tmp" "$out" "$out.trim"' EXIT
 cat > "$tmp"
 

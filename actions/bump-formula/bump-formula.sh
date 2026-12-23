@@ -59,7 +59,7 @@ url_re="github[.]com/${REPO}/archive/refs/tags/v[0-9]+[.][0-9]+[.][0-9]+[.]tar[.
 # pre-condition of the no-op below. Written once, asserted twice.
 tag_url_re="github[.]com/${REPO}/archive/refs/tags/${TAG//./[.]}[.]tar[.]gz"
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/bump-formula.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # All three mutations in ONE awk pass. Each `!done && match(...)` guard fires on
@@ -191,7 +191,7 @@ fi
 # extract <tarball> <out>
 extract() {
   local tree hit
-  tree="$(mktemp -d "$work/tree.XXXXXX")"
+  tree="$(mktemp -d "$work/tree.XXXXXX")" || exit 1
   tar -xzf "$1" -C "$tree" \
     || { echo "::error::cannot unpack ${1} — ${FORMULA} not copied (formula left untouched)."; exit 1; }
   for hit in "$tree"/*/"$SOURCE_PATH"; do
