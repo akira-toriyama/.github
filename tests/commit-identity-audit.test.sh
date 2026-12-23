@@ -160,6 +160,12 @@ list headless PUBLIC
 git init -q -b main "$STUB_HOME/origin/headless"
 check "a repo without a default branch that is not listed as empty" 1 '^::error::headless was NOT audited: cannot read its default branch' acct
 
+fleet
+mkdir "$stub_dir/scripts" && cp "$script" "$stub_dir/scripts/"
+echo 'echo "a broken judge" >&2; exit 2' > "$stub_dir/scripts/commit-identity-check.sh"
+script="$stub_dir/scripts/commit-identity-audit.sh" \
+  check "a repo whose commits cannot be judged" 1 '^::error::pub-one was NOT audited: cannot judge its commits: a broken judge' acct
+
 # --- a list that is not the fleet
 fleet
 grep -v hush-hush "$STUB_HOME/repos" > "$STUB_HOME/r" && mv "$STUB_HOME/r" "$STUB_HOME/repos"
