@@ -400,6 +400,21 @@ jobs:
       - name: Table-test commit-identity-check
         run: bash tests/commit-identity-check.test.sh
 
+  # The daily audit that runs the same check over every repo's default branch.
+  # Its silent failures are a repo that was not read counted as clean, and a
+  # private repo's name or an address in the public log; the table runs the
+  # real script and the real check against a stubbed gh and pins both.
+  commit-identity-audit-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Builds throwaway git fixtures under mktemp; never pushes.
+          persist-credentials: false
+      - name: Table-test commit-identity-audit
+        run: bash tests/commit-identity-audit.test.sh
+
   # The picture gate's decision half, and the pre-commit hook it installs.
   # Every rule fails SILENTLY when it regresses (a header pattern that stops
   # matching reads exactly like a repository without pictures), so the table
@@ -825,6 +840,7 @@ jobs:
           bash tests/picture-ban-check.test.sh
           bash tests/review-gate.test.sh
           bash tests/commit-identity-check.test.sh
+          bash tests/commit-identity-audit.test.sh
 
   # RUN the go-bite gate over a case table (the real .sh) so a break fails HERE, not
   # in a fleet caller after @v2 moves. Each case builds a throwaway Go repo under

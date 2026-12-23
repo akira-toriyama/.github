@@ -62,6 +62,7 @@ check() {
 
 own_branch() { check "$1" "$2" "$3" "$casedir" main..HEAD; }
 from_fork() { check "$1" "$2" "$3" --fork "$casedir" main..HEAD; }
+on_main() { check "$1" "$2" "$3" --main "$casedir" main..HEAD; }
 
 # --- the allowlist: each address passes as the author and as the committer
 n=0
@@ -167,6 +168,38 @@ commit 'someone@gmail.com' 'someone@gmail.com' 'a change
 
 Co-authored-by: x <x@y>'
 from_fork "fork: a made-up co-author is refused" 1 ' co-author <x@y>: a made-up address'
+
+# --- --main: commits that are on a default branch, for a public log
+n=0
+for addr in 'bot@goreleaser.com' 'furrow-lane@users.noreply.github.com'; do
+  n=$((n + 1))
+  repo "main-tool-$n"
+  commit "$addr" "$addr"
+  on_main "main: a tool that pushes there passes: $addr" 0 'every address is allowed'
+  own_branch "and is refused in a pull request" 1 ' author <.*>: not an address'
+done
+
+repo main-allowed
+commit "$own" 'noreply@github.com' 'a change
+
+Co-Authored-By: Claude <noreply@anthropic.com>'
+on_main "main: the allowlist applies" 0 'every address is allowed'
+
+repo main-refused
+commit 'someone@gmail.com' '1+someone@users.noreply.github.com' 'a change
+
+Co-authored-by: x <a@example.com>'
+bad="$(git -C "$casedir" rev-parse HEAD)"
+on_main "main: a mailbox, by the commit's id" 1 "^${bad:0:12} author: a mailbox\$"
+on_main "main: another noreply address" 1 ' committer: a GitHub noreply address that is not on the list$'
+on_main "main: a made-up co-author" 1 ' co-author: a made-up address$'
+on_main "main: the output is the findings and the summary" 1 'refused 3 address'
+if [ "$(wc -l <<<"$got" | tr -d ' ')" = 4 ] && ! grep -q '@' <<<"$got"; then
+  echo "ok   - main: no address and no advice for a pull request in the output"
+else
+  echo "FAIL - main: the output holds more than the findings: $(tr '\n' '|' <<<"$got")"
+  fails=$((fails + 1))
+fi
 
 # --- which commits are read, and what the reader is told
 repo several

@@ -199,6 +199,19 @@ patch has gone through cifail
 ([`docs/fleet-change-policy.md`](docs/fleet-change-policy.md)). A dispatch
 is not limited.
 
+## Fleet audits
+
+Four workflows read every owned, non-fork, non-archived repo once a day and change
+nothing. Each is red while a repo breaks its rule, and also when a repo could not
+be read. Each workflow's header has the details.
+
+| Workflow (`.github/workflows/…`) | Red when |
+|---|---|
+| [`glyph-pin-audit.yml`](.github/workflows/glyph-pin-audit.yml) | a repo references another glyph version than the canonical, or the canonical is not glyph's latest release |
+| [`furrow-pin-audit.yml`](.github/workflows/furrow-pin-audit.yml) | the same for furrow |
+| [`platform-floor-audit.yml`](.github/workflows/platform-floor-audit.yml) | a repo that depends on sill declares a lower macOS floor than sill's latest release |
+| [`commit-identity-audit.yml`](.github/workflows/commit-identity-audit.yml) | a default branch holds a commit of the last 7 days with an email address that [`scripts/commit-identity-check.sh`](scripts/commit-identity-check.sh) does not allow. The run's public log names the commit, and neither the address nor a private repo. A dispatch takes an earlier first day (`-f since=YYYY-MM-DD`) |
+
 ## Versioning the reusables
 
 Callers pin the **moving `@v2`** tag; merging to `main` does not reach them until

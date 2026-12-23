@@ -1,0 +1,67 @@
+# Fleet audit: no repo's default branch may take in a commit with an email
+# address the fleet does not commit with.
+#
+# Why this exists. GitHub shows a commit as the work of whoever registered its
+# address, and a mailbox in a public commit stays public. The repo-policy
+# reusable refuses such a commit in a pull request. This audit covers what that
+# check does not see: a direct push, a repo that fleet-sync leaves alone
+# (EXCLUDE in fleet-sync.yml), a repo where the check is not required, and a
+# repo created tomorrow. The repo list is fetched on every run, so a new repo
+# needs no registration.
+#
+# What is read, which address is refused, the 7-day window and what the public
+# log may say are described in scripts/commit-identity-audit.sh and
+# scripts/commit-identity-check.sh; both are table-tested (tests/).
+#
+# THE AUDITOR SEES WHAT THE WRITER WRITES: the fleet-sync credential, and a hard
+# failure without it (glyph-pin-audit.yml's header has the 29-of-35 incident).
+
+name: commit-identity-audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: 'First day to read, YYYY-MM-DD in UTC (empty: the last 7 days)'
+        type: string
+        default: ''
+  schedule:
+    - cron: '45 7 * * *' # daily, after fleet-sync (06:00) and its sibling audits
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/commit-identity-audit.yml'
+      - 'scripts/commit-identity-audit.sh'
+      - 'scripts/commit-identity-check.sh'
+
+concurrency:
+  group: commit-identity-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Audit the commits on every repo's default branch
+        env:
+          GH_TOKEN: ${{ secrets.FLEET_SYNC_PAT }}
+          OWNER: akira-toriyama
+          SINCE: ${{ inputs.since }}
+        run: |
+          set -euo pipefail
+
+          # Fail loud, not open: the default token sees no private repo.
+          [ -n "${GH_TOKEN:-}" ] || { echo "::error::FLEET_SYNC_PAT is not set — refusing to audit with a public-only view (it would silently exclude every private repo)."; exit 1; }
+
+          # The clones of private repos go through git, which takes the PAT
+          # from gh's credential helper; the token is in no URL and no log.
+          gh auth setup-git
+          bash scripts/commit-identity-audit.sh "$OWNER" "$SINCE"
