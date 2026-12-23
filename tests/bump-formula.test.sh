@@ -24,7 +24,8 @@ run_on() {
 # run_case <fixture> <tag> <new_sha> <repo> <formula> <allow_downgrade>
 # Sets: WORK (a fresh mutable copy of the fixture), plus everything run_on sets.
 run_case() {
-  WORK="$(mktemp)"; cp "$fixtures/$1" "$WORK"; shift
+  WORK="$(mktemp "${TMPDIR:-/tmp}/bump-formula-test.XXXXXX")" || exit 1
+  cp "$fixtures/$1" "$WORK"; shift
   run_on "$@"
 }
 pass() { echo "ok   - $1"; rm -f "$WORK"; }
@@ -171,7 +172,7 @@ FETCH_V1="https://github.com/akira-toriyama/facet/archive/refs/tags/v1.0.0.tar.g
 A='bin.install "facet"'
 B='bin.install "facet", "facet-helper"' # a release changes the body
 C='bin.install "facet" # edited in the tap'
-stub_bin="$(mktemp -d)"
+stub_bin="$(mktemp -d "${TMPDIR:-/tmp}/bump-formula-test.XXXXXX")" || exit 1
 trap 'rm -rf "$stub_bin"' EXIT
 cat >"$stub_bin/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -202,7 +203,8 @@ formula() {
 # tarball <tag> [<file to put at SRC_PATH>] — writes $STUB_DIR/<tag>.tgz
 tarball() {
   local tree top
-  tree="$(mktemp -d)"; top="facet-${1#v}"
+  tree="$(mktemp -d "${TMPDIR:-/tmp}/bump-formula-test.XXXXXX")" || exit 1
+  top="facet-${1#v}"
   mkdir -p "$tree/$top/packaging/homebrew"
   echo "facet" >"$tree/$top/README.md"
   [ -z "${2:-}" ] || cp "$2" "$tree/$top/$SRC_PATH"
@@ -211,7 +213,8 @@ tarball() {
 }
 # src_case — a fresh STUB_DIR and an empty WORK; the case writes both.
 src_case() {
-  STUB_DIR="$(mktemp -d)"; : >"$STUB_DIR/curl.log"; WORK="$STUB_DIR/tap.rb"
+  STUB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/bump-formula-test.XXXXXX")" || exit 1
+  : >"$STUB_DIR/curl.log"; WORK="$STUB_DIR/tap.rb"
   export STUB_DIR
 }
 # release <tag> <url tag> <sha> <install line> [<line after sha256>] — the tag's
@@ -465,7 +468,8 @@ fi
 # (posix-portability): there a set -u stop after the script's EXIT trap exists
 # exits 0, so without the check at the script's head this backward move, which
 # meets ALLOW_DOWNGRADE first in the refusal, reports success.
-WORK="$(mktemp)"; cp "$fixtures/plain.rb" "$WORK"
+WORK="$(mktemp "${TMPDIR:-/tmp}/bump-formula-test.XXXXXX")" || exit 1
+cp "$fixtures/plain.rb" "$WORK"
 OUT="$(unset ALLOW_DOWNGRADE; TAG=v0.9.0 NEW_SHA="$NEWSHA" REPO=akira-toriyama/facet \
        FORMULA=facet bash "$script" "$WORK" 2>&1)"; RC=$?
 if [ "$RC" -ne 0 ] && diff -q "$WORK" "$fixtures/plain.rb" >/dev/null; then

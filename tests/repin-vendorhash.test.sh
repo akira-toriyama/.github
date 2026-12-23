@@ -20,7 +20,7 @@ fails=0
 
 [ -f "$canonical" ] || { echo "FAIL - $canonical is missing"; exit 1; }
 
-stub_dir="$(mktemp -d)"
+stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/repin-vendorhash-test.XXXXXX")" || exit 1
 trap 'rm -rf "$stub_dir"' EXIT
 
 # A `nix` that reads flake.nix in the cwd and appends every call to

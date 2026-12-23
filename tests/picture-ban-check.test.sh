@@ -21,7 +21,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=picture-ban GIT_AUTHOR_EMAIL=picture-ban@example.invalid
 export GIT_COMMITTER_NAME=picture-ban GIT_COMMITTER_EMAIL=picture-ban@example.invalid
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/picture-ban-check-test.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # repo <name> — fresh git repo to stage a case in; the INDEX is what counts,
