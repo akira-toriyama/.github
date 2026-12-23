@@ -60,6 +60,24 @@ repositories carry the caller and do not require the check either.
 [Where the review gate and repo-policy are required](repo-settings.md#where-the-review-gate-and-repo-policy-are-required)
 lists them, and every repository that requires it.
 
+**`gh pr merge --admin` merges past a red gate that classic branch protection
+requires.** Measured on
+[glyph-livefire#249](https://github.com/akira-toriyama/glyph-livefire/pull/249)
+on 2026-12-23. Its base was a temporary branch whose classic protection
+required `review-gate / gate` alone, with `enforce_admins` `false`. The pull
+request changed 15 lines and had no label, so the gate was red
+([run 51365151584](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51365151584)):
+
+- `prq 249` exited 1 with `"state":"BLOCKED"`.
+- `gh pr merge 249 --squash` exited 1 with `the base branch policy prohibits
+  the merge`. Its message also names `--admin` as the flag that merges
+  immediately.
+- `gh pr merge 249 --squash --admin` exited 0, and GitHub merged the pull
+  request as `2bb52d0`.
+
+`enforce_admins` is `false` in all 21 repositories that require the gate with
+classic protection (read on 2026-12-23).
+
 ## Decisions
 
 1. **The mark is a label.** Every agent here acts as the same GitHub account,
@@ -261,6 +279,41 @@ indented one among them, got the label, and then added functions to the file.
 | `2545e81` | 1 function, 4 lines | [51216944044](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51216944044): `PASS reviewed — …, and 4 lines changed since` |
 | `2545e81` | 3 functions, 12 lines | [51217128441](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51217128441): `FAIL re-review — 12 lines changed since` |
 
+## The pull requests of dependabot
+
+The gate passes a pull request of dependabot as `exempt`, and the pull request
+can merge where the gate is required. By 2026-12-23, dependabot had started 53
+runs of the gate, on 12 pull requests in six repositories. No run failed. Each
+of the 13 head commits has at least one run that passed, and the job log of
+each of the 29 runs that passed says `PASS exempt`.
+
+| Release that `v2` named | Passed | Cancelled |
+|---|---|---|
+| `v2.16.0` | 3 | 3 |
+| `v2.17.0` | 15 | 21 |
+| `v2.18.0` | 5 | 0 |
+| `v2.19.0` | 6 | 0 |
+
+- **Cancelled runs.** Dependabot opens a pull request and labels it within
+  seconds, and each of those events starts a run. Each of the 24 cancelled runs
+  was cancelled while it waited, because a later run arrived. `v2.18.0` is the
+  first release with the `queue: max` of [decision 7](#decisions).
+- **A merge.** [ridge#193](https://github.com/akira-toriyama/ridge/pull/193)
+  has two runs that passed, such as
+  [50985084295](https://github.com/akira-toriyama/ridge/actions/runs/50985084295),
+  and three that were cancelled. The gate is required there. Auto-merge was
+  armed at 05:55:22 UTC on 2026-12-22, and GitHub merged the pull request at
+  06:18:36, four seconds after the last required check passed.
+- **A pull request older than the caller.** Dependabot opened
+  [sill#242](https://github.com/akira-toriyama/sill/pull/242) on 2026-12-11,
+  before `sill` had the caller. On 2026-12-20 dependabot rebased it with nobody
+  asking that day, and
+  [run 50615758990](https://github.com/akira-toriyama/sill/actions/runs/50615758990)
+  started three seconds later and passed.
+- **The token.** The job log of each of the 29 runs lists `Actions: write` and
+  `PullRequests: write`, which the caller grants, and `Secret source:
+  Dependabot`.
+
 ## The threshold
 
 The default of 10 lines was chosen without a measurement. This one came after,
@@ -288,9 +341,13 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   commit the repository does not have.
 - A binary file adds no lines. The table test checks the count against
   `git diff --numstat` on a diff that holds one.
-- No pull request of dependabot had a run of the gate by 2026-12-20, so the
-  gate was not fired under the token that GitHub gives a run dependabot
-  starts. The nearest measurement is `version-preview`, whose caller also
-  grants `pull-requests: write` to a reusable: on
+- No run shows the gate writing a comment or a label in a run that dependabot
+  started: it passes an exempt branch before it writes anything. The nearest
+  measurement is `version-preview`, whose caller also grants
+  `pull-requests: write` to a reusable: on
   [sill#242](https://github.com/akira-toriyama/sill/pull/242), run 49563547075
   ran with dependabot as its actor and wrote its comment.
+- `gh pr merge --admin` was not tried in `canon`, `zmk-vfx-beacon` and
+  `zmk-vfx-lantern`, which require the gate with a ruleset. Each ruleset has no
+  bypass actor, and the API reports `current_user_can_bypass` as `never`
+  (2026-12-23).
