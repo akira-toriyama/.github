@@ -7,6 +7,9 @@
 # The exit-code contract under test: 0 the tests bite (or the gate stood down),
 # 1 the tests pin nothing, 2 usage/environment error.
 #
+# Before you push a change here, add a case that fails on the old swift-bite.sh, or put
+# a `Bite-exempt: <reason>` trailer on EVERY commit: see swift-bite-self in self-test.yml.
+#
 # Needs git, swiftc and a `swift test` that can actually run XCTest and
 # swift-testing — i.e. a full Xcode toolchain. A CommandLineTools-only machine
 # (no XCTest, broken swift-testing runtime) fails the capability probe below;
