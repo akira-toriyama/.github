@@ -79,7 +79,10 @@ jobs:
       # in glyph's reusables first (glyph-livefire#135, t-fzhx).
       - uses: $/actions/swift-bite
         with:
-          base-sha: ${{ github.event.pull_request.base.sha }}
+          # The merge commit's first parent: the base branch as it is now.
+          # `pull_request.base.sha` can stay behind the base branch, and the diff
+          # would then hold every pull request merged since, tests included.
+          base-sha: ${{ github.sha }}^1
           # The MERGE commit, not the branch head. Nothing forces a rebase, so
           # on a branch the base has moved past, the head's merge base is the
           # fork point — and a test pinning behaviour the base branch ALREADY
