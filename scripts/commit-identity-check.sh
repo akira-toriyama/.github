@@ -123,7 +123,7 @@ while IFS= read -r -d '' sha \
     if refused co-author "$coauthor"; then report "$sha" co-author "$coauthor"; fi
   done < <(printf '%s\n' "$body" \
     | LC_ALL=C grep -iE '^[[:space:]]*co-authored-by[[:space:]]*:' \
-    | LC_ALL=C grep -oE '[^[:space:]<>]*@[^[:space:]<>]*')
+    | LC_ALL=C grep -oE '[^[:space:]<>]+@[^[:space:]<>]*') # not a bare @login
 done < "$log"
 
 if [ "$commits" -eq 0 ]; then

@@ -150,7 +150,8 @@ own_branch "prose that names the line or an address passes" 0 'every address is 
 repo fork-ordinary
 commit 'someone@gmail.com' 'someone@gmail.com' 'a change
 
-Co-authored-by: other <1+other@users.noreply.github.com>'
+Co-authored-by: other <1+other@users.noreply.github.com>
+Co-authored-by: @other <1+other@users.noreply.github.com>'
 from_fork "fork: ordinary addresses pass" 0 'read 1 commit\(s\), every address is allowed'
 
 n=0
