@@ -78,6 +78,12 @@ runs:
       # build-cmd could fail mid-script yet leave the step green.
       run: bash -eo pipefail -c "$BUILD_CMD"
 
+    # The macOS runner images turn Reduce Motion on, so a test of an animation skips itself or sees no motion.
+    - name: Turn Reduce Motion off
+      if: ${{ inputs.run-tests == 'true' }}
+      shell: bash
+      run: defaults write com.apple.universalaccess reduceMotion -bool false
+
     # Before the CommandLineTools step: `swift test` finds no XCTest there and no
     # Swift Testing. Which toolchain runs where: docs/swift-toolchain.md.
     - name: Test
