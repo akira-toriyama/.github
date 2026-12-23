@@ -43,7 +43,7 @@ run_case() {
     fails=$((fails + 1))
     return
   fi
-  if [ "$want" != "-" ] && ! printf '%s' "$got" | grep -qE "$want"; then
+  if [ "$want" != "-" ] && ! grep -qE "$want" <<<"$got"; then
     echo "FAIL - $name (missing /$want/)"
     echo "       out: $(printf '%s' "$got" | tr '\n' '|')"
     fails=$((fails + 1))

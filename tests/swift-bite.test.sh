@@ -146,7 +146,7 @@ expect() {
   ok=1
   [ "$RC" -eq "$want" ] || ok=0
   for pat in "$@"; do
-    printf '%s' "$OUT" | grep -q -- "$pat" || ok=0
+    grep -q -- "$pat" <<<"$OUT" || ok=0
   done
   if [ "$ok" -eq 1 ]; then
     echo "ok   - $name"
@@ -197,6 +197,18 @@ fix_greet
 run_gate
 expect 0 "a fix with no test change stands the gate down" \
   'no Swift test file was added or changed'
+
+# A path that git quotes is refused, also when a long list of paths follows it: 600 KB
+# is more than any pipe holds, so a search that reads the list through a pipe from
+# another command loses the match every time.
+repo_new
+: >"$REPO/a\"quote.txt"
+long="$(printf 'x%.0s' $(seq 200))"
+mkdir "$REPO/pad"
+for i in $(seq 3000); do : >"$REPO/pad/$i-$long"; done
+run_gate
+expect 2 "a path that needs quoting is refused in a diff of 3,000 files" \
+  'needs c-style quoting'
 
 # A comment-only edit must not put a test on trial.
 repo_new

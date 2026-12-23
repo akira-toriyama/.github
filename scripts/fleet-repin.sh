@@ -129,8 +129,8 @@ while IFS=$'\t' read -r -u 4 name visibility; do
     if ! files="$(gh api "repos/$full/pulls/$num/files" --paginate --jq '.[].filename' 2>/dev/null </dev/null)"; then
       fail "$tag cannot read its changed files — $shown"; continue
     fi
-    if ! printf '%s\n' "$files" | grep -qx 'go.sum'; then skip no-go.sum "$tag the bump leaves go.sum alone — $shown"; continue; fi
-    if printf '%s\n' "$files" | grep -qx 'flake.nix'; then echo "already-repinned: $tag — $shown"; already=$((already + 1)); continue; fi
+    if ! grep -qx 'go.sum' <<<"$files"; then skip no-go.sum "$tag the bump leaves go.sum alone — $shown"; continue; fi
+    if grep -qx 'flake.nix' <<<"$files"; then echo "already-repinned: $tag — $shown"; already=$((already + 1)); continue; fi
 
     # The head's flake.nix: its blob sha is what the write below names, so the
     # write refuses a branch that moved between this read and the PUT.
@@ -187,7 +187,7 @@ while IFS=$'\t' read -r -u 4 name visibility; do
       if ! back="$(gh api "repos/$full/pulls/$num/files" --paginate --jq '.[].filename' 2>/dev/null </dev/null)"; then
         back_ok=false; break
       fi
-      if printf '%s\n' "$back" | grep -qx 'flake.nix'; then seen=true; break; fi
+      if grep -qx 'flake.nix' <<<"$back"; then seen=true; break; fi
       [ "$attempt" -lt 6 ] && sleep "${FLEET_REPIN_READBACK_DELAY:-5}"
     done
     if [ "$back_ok" != true ]; then

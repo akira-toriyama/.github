@@ -10,8 +10,8 @@
 #     cannot finish before grep exits, and requires it to misread — if the
 #     control ever passes, the input stopped exercising the hazard and every
 #     "ok" above it proves nothing;
-#   - a scan that no hub workflow or script pipes a base64 decode into
-#     `grep -q` again, with its own canary line.
+#   - a scan that no hub workflow, action, script or test pipes anything into
+#     `grep -q` again, with its own canary lines.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -98,9 +98,16 @@ else
     "the input no longer exercises the SIGPIPE hazard, so section 3 proves nothing — make it larger"
 fi
 
-# 5. No hub workflow, action or script pipes a decode into `grep -q` again.
+# 5. No hub workflow, action, script or test pipes anything into `grep -q` again.
+#    The writer need not be a decoder, nor the text larger than a pipe holds: bash's
+#    printf makes one write per line, so any line after the match can be the write
+#    that finds grep gone. Measured on a busy Mac (bash 3.2, 100 loops at once) with
+#    two 1 KB texts of bump-formula.test.sh, 23 and 24 lines with the match on the
+#    first: 1,174 misses in 400,000 searches, each with PIPESTATUS "141 0", and none
+#    in 400,000 with a here-string (t-mdk6). Search a here-string or a file instead.
+#    Not seen here: a pipe into a function that runs `grep -q` on its stdin.
 #    A logical line may be continued with a backslash; join those first.
-decode_into_grep_q() { # prints file:line for each offending logical line
+piped_into_grep_q() { # prints file:line for each offending logical line
   awk '
     FNR == 1 { buf = ""; start = 0 }
     {
@@ -108,7 +115,7 @@ decode_into_grep_q() { # prints file:line for each offending logical line
       if (buf == "") start = FNR
       if (line ~ /\\$/) { sub(/\\$/, "", line); buf = buf line; next }
       buf = buf line
-      if (buf !~ /^[[:space:]]*#/ && buf ~ /base64[[:space:]]+(-d|-D|--decode)[^|]*\|[^|]*grep[[:space:]]+(-[A-Za-z]*q|--quiet)/) print FILENAME ":" start
+      if (buf !~ /^[[:space:]]*#/ && buf ~ /[^|]\|&?[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*grep[[:space:]]+(-[A-Za-z]*q|--quiet)/) print FILENAME ":" start
       buf = ""
     }' "$@"
 }
@@ -117,29 +124,44 @@ decode_into_grep_q() { # prints file:line for each offending logical line
 {
   printf '%s\n' '  if printf "%s" "$c" | base64 -d 2>/dev/null | grep -q "workflow_call"; then' > "$tmp/canary.sh"
   printf '%s\n' '  if printf "%s" "$c" | base64 -d 2>/dev/null \' '      | grep -qE "x"; then' > "$tmp/canary-continued.sh"
+  printf '%s\n' '  printf "%s\n" "$f" | LC_ALL=C grep -qxF "$x" || no' > "$tmp/canary-printf.sh"
+  printf '%s\n' '  [ -e "$f" ] || grep -q x "$g"' '  grep -q x <<<"$v" | cat' > "$tmp/clean.sh"
 }
-if [ -n "$(decode_into_grep_q "$tmp/canary.sh")" ] && [ -n "$(decode_into_grep_q "$tmp/canary-continued.sh")" ]; then
-  ok "canary: the scan sees the old shape, on one line and continued"
+seen=0
+for c in canary canary-continued canary-printf; do
+  [ -z "$(piped_into_grep_q "$tmp/$c.sh")" ] || seen=$((seen + 1))
+done
+if [ "$seen" -eq 3 ] && [ -z "$(piped_into_grep_q "$tmp/clean.sh")" ]; then
+  ok "canary: the scan sees the shape in its 3 forms, and not a grep -q after ||"
 else
-  bad "canary: the scan sees the old shape, on one line and continued" \
-    "the pattern below no longer matches a real instance — a clean scan would mean nothing"
+  bad "canary: the scan sees the shape in its 3 forms, and not a grep -q after ||" \
+    "$seen of 3 seen; in the clean file: $(piped_into_grep_q "$tmp/clean.sh")" \
+    "the pattern no longer tells a real instance — a clean scan would mean nothing"
 fi
 
+# A script that never sets pipefail is left out: its pipelines end with grep's own
+# exit code. This file is too: it runs the shape on purpose.
 targets=()
-while IFS= read -r f; do targets+=("$f"); done < <(
-  find "$root/.github/workflows" "$root/fleet" "$root/scripts" "$root/actions" \
+while IFS= read -r f; do
+  case "$f" in
+    "$root/tests/contents-has.test.sh") continue ;;
+    *.sh) grep -qE '^[[:space:]]*set .*pipefail' "$f" || continue ;;
+  esac
+  targets+=("$f")
+done < <(
+  find "$root/.github/workflows" "$root/fleet" "$root/scripts" "$root/actions" "$root/tests" \
     -type f \( -name '*.yml' -o -name '*.yaml' -o -name '*.sh' \) | sort
 )
 if [ "${#targets[@]}" -lt 10 ]; then
-  bad "the scan found the hub's workflows and scripts" "only ${#targets[@]} file(s) under .github/workflows, fleet, scripts, actions"
+  bad "the scan found the hub's workflows, scripts and tests" "only ${#targets[@]} file(s) under .github/workflows, fleet, scripts, actions, tests"
 else
-  hits="$(decode_into_grep_q "${targets[@]}")"
+  hits="$(piped_into_grep_q "${targets[@]}")"
   if [ -z "$hits" ]; then
-    ok "no workflow, action or script pipes a base64 decode into grep -q (${#targets[@]} files)"
+    ok "no workflow, action, script or test pipes into grep -q (${#targets[@]} files)"
   else
     # shellcheck disable=SC2086  # one finding per argument
-    bad "no workflow, action or script pipes a base64 decode into grep -q" $hits \
-      "under pipefail a match there reads as a miss — ask scripts/contents-has.sh instead"
+    bad "no workflow, action, script or test pipes into grep -q" $hits \
+      "under pipefail a match there can read as a miss — write grep -q … <<<\"\$text\", or ask scripts/contents-has.sh about a file from the Contents API"
   fi
 fi
 

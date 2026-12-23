@@ -76,7 +76,7 @@ else
 fi
 
 run_case plain.rb v0.9.0 "$NEWSHA" akira-toriyama/facet facet false
-if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "Refusing to move"; then
+if [ "$RC" -eq 1 ] && grep -q "Refusing to move" <<<"$OUT"; then
   pass "downgrade refused"
 else
   fail "downgrade refused"
@@ -92,7 +92,7 @@ fi
 
 run_case plain.rb v1.0.0 "$OLDSHA" akira-toriyama/facet facet false
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q "already at v1.0.0" \
+  && grep -q "already at v1.0.0" <<<"$OUT" \
   && diff -q "$WORK" "$fixtures/plain.rb" >/dev/null; then
   pass "same tag+sha is no-op"
 else
@@ -105,7 +105,7 @@ fi
 # what a script that mutates nothing at all prints.
 run_case mismatched-url.rb v2.0.0 "$NEWSHA" akira-toriyama/facet facet false
 if [ "$RC" -eq 1 ] \
-  && printf '%s' "$OUT" | grep -q "tarball URL missing" \
+  && grep -q "tarball URL missing" <<<"$OUT" \
   && diff -q "$WORK" "$fixtures/mismatched-url.rb" >/dev/null; then
   pass "url mismatch loud-fails, formula untouched"
 else
@@ -154,7 +154,7 @@ fi
 # bare "Refusing to move" grep does not.
 run_case with-own-resource.rb v0.9.0 "$NEWSHA" akira-toriyama/facet facet false
 if [ "$RC" -eq 1 ] \
-  && printf '%s' "$OUT" | grep -q "Refusing to move facet BACKWARD (v1.0.0 → v0.9.0)"; then
+  && grep -q "Refusing to move facet BACKWARD (v1.0.0 → v0.9.0)" <<<"$OUT"; then
   pass "refusal names the source version, not the resource's"
 else
   fail "refusal names the source version, not the resource's"
@@ -242,7 +242,7 @@ src_fail() { fail "$1"; rm -rf "$STUB_DIR"; }
 src_case; tap v2.0.0 "$NEWSHA" "$A"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
 run_src v2.0.0 false false
 if [ "$RC" -eq 0 ] && untouched && fetched "" \
-  && printf '%s' "$OUT" | grep -q "already matches"; then
+  && grep -q "already matches" <<<"$OUT"; then
   src_pass "copy: the tap already holds the tag's copy — no-op"
 else
   src_fail "copy: the tap already holds the tag's copy — no-op"
@@ -274,8 +274,8 @@ formula v0.0.0 "$ZEROSHA" "$A" >"$STUB_DIR/base.rb"; tarball v1.0.0 "$STUB_DIR/b
 release v2.0.0 v0.0.0 "$ZEROSHA" "$B"
 run_src v2.0.0 false false
 if [ "$RC" -eq 1 ] && untouched && fetched "$FETCH_V1" \
-  && printf '%s' "$OUT" | grep -qF "+    $C" \
-  && printf '%s' "$OUT" | grep -q "at or next to edits made in the tap"; then
+  && grep -qF "+    $C" <<<"$OUT" \
+  && grep -q "at or next to edits made in the tap" <<<"$OUT"; then
   src_pass "copy: an edit made in the tap is refused and shown, formula untouched"
 else
   src_fail "copy: an edit made in the tap is refused and shown, formula untouched"
@@ -304,9 +304,9 @@ formula v0.0.0 "$ZEROSHA" "$C" | sed 's/^  def install$/  def install # reworded
 tarball v2.0.0 "$STUB_DIR/src.rb"
 run_src v2.0.0 false false
 if [ "$RC" -eq 1 ] && untouched \
-  && printf '%s' "$OUT" | grep -q "at or next to edits made in the tap" \
-  && printf '%s' "$OUT" | grep -qF "+  def install # reworded" \
-  && printf '%s' "$OUT" | grep -q "If the copy holds every edit above, re-run with discard-tap-edits: true"; then
+  && grep -q "at or next to edits made in the tap" <<<"$OUT" \
+  && grep -qF "+  def install # reworded" <<<"$OUT" \
+  && grep -q "If the copy holds every edit above, re-run with discard-tap-edits: true" <<<"$OUT"; then
   src_pass "copy: an edit moved into the source next to another change is refused as a conflict"
 else
   src_fail "copy: an edit moved into the source next to another change is refused as a conflict"
@@ -318,9 +318,9 @@ src_case; tap v1.0.0 "$OLDSHA" "$C"
 formula v0.0.0 "$ZEROSHA" "$A" >"$STUB_DIR/base.rb"; tarball v1.0.0 "$STUB_DIR/base.rb"
 release v2.0.0 v0.0.0 "$ZEROSHA" "$A" "$DEP"
 run_src v2.0.0 false false
-if [ "$RC" -eq 1 ] && untouched && printf '%s' "$OUT" | grep -qF "+    $C" \
-  && printf '%s' "$OUT" | grep -q "the copy would drop edits made in the tap" \
-  && printf '%s' "$OUT" | grep -q "discard-tap-edits: true to drop them"; then
+if [ "$RC" -eq 1 ] && untouched && grep -qF "+    $C" <<<"$OUT" \
+  && grep -q "the copy would drop edits made in the tap" <<<"$OUT" \
+  && grep -q "discard-tap-edits: true to drop them" <<<"$OUT"; then
   src_pass "copy: a release that changes other lines but lacks the edit is refused"
 else
   src_fail "copy: a release that changes other lines but lacks the edit is refused"
@@ -338,8 +338,8 @@ src_case; tap v1.0.0 "$OLDSHA" "$A"; tarball v1.0.0
 release v2.0.0 v0.0.0 "$ZEROSHA" "$B"
 run_src v2.0.0 false false
 if [ "$RC" -eq 1 ] && untouched && fetched "$FETCH_V1" \
-  && printf '%s' "$OUT" | grep -q "holds no file $SRC_PATH at v1.0.0" \
-  && printf '%s' "$OUT" | grep -qF "+    $B"; then
+  && grep -q "holds no file $SRC_PATH at v1.0.0" <<<"$OUT" \
+  && grep -qF "+    $B" <<<"$OUT"; then
   src_pass "copy: a base release without the file (the first copy) is refused"
 else
   src_fail "copy: a base release without the file (the first copy) is refused"
@@ -348,7 +348,7 @@ fi
 src_case; tap v1.0.0 "$OLDSHA" "$A"; tarball v2.0.0
 run_src v2.0.0 false false
 if [ "$RC" -eq 1 ] && untouched \
-  && printf '%s' "$OUT" | grep -q "holds no file $SRC_PATH at v2.0.0"; then
+  && grep -q "holds no file $SRC_PATH at v2.0.0" <<<"$OUT"; then
   src_pass "copy: a tag without the file fails, formula untouched"
 else
   src_fail "copy: a tag without the file fails, formula untouched"
@@ -357,7 +357,7 @@ fi
 src_case; tap v1.0.0 "$OLDSHA" "$A"; release v0.9.0 v0.0.0 "$ZEROSHA" "$B"
 run_src v0.9.0 false false
 if [ "$RC" -eq 1 ] && untouched && fetched "" \
-  && printf '%s' "$OUT" | grep -q "Refusing to move facet BACKWARD (v1.0.0 → v0.9.0)"; then
+  && grep -q "Refusing to move facet BACKWARD (v1.0.0 → v0.9.0)" <<<"$OUT"; then
   src_pass "copy: a backward move is refused before anything is compared"
 else
   src_fail "copy: a backward move is refused before anything is compared"
@@ -368,7 +368,7 @@ fi
 src_case; tap v1.0.0 "$OLDSHA" "$A"; release v0.9.0 v0.0.0 "$ZEROSHA" "$A"
 run_src v0.9.0 false false
 if [ "$RC" -eq 1 ] && untouched \
-  && printf '%s' "$OUT" | grep -q "Refusing to move facet BACKWARD (v1.0.0 → v0.9.0)"; then
+  && grep -q "Refusing to move facet BACKWARD (v1.0.0 → v0.9.0)" <<<"$OUT"; then
   src_pass "copy: a backward move of an unchanged body is refused"
 else
   src_fail "copy: a backward move of an unchanged body is refused"
@@ -379,7 +379,7 @@ fi
 src_case; tap v2.0.0 "$NEWSHA" "$C"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
 run_src v2.0.0 false false
 if [ "$RC" -eq 1 ] && untouched && fetched "" \
-  && printf '%s' "$OUT" | grep -qF "+    $C"; then
+  && grep -qF "+    $C" <<<"$OUT"; then
   src_pass "copy: same tag, an edit in the tap is refused against the tag's own copy"
 else
   src_fail "copy: same tag, an edit in the tap is refused against the tag's own copy"
@@ -390,7 +390,7 @@ formula v0.0.0 "$ZEROSHA" "$A" | sed 's#akira-toriyama/facet/archive#akira-toriy
 tarball v2.0.0 "$STUB_DIR/src.rb"
 run_src v2.0.0 false false
 if [ "$RC" -eq 1 ] && untouched \
-  && printf '%s' "$OUT" | grep -q "tarball URL missing in $SRC_PATH at v2.0.0"; then
+  && grep -q "tarball URL missing in $SRC_PATH at v2.0.0" <<<"$OUT"; then
   src_pass "copy: a source whose url names another repo fails the assert, formula untouched"
 else
   src_fail "copy: a source whose url names another repo fails the assert, formula untouched"
@@ -407,7 +407,7 @@ fi
 src_case; tap v2.0.0 "$NEWSHA" "$A" "  revision 1"; release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
 run_src v2.0.0 false false
 if [ "$RC" -eq 0 ] && untouched && fetched "" \
-  && printf '%s' "$OUT" | grep -q "already at v2.0.0"; then
+  && grep -q "already at v2.0.0" <<<"$OUT"; then
   src_pass "copy: a revision the tap added at the same tag is kept (no-op)"
 else
   src_fail "copy: a revision the tap added at the same tag is kept (no-op)"
@@ -426,9 +426,9 @@ fi
 src_case; tap v1.0.0 "$OLDSHA" "$A"; release v2.0.0 v0.0.0 "$ZEROSHA" "$B"
 run_src v2.0.0 false false
 if [ "$RC" -eq 1 ] && untouched && fetched "$FETCH_V1" \
-  && printf '%s' "$OUT" | grep -q "cannot download akira-toriyama/facet v1.0.0" \
-  && printf '%s' "$OUT" | grep -qF "+    $B" \
-  && printf '%s' "$OUT" | grep -q "re-run with discard-tap-edits: true"; then
+  && grep -q "cannot download akira-toriyama/facet v1.0.0" <<<"$OUT" \
+  && grep -qF "+    $B" <<<"$OUT" \
+  && grep -q "re-run with discard-tap-edits: true" <<<"$OUT"; then
   src_pass "copy: a failed download of the base fails, formula untouched"
 else
   src_fail "copy: a failed download of the base fails, formula untouched"
@@ -458,7 +458,7 @@ cp "$WORK" "$STUB_DIR/before.rb"
 release v2.0.0 v0.0.0 "$ZEROSHA" "$A"
 run_src v2.0.0 false false
 if [ "$RC" -eq 1 ] && untouched && fetched "" \
-  && printf '%s' "$OUT" | grep -q "names no akira-toriyama/facet release tarball"; then
+  && grep -q "names no akira-toriyama/facet release tarball" <<<"$OUT"; then
   src_pass "copy: a tap formula that points at no release of the repo is refused"
 else
   src_fail "copy: a tap formula that points at no release of the repo is refused"

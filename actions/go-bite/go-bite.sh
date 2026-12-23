@@ -149,7 +149,7 @@ stand_down() {
 git -c core.quotePath=false diff --name-status --no-renames "$before" "$HEAD_SHA" \
   >"$work/status.tsv" || die "cannot diff $before..$HEAD_SHA"
 
-if cut -f2 "$work/status.tsv" | grep -q '^"'; then
+if grep -q $'\t"' "$work/status.tsv"; then
   die "a changed path needs c-style quoting (a newline or quote in the filename); refusing to guess"
 fi
 

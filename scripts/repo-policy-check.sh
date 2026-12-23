@@ -74,7 +74,7 @@ readme_lang='(^|/)readme[._-][a-z]{2}([_-][a-z]{2,4})?\.(md|markdown|mdx|txt|rst
 # name then ends in `"`, which the README shape's `$` never matches.
 tracked() { git -C "$dir" ls-files -z; }
 while IFS= read -r -d '' f; do
-  if printf '%s\n' "$f" | LC_ALL=C grep -qE "$ja_infix"; then
+  if LC_ALL=C grep -qE "$ja_infix" <<<"$f"; then
     echo "$f: translation file — the fleet stores no translations; fold the content into the English original and delete this file (docs/doc-consistency-policy.md)"
   else
     # Its own wording: here the suffixed file may BE the English text, and
