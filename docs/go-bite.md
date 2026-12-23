@@ -57,7 +57,7 @@ else:
   no `--- FAIL:` line. The gate then counts the test that was running as a bite only
   if no other test finished in the same run: a goroutine left behind by an earlier
   test can also end the binary, and running the interrupted test again without that
-  earlier test shows which of the two it was. Tests that were running in parallel are
+  earlier test shows which of the two it was. Tests in progress together are
   judged collectively, because the output does not say which one ended the binary. A
   panic before the first test, in a package-level variable or an `init`, is exit 2.
 - **A test that does not build** — a test calling an API the pull request introduces

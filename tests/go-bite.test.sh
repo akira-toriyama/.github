@@ -798,8 +798,8 @@ func TestGreetPanicsInParallel(t *testing.T) {
 EOF
 run_gate
 expect 0 "parallel tests that a panic interrupts are judged collectively, and the verdict says so" \
-  'TestGreetVacuousInParallel — bites — one of the tests running in parallel .*judged collectively' \
-  'TestGreetPanicsInParallel — bites — one of the tests running in parallel .*judged collectively'
+  'TestGreetVacuousInParallel — bites — one of the tests in progress .*judged collectively' \
+  'TestGreetPanicsInParallel — bites — one of the tests in progress .*judged collectively'
 
 # The goroutine can also outlive the test that started it and panic while the next
 # test runs. That next test must not be credited with a bite: on its own it passes.
