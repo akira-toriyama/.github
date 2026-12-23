@@ -141,7 +141,19 @@ pr_lines() {
         hunk && /^[-+]/ { print path "\t" $0 }'
 }
 
-pr_lines "$HEAD_SHA" | LC_ALL=C sort >"$tmp/head" \
+# unshared <file> <file> — how many lines are in one of the files and not in
+# the other; a line that repeats counts once for each copy the other lacks.
+# Not `sort` and `comm -3`: the comm of ubuntu-26.04 (uutils 0.10.0) compares
+# lines with their newline, which sorts after a tab, so it reports sorted input
+# as unsorted and counts lines that both files hold (docs/review-gate.md).
+unshared() {
+  LC_ALL=C awk '
+    { copies[$0] += side }
+    END { for (line in copies) n += copies[line] < 0 ? -copies[line] : copies[line]; print n + 0 }
+  ' side=1 "$1" side=-1 "$2"
+}
+
+pr_lines "$HEAD_SHA" >"$tmp/head" \
   || die "git cannot diff $HEAD_SHA against its merge base with $base"
 whole="$(wc -l <"$tmp/head" | tr -d ' ')"
 
@@ -174,9 +186,10 @@ elif [ -z "$reviewed" ]; then
 elif ! git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; then
   verdict="reviewed-commit-gone"
 else
-  pr_lines "$reviewed" | LC_ALL=C sort >"$tmp/reviewed" \
+  pr_lines "$reviewed" >"$tmp/reviewed" \
     || die "git cannot diff the reviewed commit $reviewed against its merge base with $base"
-  since="$(LC_ALL=C comm -3 "$tmp/head" "$tmp/reviewed" | wc -l | tr -d ' ')"
+  since="$(unshared "$tmp/head" "$tmp/reviewed")" \
+    || die "cannot count the lines changed since the reviewed commit $reviewed"
   echo "review-gate: reviewed at ${reviewed:0:7}; $since lines changed since"
   if [ "$since" -le "$limit" ]; then verdict=reviewed; else verdict=re-review; fi
 fi
