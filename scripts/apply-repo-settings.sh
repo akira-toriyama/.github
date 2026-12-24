@@ -291,7 +291,8 @@ for line in "${REPOS[@]}"; do
   #    pulls below a major and skips whole any repo with this off (t-5t1h). Public
   #    repos only: auto-merge can only arm on a protected branch, and on this plan
   #    a private repo answers 403 ("Upgrade to GitHub Pro") to every protection
-  #    endpoint — the setting would hold there (fleet-test holds it) but buy nothing.
+  #    endpoint — the setting would hold there (one private repo holds it) but
+  #    buy nothing.
   if [ "$VIS" = "PUBLIC" ]; then
     if cur=$(get_field "repos/$full" '.allow_auto_merge'); then
       [ "$cur" = "true" ] || run "allow_auto_merge=true" allow_auto_merge \

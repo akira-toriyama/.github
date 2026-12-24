@@ -188,9 +188,9 @@ created after the last hand-run was born with the baseline OFF: on 2026-07-26,
 10 of 35 repos had Dependabot alerts disabled, 6 of them with real dependency
 manifests (t-qsea). t-qsea added a daily dry-run *audit* that went red on drift
 and left the apply to a human. That audit was red on 22 of the 29 days to
-2026-09-24 — four repos (dotfiles-private, glyph-monorepo-livefire, kiln,
-furrow-usage-example) were born drifted after the one hand-run in that window and stayed
-so for up to three weeks (t-4ghh). A red that waits for a human is not acted on
+2026-09-24 — four repos (glyph-monorepo-livefire, furrow-usage-example and
+two private ones) were born drifted after the one hand-run in that window and
+stayed so for up to three weeks (t-4ghh). A red that waits for a human is not acted on
 in this fleet. The blast radius of a bad run is the seven baseline settings, each
 idempotent — six are "on" toggles, and `strict=false` loosens one knob on a `main`
 whose required checks still gate the merge (above); rollback is a revert of the

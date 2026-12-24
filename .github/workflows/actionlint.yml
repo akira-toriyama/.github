@@ -4,7 +4,7 @@ name: actionlint
 # thin caller workflow. Runs in the CALLER repo's context: actions/checkout pulls
 # the caller's tree, so it lints the caller's .github/workflows — and actionlint
 # auto-discovers the caller's own .github/actionlint.yaml, so per-repo waivers
-# (glyph's job.workflow_* schema lag, tmp-skipprop-audit's constant `if:`) need
+# (glyph's job.workflow_* schema lag, a private repo's constant `if:`) need
 # no input plumbing here.
 #
 # Complements zizmor, does not overlap it: actionlint covers workflow SYNTAX,
