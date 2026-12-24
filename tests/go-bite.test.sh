@@ -871,6 +871,85 @@ grep -q 'build constraint' <<<"$OUT" && RC=99
 expect 2 "a panic before the first test is an error that does not blame a build constraint" \
   'ended without a result for TestGreetAfterAnInitPanic'
 
+# Output that does not end in a newline pushes the result line away from column 0
+# (`progress...--- PASS: TestX`). The gate must still find it, in a test that passes and
+# in one that fails, and the log must not get the control characters that it searches for.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello " + name
+}
+EOF
+cat >"$REPO/pkg/progress_test.go" <<'EOF'
+package pkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestGreetVacuousWithProgress(t *testing.T) {
+	fmt.Print("progress...")
+	if Greet("a") == "" {
+		t.Fatal("empty")
+	}
+}
+
+func TestGreetFixedWithProgress(t *testing.T) {
+	got := Greet("a")
+	defer fmt.Print("progress...")
+	if got != "hello a" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestGreetSkippedWithProgress(t *testing.T) {
+	defer fmt.Print("progress...")
+	t.Skip("not here")
+}
+EOF
+run_gate
+grep -q $'[\016\017\026]' <<<"$OUT" && RC=99
+expect 0 "a test whose output does not end in a newline is judged by its result" \
+  'TestGreetVacuousWithProgress — passes without the change' \
+  'TestGreetFixedWithProgress — bites — fails without the change' \
+  'TestGreetSkippedWithProgress — skipped itself'
+
+# The same output before a panic on another goroutine, which leaves no result line.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello: " + name
+}
+EOF
+cat >"$REPO/pkg/progress_test.go" <<'EOF'
+package pkg
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestGreetPanicsWithProgress(t *testing.T) {
+	fmt.Print("progress...")
+	got := make(chan string)
+	go func() { got <- strings.Split(Greet("a"), ": ")[1] }()
+	if <-got != "a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+expect 0 "a test that ends the binary after an open line still bites" \
+  'TestGreetPanicsWithProgress — bites — ends the test binary without the change'
+
 # A build constraint that leaves the test out is still named as the usual cause.
 repo_new
 cat >>"$REPO/pkg/pkg.go" <<'EOF'

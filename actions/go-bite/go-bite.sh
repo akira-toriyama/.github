@@ -16,11 +16,11 @@
 #      that is broken for reasons of its own, or an opt-out with no stated reason.
 #      Never a verdict — silence would be a false verdict either way.
 #
-# Each selected test is judged BY NAME in the `-v` stream, never by the package's
-# exit code: a package can exit non-zero while every selected test passes (a
-# TestMain that exits after m.Run, a race report from a goroutine outliving a test,
-# a flake), and crediting that as a bite is exactly the false green this exists to
-# stop. A package that exits non-zero without any selected test failing is exit 2.
+# Each selected test is judged BY NAME in the `-v=test2json` stream, never by the
+# package's exit code: a package can exit non-zero while every selected test passes
+# (a TestMain that exits after m.Run, a race report from a goroutine outliving a
+# test, a flake), and crediting that as a bite is exactly the false green this exists
+# to stop. A package that exits non-zero without any selected test failing is exit 2.
 #
 # A test that panics ends the test binary, and the tests after it do not run. They are
 # run again without it, so that each selected test gets a result of its own.
@@ -447,6 +447,12 @@ record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$work/rows.tsv"; }
 # setup-go is silent.
 printf '::remove-matcher owner=go::\n'
 
+# `-v=test2json` makes the test binary write this character (^V) before each line of its
+# own: `=== RUN`, `--- PASS:`, `PASS`. A test whose output does not end in a newline
+# pushes such a line away from column 0 (`progress...^V--- PASS: TestX`), so the searches
+# below look for the character and not for the start of the line. Needs Go 1.20.
+mark=$'\026'
+
 : >"$work/rows.tsv"
 while IFS= read -r dir; do
   names="$(awk -F'\t' -v d="$dir" '$1 == d { print $2 }' "$work/run.tsv")"
@@ -469,12 +475,11 @@ while IFS= read -r dir; do
 
     printf '::group::go test ./%s -run ^(%s)$ against %s\n' "$dir" "$pattern" "$short"
     # -vet=off: vet's checks grow with the toolchain, so old source can fail a NEW
-    # vet — a build failure that says nothing about the tests. -v so each test can be
-    # judged by name instead of by the package's overloaded exit code.
+    # vet — a build failure that says nothing about the tests. -v=test2json so each test
+    # can be judged by name instead of by the package's overloaded exit code.
     # shellcheck disable=SC2086  # TEST_ARGS is a deliberate flag list
-    out="$(cd "$tree/$root" && go test $TEST_ARGS -vet=off -v -run "^($pattern)\$" "./$rel" 2>&1)"
+    out="$(cd "$tree/$root" && go test $TEST_ARGS -vet=off -v=test2json -run "^($pattern)\$" "./$rel" 2>&1)"
     rc=$?
-    printf '%s\n::endgroup::\n' "$out"
     # Every search below reads this FILE, never `printf "$out" | grep`. Under
     # `set -o pipefail` that idiom reports the pipeline as FAILED whenever grep -q
     # finds its match early: grep exits at the first hit, printf takes SIGPIPE
@@ -486,6 +491,10 @@ while IFS= read -r dir; do
     # "never ran against the pre-change tree", with a stray "printf: write error:
     # Broken pipe" beside it (akira-toriyama/glyph#66).
     printf '%s\n' "$out" >"$work/out.txt"
+    # The log gets the output without the characters that test2json adds: ^V, and the ^O
+    # and ^N around the text of a t.Error.
+    LC_ALL=C tr -d '\016\017\026' <"$work/out.txt"
+    printf '::endgroup::\n'
 
     case "$out" in
       *'[setup failed]'*)
@@ -510,25 +519,25 @@ while IFS= read -r dir; do
 
     # A hang prints `panic: test timed out` and NO `--- FAIL:` line, so this arm has to
     # come before judging tests by name. It is a bite: the old source did not finish.
-    if grep -q '^panic: test timed out' "$work/out.txt"; then
+    if grep -q 'panic: test timed out after [0-9a-z.]*$' "$work/out.txt"; then
       while IFS= read -r name; do record "$dir" "$name" 'bites — hangs without the change'; done <<<"$pending"
       continue 2
     fi
 
     [ "$rc" -eq 0 ] || failed=1
 
-    # Top-level results sit in column 0; subtest results are indented, and a failing
+    # A subtest prints a result line of its own, with a `/` in the name, and a failing
     # subtest already marks its parent.
     : >"$work/left"
     while IFS= read -r name; do
-      if grep -q "^--- FAIL: ${name} " "$work/out.txt"; then
+      if grep -q "${mark}--- FAIL: ${name} " "$work/out.txt"; then
         record "$dir" "$name" 'bites — fails without the change'
         bit_here=1
         ran=1
-      elif grep -q "^--- PASS: ${name} " "$work/out.txt"; then
+      elif grep -q "${mark}--- PASS: ${name} " "$work/out.txt"; then
         record "$dir" "$name" 'passes without the change — pins nothing'
         ran=1
-      elif grep -q "^--- SKIP: ${name} " "$work/out.txt"; then
+      elif grep -q "${mark}--- SKIP: ${name} " "$work/out.txt"; then
         record "$dir" "$name" 'skipped itself against the pre-change tree'
       else
         printf '%s\n' "$name" >>"$work/left"
@@ -544,13 +553,13 @@ while IFS= read -r dir; do
     # that the tests ran to the end, so nothing died. The output does not say which of
     # several tests in progress ended the binary, so they are judged together: each may pass
     # on its own, as with two tests that write one map.
-    if [ "$left" = "$pending" ] && [ "$rc" -ne 0 ] && ! grep -qx 'PASS' "$work/out.txt"; then
+    if [ "$left" = "$pending" ] && [ "$rc" -ne 0 ] && ! grep -q "${mark}PASS\$" "$work/out.txt"; then
       verdict='bites — ends the test binary without the change'
-      [ "$(grep -c '^=== RUN   [^/]*$' "$work/out.txt")" -le 1 ] \
+      [ "$(grep -c "${mark}=== RUN   [^/]*\$" "$work/out.txt")" -le 1 ] \
         || verdict='bites — one of the tests in progress ends the test binary without the change (judged collectively)'
       : >"$work/left"
       while IFS= read -r name; do
-        if grep -qx "=== RUN   ${name}" "$work/out.txt"; then
+        if grep -q "${mark}=== RUN   ${name}\$" "$work/out.txt"; then
           record "$dir" "$name" "$verdict"
           bit_here=1
           ran=1
@@ -563,7 +572,7 @@ while IFS= read -r dir; do
 
     if [ "$left" = "$pending" ]; then
       name="$(sed -n '1p' "$work/left")"
-      if [ "$rc" -eq 0 ] && ! grep -qx "=== RUN   ${name}" "$work/out.txt"; then
+      if [ "$rc" -eq 0 ] && ! grep -q "${mark}=== RUN   ${name}\$" "$work/out.txt"; then
         die "$name never ran against the pre-change tree, so the gate cannot judge it (a build constraint excluding it on $(go env GOOS) is the usual cause)"
       fi
       die "the run against the pre-change tree ended without a result for $name, so the gate cannot judge it — the \`go test\` output above shows how it ended"

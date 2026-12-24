@@ -29,11 +29,16 @@ On every pull request that touches shipping source, `go-bite`:
 The exit codes are the contract: `0` at least one test bit (or the gate stood
 down), `1` the tests pin nothing, `2` the gate could not judge.
 
-**Every test is judged by name**, in `go test -v`'s own stream — never by the
+**Every test is judged by name**, in the stream of `go test -v=test2json` — never by the
 package's exit code. A package can exit non-zero while every selected test passes: a
 `TestMain` that exits after `m.Run`, a race report from a goroutine outliving a
 test, a flake. Crediting that as a bite is precisely the false green this exists to
 stop, so it is exit 2 instead.
+
+`-v=test2json`, which needs Go 1.20 or later, makes the test binary put a control
+character before each of its own lines. The gate finds a result by that character, so a
+test whose output does not end in a newline (`progress...--- PASS: TestX`) is judged
+like any other. The job log gets the output without the character.
 
 **What the gate selects** is wider than the test functions a diff literally touches,
 because the cheapest way past a span-based gate is to put the assertion somewhere
