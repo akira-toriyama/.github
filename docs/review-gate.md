@@ -388,10 +388,11 @@ the pairs.
 
 **The gate counts such a change once the base branch is merged in
 ([Limits](#limits)), and this is left as it is (decided on 2026-12-24).** The
-extra count costs a review that was not needed. Every fix that was tried
+extra count costs a review that was not needed. Each of the five fixes below
 passes a pull request that the gate fails, and a fix would have helped no real
 pull request that was checked. The check, on 2026-12-24, took the 59 pull
-requests of the fleet that got a merge commit after the label since 2026-12-20.
+requests of the fleet that got a merge commit after the label since 2026-12-20,
+the trials in `glyph-livefire` left out.
 It paired each reviewed commit with the later commits of its pull request, and
 the merge base had moved on 123 pairs:
 
@@ -404,8 +405,8 @@ Each row is a fix, a pull request that it passes at the default threshold of
 what `git merge-tree` makes of the reviewed commit and the head's merge base,
 and the fix compares the head with it. Measured on 2026-12-24 in local runs
 with git 2.54.0, on branches built by hand. The gate is the script of
-`6c9e6d4`. Each pull request but the fourth also adds a file, which keeps it
-over the threshold after the merge.
+`6c9e6d4`. The pull requests of the first, third and last rows also add a file,
+which keeps them over the threshold after the merge.
 
 | Fix | Pull request that it passes | Gate counts | Fix counts |
 |---|---|---|---|
