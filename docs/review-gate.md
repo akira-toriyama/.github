@@ -368,6 +368,11 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   renamed after the review and another stops being paired as a rename, because
   the smaller count is taken over the whole pull request and not per file. The
   gate then asks for a review that was not needed.
+- The gate counts 0 lines when a rename is undone after the review and only the
+  lines that the pull request had added stay in the new file. With rename
+  pairing, the two diffs hold the same lines. Measured on 2026-12-24 with a
+  file of 40 lines, renamed with 12 lines added: `git diff <reviewed> <head>`
+  is 80 lines, and the gate passes the pull request as `reviewed`.
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
