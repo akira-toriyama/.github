@@ -263,6 +263,7 @@ all it takes to surface a Sponsor button fleet-wide, should that ever change.
 - [`repo-settings.md`](docs/repo-settings.md) — fleet-wide repo settings: the safe baseline is reconciled daily by `repo-settings-sync` through [`scripts/apply-repo-settings.sh`](scripts/apply-repo-settings.sh); the opt-ins are run by hand.
 - [`immutable-releases-hardening.md`](docs/immutable-releases-hardening.md) — why the retired `release.yml` was deadlock-hardened for GitHub immutable releases (historical; glyph's release reusable inherits the discipline).
 - [`release-tap-unification.md`](docs/release-tap-unification.md) — whether `glance` / `chord` converge onto the shared release / tap reusables (historical; the fleet has since converged onto glyph's release reusable).
+- [`app-release.md`](docs/app-release.md) — how to release a family app: what to check in the draft, publishing it after a human has approved the version, what to check in the tap afterwards, and what to do when `update-tap.yml` fails.
 - [`app-cli-on-path.md`](docs/app-cli-on-path.md) — which `facet`, `wand`, `perch`, `chord` or `glance` a shell runs: the wrapper that builds `origin/main`, Homebrew's link, or a checkout's install script, which yields to the other two.
 - [`swift-format-adoption.md`](docs/swift-format-adoption.md) — the house procedure for turning the `swift-format` gate green in a new Swift repo.
 - [`go-bite.md`](docs/go-bite.md) — why a test that passes without its own fix is refused, what the gate does and does not judge, and when opting out is honest.

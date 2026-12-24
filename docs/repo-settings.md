@@ -345,5 +345,5 @@ tag name. Full rationale: [`immutable-releases-hardening.md`](immutable-releases
 tag. The full "delete release *and* tag" case leaves no trace in either `git tag`
 or the releases API, so the guard can't auto-detect it — if it ever happens, that
 version is permanently burned; bump past it manually. Scope is `RELEASE_REPOS`
-(`chord facet halo perch wand`); `glance` runs a custom release flow and is **not**
-covered (separate follow-up).
+(`chord facet halo perch wand`). `glance` and `sill` also release from a rolling
+draft and are **not** covered.

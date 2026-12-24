@@ -161,10 +161,11 @@ builds the artifacts. (**Verdict is glyph's; artifacts are GoReleaser's.**)
   `main` recomputes the verdict over the walk from the highest version tag
   HEAD's history holds to HEAD, and converges a single **draft** GitHub
   Release (notes + next `vX.Y.Z`) — both per declared line. **No
-  tag is created** — review the draft and **Publish** it in the GitHub UI;
-  GitHub creates the tag at publish time. A no-bump range means no draft
-  (unless the repo's `glyph.toml` sets `draft_on_none = true`, which keeps an
-  "Unreleased" placeholder alive instead).
+  tag is created** — GitHub creates it when the draft is published.
+  [Releasing a family app](docs/app-release.md) is the procedure for the apps.
+  A no-bump range means no draft (unless the repo's `glyph.toml` sets
+  `draft_on_none = true`, which keeps an "Unreleased" placeholder alive
+  instead).
 - **Binary-distribution repos** (tag-driven GoReleaser): the next tag comes
   from `glyph bump`, the release notes from `glyph notes`; GoReleaser owns
   the artifacts, checksums, and attestation.
