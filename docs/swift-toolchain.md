@@ -43,6 +43,11 @@ push built the same dependencies and passed. Two pull requests that are each
 green, and that need a macro only together, therefore pass on `main`, and the
 next pull request fails (measured 2026-12-24 on throwaway branches of wand).
 
+sill commits no `Package.resolved`, so a new release of swift-markdown, which its
+`Package.swift` takes by range, does not change that key. SwiftPM keeps the
+version it finds in a restored cache (measured 2026-12-24 on a local package), so
+a green `build` in sill can mean an older swift-markdown.
+
 **`swift-latest` builds nothing when the change cannot affect it.** The job
 `swift-latest / scope` compares the change on `ubuntu-latest` first. The macOS
 job is skipped, and its required check passes, in two cases:
