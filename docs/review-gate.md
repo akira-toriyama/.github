@@ -101,7 +101,11 @@ classic protection (read on 2026-12-23).
    ([measured](#renames-after-a-review)). A file that one of the two commits
    deletes is compared as the same file that the other commit holds, so it
    counts by the lines it holds there
-   ([measured](#a-file-deleted-at-one-of-the-two-commits)).
+   ([measured](#a-file-deleted-at-one-of-the-two-commits)). When the base
+   branch was merged in after the review, the reviewed commit is merged with
+   the head's merge base before the comparison, so a change that the base
+   branch made too is in neither diff
+   ([measured](#the-base-branch-merged-in-after-a-review)).
 4. **A failure on a pull request that has the label takes the label off.**
    Adding it again is then the one step that passes the gate, whatever the
    reason for the failure was.
@@ -350,12 +354,13 @@ that changed after the review, so neither was taken:
 
 - **One prefix for both sides of the diff, and no more.** git prints the lines
   that a file loses as it is renamed under the new path. With one prefix they
-  are kept under the same path as the lines of a file that was deleted there.
-  Measured on 2026-12-24: a file of 30 lines is deleted and reviewed, the base
-  branch deletes it too and is merged in, and a file that starts with the same
-  30 lines is renamed onto the path without them. The script with one prefix
-  counts 0 lines and passes the pull request. The gate keeps a line that a
-  renamed file lost with both paths of the file, and counts 60 lines. The
+  are kept under that path alone, like the lines that another file lost there.
+  Measured on 2026-12-24 with `d750c56`: a file is renamed to a path without
+  its first 6 lines and reviewed, and another file that starts with the same 6
+  lines is then renamed to that path instead. The script with one prefix
+  counts 0 lines and passes the pull request, where
+  `git diff <reviewed> <head>` is 148 lines. The gate keeps a line that a
+  renamed file lost with both paths of the file, and counts 12 lines. The
   table test pins the case.
 - **`git diff <reviewed> <head>` as an upper bound of the count.** A merge of
   the base branch that keeps the pull request's side of a file undoes the
@@ -383,6 +388,112 @@ the pairs.
   `re-review` to `reviewed`. On the 32 of them whose merge base did not move,
   `git diff <reviewed> <head>` is 10 lines or fewer, with rename pairing or
   without it.
+
+## The base branch merged in after a review
+
+When the head's merge base is not the reviewed commit's, the gate merges the
+reviewed commit with the head's merge base, and takes the reviewed diff from
+the merged tree against that merge base. The merge is
+`git merge-tree --write-tree --messages --merge-base=<the reviewed commit's merge base> <the reviewed commit> <the head's merge base>`.
+Both diffs are then the pull request's changes against one commit. A merge of
+the base branch moves the head's merge base. Compared against two commits, a
+change that the pull request and the base branch both made is in the diff at
+the reviewed commit and not in the diff at the head. So is a line that the
+pull request changes in a file that the base branch renames, under the old
+name.
+
+When git reports a conflict, the gate compares the reviewed commit as it is,
+against its own merge base ([Limits](#limits)). git reports a conflict with
+exit code 1 and a line that starts with `CONFLICT` among its messages. For one
+kind of conflict it prints that line and exits 0 (the last row below), so the
+gate reads both. It runs the merge under `LC_ALL=C`, because git translates
+the word. `--merge-base` needs git 2.40, and the gate exits 2 when
+`git merge-tree` exits with another code.
+
+Measured on 2026-12-24 with git 2.54.0, in local runs of the script of
+`6c9e6d4`, which compared the reviewed commit as it is in every row, and of
+`d750c56`. In each row the pull request also adds a file of 30 lines before
+the review. The table test pins each row.
+
+| Reviewed | The base branch, merged in after the review | After the merge | `6c9e6d4` | `d750c56` | `git diff <reviewed> <head>` |
+|---|---|---|---|---|---|
+| A file of 30 lines deleted | Deletes the same file | Nothing | 30 | 0 | 0 |
+| The same | The same | 11 new lines | 41 | 11 | 11 |
+| 6 lines added to a file | Renames that file | Nothing | 12 | 0 | 0 with rename pairing, 92 without |
+| Nothing else | Adds 20 lines to a file | The merge keeps the file as the review saw it | 20 | 20 | 0 |
+| 3 of the 12 functions of a file taken out | Takes 3 other functions out | The 3 functions put back, 12 lines | 12 | 12 | 24 |
+| A file of 30 lines deleted, and a line added at the end of another file | Deletes the same file, and adds another line at the same place | The merge keeps the pull request's line | 31 | 31 | 0 |
+| A file renamed without its first 6 lines | Rewrites the file under its old name, and adds it under the new name as the pull request has it | Nothing | 41 | 41 | 19 |
+
+git 2.54.0 calls the merge of the last row clean. `git merge` and
+`git merge-tree` print `CONFLICT (rename involved in collision)`, exit 0, and
+leave conflict markers in the renamed file. A script that reads the exit code
+alone compares the head with that tree. It counts 4 lines, the ones that name
+the two sides in the markers, and passes the pull request. Under `de_DE.UTF-8`
+git prints `KONFLIKT`, and a script that reads the messages without
+`LC_ALL=C` counts 4 lines too.
+
+The same day the gate was fired in two pull requests of `glyph-livefire`,
+closed without merging, whose bases were temporary branches. The caller of
+[#270](https://github.com/akira-toriyama/glyph-livefire/pull/270) pinned the
+gate to `v2`, which was at `v2.21.0`, and the caller of
+[#272](https://github.com/akira-toriyama/glyph-livefire/pull/272) pinned it to
+`d750c56`. Each pull request deleted a file of 31 lines and got the label. The
+base branch then deleted the same file, and the pull request merged it in. The
+second pull request had also renamed a file without 6 of its lines. After 11
+new lines and a second label, its base branch rewrote that file under its old
+name and added it under the new name, and `git merge` 2.54.0 committed the
+merge with conflict markers. The runner's git was 2.56.1.
+
+| Gate | After the review | Job log |
+|---|---|---|
+| `v2.21.0` | The merge of the same deletion | [51545160132](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51545160132): `FAIL re-review — 31 lines changed since` |
+| `d750c56` | The merge of the same deletion | [51549156251](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51549156251): `the reviewed commit is compared as merged with it`, then `PASS reviewed — …, and 0 lines changed since` |
+| `d750c56` | That merge, then 11 new lines | [51549271743](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51549271743/attempts/1), attempt 1: `FAIL re-review — 11 lines changed since` |
+| `d750c56` | The merge that git committed with conflict markers | [51549653339](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51549653339): `the reviewed commit does not merge with it cleanly`, then `FAIL re-review — 41 lines changed since` |
+
+Dropping each line of the reviewed diff that `git diff` of the two merge bases
+also prints gives the counts of the first two rows without a merge. It was not
+taken, because it passes lines that changed after the review. The gate
+compares a line by its path and its text, and a line that the base branch
+changed can read the same as a line that only the pull request changed. In the
+fifth row, 6 of the 12 lines that the pull request puts back are `}` and blank
+lines, and the functions that the base branch took out end with the same two
+lines. A script that drops lines that way counts 6 there and passes the pull
+request. The fourth row is the case against `git diff <reviewed> <head>` as an
+upper bound of the count
+([above](#a-file-deleted-at-one-of-the-two-commits)).
+
+The same day `d750c56` was run beside the script of `6c9e6d4` on 2,400 random
+pairs of a reviewed commit and a head, built by a script that was not kept.
+The base branch changed files, took files over as the pull request had them
+at the review, and was merged in, cleanly or with a conflict that was then
+resolved. The merge base moved on 1,830 of the pairs. The pull request was
+over the threshold on 1,925: the merge base did not move on 553 of those, the
+reviewed commit merges cleanly with the head's merge base on 959, and git
+reports a conflict on 413.
+
+- On the 553 and the 413, the two scripts gave the same counts, with rename
+  pairing and without it.
+- On the 959, the count was lower than the one of `6c9e6d4` on 490 and equal
+  on 466. It was higher on 3, by 1, 1 and 5 lines. Both scripts fail those 3
+  pull requests, and the count of `d750c56` is the number of lines that
+  `git diff` prints between the merged tree and the head.
+- The verdict changed on 160 pairs, each time from `re-review` to `reviewed`.
+  Each of them was read. On 159, `git diff` between the merged tree and the
+  head prints 10 lines or fewer, with rename pairing or without it. On the
+  other one it prints 13 lines both ways and the gate counts 7: three of the
+  lines moved within a file that the pull request adds (the first entry of
+  [Limits](#limits)). The script of `6c9e6d4` counts 7 there too, when the
+  merged tree is given to it as the reviewed commit.
+- git exited 0 and printed `CONFLICT (rename involved in collision)` on 3 of
+  the 1,830 pairs, and each of the 3 trees holds conflict markers. A script
+  that reads the exit code alone passes one of the 3 pull requests, with 4
+  lines. None of the 1,280 trees that git built without a `CONFLICT` line
+  holds a conflict marker.
+- The script that drops lines by `git diff` of the two merge bases passes 3
+  pull requests that the gate fails after a clean merge. `git diff` between
+  the merged tree and the head prints 11, 11 and 13 lines on them.
 
 ## The pull requests of dependabot
 
@@ -455,13 +566,13 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   counts as unchanged since the review: no line differs, and
   `git diff <reviewed> <head>` prints none. Measured on 2026-12-24 with a file
   of 40 lines, both ways round: the gate counts 0.
-- A change that the base branch makes too counts as changed since the review,
-  once the base is merged in: the lines leave the pull request's diff at the
-  head and stay in its diff at the reviewed commit. Measured on 2026-12-24: the
-  pull request deletes a file of 30 lines, the base branch deletes the same
-  file after the review, and the gate counts 30 lines after the merge, where
-  `git diff <reviewed> <head>` is 0. The gate then asks for a review that was
-  not needed.
+- A change that the base branch makes too counts as changed since the review
+  when the merge that brings it in has a conflict in any file. The gate then
+  compares the reviewed commit as it is, and the lines are in the pull
+  request's diff at the reviewed commit and not in its diff at the head
+  ([measured](#the-base-branch-merged-in-after-a-review), the sixth row: 31
+  lines, where `git diff <reviewed> <head>` is 0). The gate then asks for a
+  review that was not needed.
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
