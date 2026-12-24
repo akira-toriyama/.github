@@ -1146,15 +1146,17 @@ done
 
 # A test binary can also print that line and exit before its first test. No `=== RUN` line
 # shows that it ran, but go does: after a test binary that fails, go puts the test2json
-# mark before its own closing `FAIL` line. So this is not a build failure, and it is not a
-# bite either, because no selected test has a result.
-repo_new
-cat >>"$REPO/pkg/pkg.go" <<'EOF'
+# mark before its own closing `FAIL` line, and after one that exits with 0, `go test` exits
+# with 0. So this is not a build failure, and it is not a bite either, because no selected
+# test has a result.
+for status in 1 0; do
+  repo_new
+  cat >>"$REPO/pkg/pkg.go" <<'EOF'
 
 // Unrelated is the shipping change.
 func Unrelated() int { return 1 }
 EOF
-cat >"$REPO/pkg/golog_test.go" <<'EOF'
+  cat >"$REPO/pkg/golog_test.go" <<EOF
 package pkg
 
 import (
@@ -1165,15 +1167,16 @@ import (
 
 func TestMain(m *testing.M) {
 	fmt.Println("FAIL\texample.invalid/bite/pkg [build failed]")
-	os.Exit(1)
+	os.Exit($status)
 }
 
 func TestGreetVacuousBehindATestMain(t *testing.T) {}
 EOF
-run_gate
-grep -q 'does not build' <<<"$OUT" && RC=99
-expect 2 "a test binary that prints go's [build failed] line and exits before its first test is not a build failure" \
-  'ended without a result for TestGreetVacuousBehindATestMain'
+  run_gate
+  grep -q 'does not build' <<<"$OUT" && RC=99
+  expect 2 "a test binary that prints go's [build failed] line and exits with $status before its first test is not a build failure" \
+    '::error::go-bite: .*TestGreetVacuousBehindATestMain.* cannot judge it'
+done
 
 # The line that go itself writes still counts. Here the pull request renames the module,
 # so the old source, under the go.mod that travels back with the tests, imports a package
