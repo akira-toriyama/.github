@@ -240,6 +240,18 @@ RC=$?
 expect 0 "a Bite-exempt trailer on every commit waives the gate" \
   'waived' 'pure rename'
 
+# A trailer whose reason is still the placeholder waives nothing. The commit is pushed by
+# the time the gate reads it, so the message says how to correct it without a force-push.
+repo_new
+fix_greet
+git -C "$REPO" add -A
+git -C "$REPO" commit --quiet -m "$(printf 'refactor\n\nBite-exempt: <reason>')" >/dev/null
+HEAD_SHA="$(git -C "$REPO" rev-parse HEAD)"
+OUT="$(cd "$REPO" && BASE_SHA="$BEFORE" HEAD_SHA="$HEAD_SHA" bash "$script" 2>&1)"
+RC=$?
+expect 2 "a Bite-exempt trailer that is still the placeholder is an error that says how to correct it" \
+  'still the placeholder' 'do not force-push: make the commits again with the reason on a new branch'
+
 # The trailer must be on EVERY commit: the claim is about the whole pull request.
 # (Needs a changed test so the gate does not stand down for lack of one; the
 # added test is vacuous, so the verdict stage decides — scan-only skips it.)
@@ -330,7 +342,7 @@ if [ "$scan_only" -eq 1 ]; then
   # Name every verdict case being skipped, so the tally below cannot read as
   # coverage that never happened.
   for name in \
-    "a new swift-testing test that passes on the old source fails the gate" \
+    "a new swift-testing test that passes on the old source fails the gate, and a pushed branch needs no force-push" \
     "a new swift-testing test that fails on the old source passes the gate" \
     "a new XCTest that passes on the old source fails the gate" \
     "a new XCTest that fails on the old source passes the gate" \
@@ -361,8 +373,9 @@ cat >>"$REPO/Tests/MiniTests/GreetTests.swift" <<'EOF'
 }
 EOF
 run_gate
-expect 1 "a new swift-testing test that passes on the old source fails the gate" \
-  'pins nothing' 'greetVacuous'
+expect 1 "a new swift-testing test that passes on the old source fails the gate, and a pushed branch needs no force-push" \
+  'pins nothing' 'greetVacuous' \
+  '^::error::.*trailer to every commit\. If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it\.$'
 
 # The same shape, but the test asserts the fixed behaviour.
 repo_new
@@ -452,7 +465,7 @@ import Extra
 EOF
 run_gate
 expect 2 "a pre-change tree that does not compile on its own is not a bite" \
-  'does not compile on its own'
+  'does not compile on its own' 'trailer on every commit\. If commits .* do not force-push'
 
 # One biting test carries the pull request; the vacuous one beside it is named
 # and warned about, never hidden.

@@ -112,8 +112,9 @@ func TestGreetVacuous(t *testing.T) {
 }
 EOF
 run_gate
-expect 1 "a new test that passes on the old source fails the gate" \
-  'passes against' 'TestGreetVacuous'
+expect 1 "a new test that passes on the old source fails the gate, and a pushed branch needs no force-push" \
+  'passes against' 'TestGreetVacuous' \
+  '^::error::.*trailer to every commit\. If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it\.$'
 
 # The same shape, but the test asserts the fixed behaviour: it fails on the old
 # source, so the pull request has shown what it claims.
@@ -347,6 +348,24 @@ RC=$?
 expect 0 "a Bite-exempt trailer on every commit waives the gate" \
   'waived by a Bite-exempt trailer' 'behaviour unchanged'
 
+# A trailer whose reason is still the placeholder waives nothing. The commit is pushed by
+# the time the gate reads it, so the message says how to correct it without a force-push.
+repo_new
+cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+git -C "$REPO" add -A
+git -C "$REPO" commit --quiet -m "refactor
+
+Bite-exempt: <reason>"
+HEAD_SHA="$(git -C "$REPO" rev-parse HEAD)"
+OUT="$(cd "$REPO" && BASE_SHA="$BEFORE" HEAD_SHA="$HEAD_SHA" bash "$script" 2>&1)"
+RC=$?
+expect 2 "a Bite-exempt trailer that is still the placeholder is an error that says how to correct it" \
+  'still the placeholder' 'do not force-push: make the commits again with the reason on a new branch'
+
 # A golden file updated to the fixed output is half the assertion, so testdata has
 # to travel back onto the old tree with the test. Without the fixture travelling,
 # the old source and the OLD golden agree and the gate would call this vacuous.
@@ -507,7 +526,7 @@ func TestGreetVacuousBesideALanguageDowngrade(t *testing.T) {
 EOF
 run_gate
 expect 2 "a pre-change tree that does not compile on its own is not a bite" \
-  'does not compile on its own'
+  'does not compile on its own' 'trailer on every commit\. If commits .* do not force-push'
 
 # A committed fuzz crasher IS the regression test, and it arrives with no `_test.go`
 # change at all — the gate has to follow the seed to its target.

@@ -72,6 +72,11 @@ die() { printf '::error::swift-bite: %s\n' "$*" >&2; exit 2; }
 note() { printf '::notice::swift-bite: %s\n' "$*"; }
 warn() { printf '::warning::swift-bite: %s\n' "$*"; }
 
+# How to add or correct the trailer in commits that are already pushed. Every message
+# about the trailer ends with one of these: "every commit" alone reads as a force-push.
+if_pushed='If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it.'
+if_pushed_reason='If the commit is already pushed, do not force-push: make the commits again with the reason on a new branch, and open a new pull request from it.'
+
 [ -n "${BASE_SHA:-}" ] || die "BASE_SHA is required"
 [ -n "${HEAD_SHA:-}" ] || die "HEAD_SHA is required"
 TEST_ARGS="${TEST_ARGS:-}"
@@ -196,9 +201,9 @@ if [ -n "$commits" ]; then
       break
     fi
     waiver="$(printf '%s' "${line#Bite-exempt:}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    [ -n "$waiver" ] || die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") states no reason"
+    [ -n "$waiver" ] || die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") states no reason. $if_pushed_reason"
     case "$waiver" in
-      '<'*'>') die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") is still the placeholder — state the real reason" ;;
+      '<'*'>') die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") is still the placeholder — state the real reason. $if_pushed_reason" ;;
     esac
   done
 fi
@@ -385,8 +390,8 @@ finish() {
 
   # shellcheck disable=SC2016  # single-quoted on purpose: the backticks are
   # literal text in the message.
-  printf '::error::swift-bite: every test this pull request adds or changes still passes against %s, the source before it. Those tests pin nothing, so the change they accompany is unproven. Make one of them fail without the change; or annotate a test that deliberately pins current behaviour with `bite-exempt: <reason>` in the comment above it; or, for a refactor that changes no behaviour at all, add a `Bite-exempt: <reason>` trailer to every commit.\n' \
-    "$short" >&2
+  printf '::error::swift-bite: every test this pull request adds or changes still passes against %s, the source before it. Those tests pin nothing, so the change they accompany is unproven. Make one of them fail without the change; or annotate a test that deliberately pins current behaviour with `bite-exempt: <reason>` in the comment above it; or, for a refactor that changes no behaviour at all, add a `Bite-exempt: <reason>` trailer to every commit. %s\n' \
+    "$short" "$if_pushed" >&2
   exit 1
 }
 
@@ -410,7 +415,7 @@ if [ "$buildrc" -ne 0 ]; then
   printf '::group::swift build against %s\n' "$short"
   cat "$work/srcbuild.log"
   printf '::endgroup::\n'
-  die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the package or its dependencies, waive it with a \`Bite-exempt: <reason>\` trailer on every commit."
+  die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the package or its dependencies, waive it with a \`Bite-exempt: <reason>\` trailer on every commit. $if_pushed"
 fi
 
 # `swift test list` binds each scanner id to the module-qualified id the runner

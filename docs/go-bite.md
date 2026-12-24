@@ -115,7 +115,9 @@ otherwise demand an annotation per function.
 
 It has to be a real trailer — parsed with `git interpret-trailers`, so a line that
 merely starts a paragraph waives nothing — and **every** non-merge commit in the
-range has to carry it, because the claim is about the whole pull request.
+range has to carry it, because the claim is about the whole pull request. If commits
+without the trailer are already pushed, do not force-push: make them again with the
+trailer on a new branch, and open a new pull request from it.
 
 Both demand a reason, and both are echoed into the job summary and (for the trailer)
 into the permanent history. That is the whole enforcement mechanism: the opt-out is
