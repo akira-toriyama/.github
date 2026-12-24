@@ -93,6 +93,58 @@ permissions:
   contents: read
 
 jobs:
+  # Whether each macOS job below has anything to look at. The path filter above
+  # is one list for the whole workflow, so without this job a change to any
+  # workflow file starts all four of them: 171 macOS jobs in 2.4 days, while 6 of
+  # the 28 commits that landed touched swift-bite and none touched swift-format
+  # (t-a1zp). Every repository of the account shares its macOS runners, so those
+  # jobs make the app repositories wait.
+  #
+  # A `false` is the only answer that skips a job. The jobs test for
+  # `!cancelled() && … != 'false'`, so they run when this job fails and when an
+  # output is empty; with `needs:` alone, a failure here would skip all four
+  # without a word. A change to this file runs all four.
+  #
+  # posix-portability is matched by directory, not by table: a list of the
+  # tables would have to follow every table that is added. Some tables also read
+  # files under .github/workflows/; a change to those alone is left to the ubuntu
+  # jobs, which run the same tables.
+  macos-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      swift-bite: ${{ steps.scope.outputs.swift-bite }}
+      swift-format: ${{ steps.scope.outputs.swift-format }}
+      posix: ${{ steps.scope.outputs.posix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Needs the merge base to list what the pull request changed.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Match the change against what each macOS job reads
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # scope <output> <path>...: true when the change touches a path.
+          scope() {
+            local name="$1" rc=0 hit
+            shift
+            git diff --quiet "$BASE_SHA...$HEAD_SHA" -- .github/workflows/self-test.yml "$@" || rc=$?
+            case "$rc" in
+              0) hit=false ;;
+              1) hit=true ;;
+              *) echo "::error::git diff exited $rc — cannot tell what changed, so the macOS jobs run"; exit 1 ;;
+            esac
+            echo "$name=$hit" | tee -a "$GITHUB_OUTPUT"
+          }
+          scope swift-bite actions/swift-bite tests/swift-bite.test.sh
+          scope swift-format .github/workflows/swift-format.yml tests/fixtures/swift
+          scope posix actions fleet scripts tests
+
   # Every self-call below is `uses: $/<path>`: GitHub's self-repository
   # reference, the path in the repository this workflow file lives in at the
   # running commit — for these jobs exactly the tree `./<path>` resolved to.
@@ -234,8 +286,10 @@ jobs:
       paths: tests/fixtures/design/DESIGN.md
 
   smoke-swift-format:
-    # Runs on macOS (the reusable pins Xcode) — the one non-linux job here. `swift
-    # format lint` doesn't compile, so it's fast; bounded by the reusable's timeout.
+    # Runs on macOS (the reusable pins Xcode). `swift format lint` doesn't
+    # compile, so it's fast; bounded by the reusable's timeout.
+    needs: macos-scope
+    if: ${{ !cancelled() && needs.macos-scope.outputs.swift-format != 'false' }}
     uses: $/.github/workflows/swift-format.yml
     with:
       paths: tests/fixtures/swift
@@ -802,6 +856,8 @@ jobs:
   # here is sub-second; go-bite and swift-bite need a toolchain and keep their
   # own jobs.
   posix-portability:
+    needs: macos-scope
+    if: ${{ !cancelled() && needs.macos-scope.outputs.posix != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -871,6 +927,8 @@ jobs:
   # neither, which is why the table has a loud scan-only mode for local use —
   # never here).
   swift-bite-test:
+    needs: macos-scope
+    if: ${{ !cancelled() && needs.macos-scope.outputs.swift-bite != 'false' }}
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -997,6 +1055,8 @@ jobs:
   # brand-new-gate carve-out, same named-failing-case requirement as
   # go-bite-self above.
   swift-bite-self:
+    needs: macos-scope
+    if: ${{ !cancelled() && needs.macos-scope.outputs.swift-bite != 'false' }}
     runs-on: macos-15
     timeout-minutes: 25
     steps:
