@@ -5,8 +5,9 @@ second agent reviews it in between used to depend on the first one asking.
 [`review-gate.yml`](../.github/workflows/review-gate.yml) puts the condition in
 a check: a pull request that changes more lines than a threshold fails until a
 reviewer has put a label on it. The rule for the agent that merges then stays
-one line, whatever the condition becomes: read the bot's comment and the
-checks, and do what they say.
+the same, whatever the condition becomes. Section 4 of the
+[`CLAUDE.md` of projects](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md)
+holds that rule.
 
 The rules are the header of
 [`scripts/review-gate.sh`](../scripts/review-gate.sh): the measure, the
