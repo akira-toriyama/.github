@@ -72,7 +72,7 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
 
 | Action | What it does |
 |---|---|
-| [`actions/swift-build`](actions/swift-build/action.yml) | Build + test a Swift package on the pinned latest-stable Xcode, then build it again with CommandLineTools alone (`build-cmd`, `run-tests`, `clt-build` inputs) |
+| [`actions/swift-build`](actions/swift-build/action.yml) | Build + test a Swift package on the pinned latest-stable Xcode, then build it again with CommandLineTools alone, which a push skips when a push with the same dependencies already built it (`build-cmd`, `run-tests`, `clt-build` inputs) |
 | [`actions/go-bite`](actions/go-bite/action.yml) | The go-bite gate as a step, for a caller that already has a Go job (the reusable above wraps it). Make it the job's last Go step: it removes setup-go's `go` problem matcher for the rest of the job, so the pre-change tree's expected compile errors do not become annotations |
 | [`actions/swift-bite`](actions/swift-bite/action.yml) | The swift-bite gate as a step (the reusable above wraps it) |
 | [`actions/swift-scope`](actions/swift-scope/action.yml) | Decide whether a change can alter what `swift-latest.yml` builds or tests (output `run`, `false` only when it cannot). Needs a checkout with the full history |

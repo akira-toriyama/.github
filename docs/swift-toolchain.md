@@ -36,6 +36,13 @@ job pins the runner label, not the Xcode version, so the version changes when
 GitHub updates the image. The job's log has the version, in its
 `Show toolchain` step or in the output of `setup-xcode`.
 
+**The CommandLineTools build runs on every pull request.** It starts from a cache
+of its own, keyed on the toolchain, `Package.swift` and `Package.resolved`. A
+push to `main` skips it when the cache has that exact key, because an earlier
+push built the same dependencies and passed. Two pull requests that are each
+green, and that need a macro only together, therefore pass on `main`, and the
+next pull request fails (measured 2026-12-24 on throwaway branches of wand).
+
 **`swift-latest` builds nothing when the change cannot affect it.** The job
 `swift-latest / scope` compares the change on `ubuntu-latest` first. The macOS
 job is skipped, and its required check passes, in two cases:
