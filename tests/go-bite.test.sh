@@ -871,6 +871,105 @@ grep -q 'build constraint' <<<"$OUT" && RC=99
 expect 2 "a panic before the first test is an error that does not blame a build constraint" \
   'ended without a result for TestGreetAfterAnInitPanic'
 
+# A test that hangs ends the test binary at `-timeout`, like a panic. Only the test that
+# is running at that moment hangs. One that ended before it, one that waits in t.Parallel()
+# and one that had not started pin nothing here, and the table has to say so. The hanging
+# test leaves its line open, so the timeout panic does not start at column 0 either.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	if name == "" {
+		select {}
+	}
+	return "hi " + name
+}
+EOF
+commit "before that hangs on empty"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hi " + name
+}
+EOF
+cat >"$REPO/pkg/hang_test.go" <<'EOF'
+package pkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestVacuousBeforeAHang(t *testing.T) {}
+
+func TestVacuousInParallel(t *testing.T) { t.Parallel() }
+
+func TestGreetHangs(t *testing.T) {
+	fmt.Print("greeting...")
+	if Greet("") != "hi " {
+		t.Fatal("wrong")
+	}
+}
+
+func TestVacuousAfterAHang(t *testing.T) {}
+
+func ExampleGreet() {
+	fmt.Println(Greet(""))
+	// Output: hi
+}
+EOF
+TEST_ARGS="-count=1 -timeout=3s" run_gate
+expect 0 "only the test that is running hangs, and the tests around it are judged one by one" \
+  'TestVacuousBeforeAHang — passes without the change' \
+  'TestVacuousInParallel — passes without the change' \
+  'TestGreetHangs — bites — hangs without the change' \
+  'TestVacuousAfterAHang — passes without the change' \
+  'ExampleGreet — bites — hangs without the change'
+
+# Each hang costs a whole `-timeout`, and the job has 20 minutes. The gate stops after
+# the third one, with the bites it has, and it does not guess about the rest.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	select {}
+}
+EOF
+cat >"$REPO/pkg/pkg_test.go" <<'EOF'
+package pkg
+EOF
+commit "before that always hangs"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hi " + name
+}
+EOF
+cat >"$REPO/pkg/hang_test.go" <<'EOF'
+package pkg
+
+import "testing"
+
+func TestHang1(t *testing.T) { Greet("a") }
+func TestHang2(t *testing.T) { Greet("a") }
+func TestHang3(t *testing.T) { Greet("a") }
+func TestHang4(t *testing.T) { Greet("a") }
+EOF
+TEST_ARGS="-count=1 -timeout=2s" run_gate
+expect 0 "the gate stops after three runs that hang, and says which test it did not judge" \
+  'TestHang1 — bites — hangs' 'TestHang2 — bites — hangs' 'TestHang3 — bites — hangs' \
+  'TestHang4 — not judged — go-bite stops after 3 runs that hang'
+
 # Output that does not end in a newline pushes the result line away from column 0
 # (`progress...--- PASS: TestX`). The gate must still find it, in a test that passes and
 # in one that fails, and the log must not get the control characters that it searches for.

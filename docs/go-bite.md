@@ -54,7 +54,12 @@ else:
 ## What counts as a bite
 
 - **A failing assertion.** The obvious case.
-- **A hang.** The old source did not finish; hence the `-timeout` in the defaults.
+- **A hang.** The old source did not finish; hence the `-timeout` in the defaults. Only
+  the tests that were running when the timeout ended the test binary count as hanging.
+  A test that ended before it keeps its own result, and the gate runs the others again,
+  as it does after a crash. Each run that hangs lasts for the whole `-timeout`, so the
+  gate stops after three of them: the table then says `not judged` for a test that still
+  has no result.
 - **A crash.** A test that panics on the old source ends the test binary, and
   `go test` does not run the tests after it. The gate runs those tests again without
   the one that panicked, until each selected test has a result of its own. A panic on
@@ -134,6 +139,7 @@ test, not an annotation.
   counts as a bite — the safe direction.
 - A test that only bites under a flag absent from `test-args` (a data-race fix
   without `-race`) reads as non-biting. Hence `-race` in the default.
+- A test that is only slow counts as a hang if it is running when `-timeout` ends.
 - One biting test carries a pull request that also adds a vacuous one. The per-test
   table names the vacuous one and warns; it does not fail.
 - A test relocation combined with a shipping change goes red: a moved file is wholly

@@ -22,8 +22,8 @@
 # test, a flake), and crediting that as a bite is exactly the false green this exists
 # to stop. A package that exits non-zero without any selected test failing is exit 2.
 #
-# A test that panics ends the test binary, and the tests after it do not run. They are
-# run again without it, so that each selected test gets a result of its own.
+# A test that panics or hangs ends the test binary, and the tests after it do not run.
+# They are run again without it, so that each selected test gets a result of its own.
 #
 # A test that FAILS TO BUILD against the pre-change tree counts as a bite — a test
 # calling an API the pull request introduces could not have passed before it — but
@@ -68,6 +68,9 @@
 #     which counts as a bite. That is the safe direction.
 #   - A test that only bites under a flag absent from TEST_ARGS (a data-race fix
 #     without `-race`) reads as non-biting. Hence `-race` in the default.
+#   - A test that is running when `-timeout` ends counts as a hang. Tests that are only
+#     slow, and together take longer than `-timeout`, therefore credit the one that is
+#     running at that moment.
 #   - A non-fuzz fixture change selects nothing on its own. It travels back with the
 #     test that reads it, but a regenerated golden laid over the old tree fails by
 #     construction, which would manufacture a bite rather than verify one. A fuzz
@@ -453,6 +456,25 @@ printf '::remove-matcher owner=go::\n'
 # below look for the character and not for the start of the line. Needs Go 1.20.
 mark=$'\026'
 
+# running <file> — the top-level tests, examples and fuzz targets that were running when
+# the output stopped. A test that waits in t.Parallel() was not. The `running tests:` list
+# of a timeout panic would not do: it leaves out examples and fuzz targets.
+running() {
+  LC_ALL=C awk -v mark="$mark" '
+    (at = index($0, mark)) {
+      split(substr($0, at + 1), word, " ")
+      if (word[1] == "===" && (word[2] == "RUN" || word[2] == "CONT")) on[word[3]] = 1
+      else if (word[1] == "---" || word[2] == "PAUSE") delete on[word[3]]
+    }
+    END { for (name in on) if (name !~ /\//) print name }' "$1"
+}
+
+# Each run that hangs lasts for the whole `-timeout`, and go-bite.yml stops the job after
+# 20 minutes. After this many of them, the tests that still have no result are reported as
+# not judged. The verdict does not need them: a hang is a bite.
+max_hangs=3
+hangs=0
+
 : >"$work/rows.tsv"
 while IFS= read -r dir; do
   names="$(awk -F'\t' -v d="$dir" '$1 == d { print $2 }' "$work/run.tsv")"
@@ -463,9 +485,9 @@ while IFS= read -r dir; do
   rel="${rel#/}"
   [ -n "$rel" ] || rel="."
 
-  # A panic, a fatal error or an os.Exit ends the whole test binary, so the tests after
-  # it have no result. Each round runs only the tests that still have none. A round
-  # that settles no test stops the gate, so the loop always ends.
+  # A panic, a timeout, a fatal error or an os.Exit ends the whole test binary, so the
+  # tests after it have no result. Each round runs only the tests that still have none.
+  # A round that settles no test stops the gate, so the loop always ends.
   bit_here=0
   ran=0
   failed=0
@@ -517,14 +539,16 @@ while IFS= read -r dir; do
       die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the module graph or moves a package, waive it with a \`Bite-exempt: <reason>\` trailer on every commit."
     fi
 
-    # A hang prints `panic: test timed out` and NO `--- FAIL:` line, so this arm has to
-    # come before judging tests by name. It is a bite: the old source did not finish.
-    if grep -q 'panic: test timed out after [0-9a-z.]*$' "$work/out.txt"; then
-      while IFS= read -r name; do record "$dir" "$name" 'bites — hangs without the change'; done <<<"$pending"
-      continue 2
-    fi
-
     [ "$rc" -eq 0 ] || failed=1
+
+    # A hang prints `panic: test timed out` and NO `--- FAIL:` line. It is a bite for the
+    # tests that were running: the old source did not finish them. The tests that ended
+    # before it have a result, and the others go to the next round.
+    : >"$work/hung"
+    if [ "$rc" -ne 0 ] && grep -q 'panic: test timed out after [0-9a-z.]*$' "$work/out.txt"; then
+      hangs=$((hangs + 1))
+      running "$work/out.txt" >"$work/hung"
+    fi
 
     # A subtest prints a result line of its own, with a `/` in the name, and a failing
     # subtest already marks its parent.
@@ -539,11 +563,22 @@ while IFS= read -r dir; do
         ran=1
       elif grep -q "${mark}--- SKIP: ${name} " "$work/out.txt"; then
         record "$dir" "$name" 'skipped itself against the pre-change tree'
+      elif grep -qxF -- "$name" "$work/hung"; then
+        record "$dir" "$name" 'bites — hangs without the change'
+        bit_here=1
+        ran=1
       else
         printf '%s\n' "$name" >>"$work/left"
       fi
     done <<<"$pending"
     left="$(cat "$work/left")"
+
+    if [ -n "$left" ] && [ -s "$work/hung" ] && [ "$hangs" -ge "$max_hangs" ]; then
+      while IFS= read -r name; do
+        record "$dir" "$name" "not judged — go-bite stops after $max_hangs runs that hang"
+      done <<<"$left"
+      break
+    fi
 
     # A test that panics on its own goroutine still gets its `--- FAIL:` line. A panic
     # on another goroutine, a fatal error (a stack overflow) and an os.Exit(1) print
