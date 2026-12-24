@@ -99,8 +99,11 @@ skipped, so the pull request takes no macOS runner. After three noes, `bite` sta
 macOS and gives the verdict. It also decides everything that needs the scanner: a
 `bite-exempt:` comment above a test, and an edit that changes only comments.
 
-A scope job that fails skips nothing. `bite` then runs the whole script and shows the
-same error in the required check, `bite / bite`.
+Only a yes skips `bite`. When the scope job fails, `bite` runs the whole script and
+shows the same error in the required check, `bite / bite`. When the run is cancelled
+before `scope` starts, `bite / bite` is cancelled too, not skipped. Measured on
+2026-12-24 in swift-toml-edit: #80 (skipped, and cancelled in its second attempt), #81
+and #82 (a verdict on macOS, green and red), #83 (a scope job that fails).
 
 ## Accepted limitations
 
