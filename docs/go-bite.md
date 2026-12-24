@@ -80,10 +80,35 @@ else:
   package, `FAIL <import path> [build failed]`, and only from a run that started no
   test binary: the run failed, and no line has the control character. After a test
   binary that fails, go puts that character before its own closing `FAIL` line, so a
-  test binary cannot leave it out. The gate reads go's `[setup failed]` line, which is
-  exit 2, the same way. A test that prints either line is judged by its own result.
+  test binary cannot leave it out. The gate reads go's `[setup failed]` line the same
+  way. A test that prints either line is judged by its own result.
   The tests of a tool that reads go's logs print such lines.
   [`tests/go-bite.test.sh`](../tests/go-bite.test.sh) has cases for both lines.
+- **A test that imports a package the pull request adds.** The old source has no such
+  package, so go cannot load the test there, and it writes `[setup failed]` for the
+  test's package. The gate reports the test as one that does not build, under the same
+  condition: `go build ./...` has to pass on the old source.
+
+  Every other cause of `[setup failed]` is exit 2: a dependency that go cannot load, a
+  module path that the pull request changes, an import of a package that the pull
+  request does not add. A failure of the environment must not pass a test that pins
+  nothing. So the gate counts the bite only when go and git agree:
+
+  - go's error names an import in a `_test.go` file as missing. Its words are
+    `no required module provides package <path>`, or `package <path> is not in std`
+    when the module path has no dot in its first element. An error in other words is
+    exit 2.
+  - Under the module path of the `go.mod` above the test, that path is a directory
+    that has Go source in the pull request and had none before it.
+
+  A dependency that the pull request adds to `go.mod` is not such a package. `go.mod`
+  and `go.sum` travel back with the tests, so the dependency resolves against the old
+  source as well, and the test that imports it is judged by its own result.
+
+  When the added package has a test file of its own, go writes `[build failed]`
+  instead: that file travels back, and the directory then holds a test and no source.
+  [`tests/go-bite.test.sh`](../tests/go-bite.test.sh) has a case for each of these
+  paragraphs.
 
 The verdict is **"at least one bites"**, not "all". A change that touches twenty
 test functions must not need nineteen annotations; one test that genuinely bites

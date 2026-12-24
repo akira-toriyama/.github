@@ -1221,6 +1221,400 @@ run_gate
 expect 2 "a pre-change tree that go cannot load is still an error" \
   'does not resolve' 'reports \[setup failed\]'
 
+# One cause of `[setup failed]` is evidence. A test in an existing package imports a
+# package that the pull request adds: the old source has no such directory, so go cannot
+# load the test there. It is the test for a new API again, one package further away. A
+# gate that reads every `[setup failed]` as a tree that does not resolve stops here with
+# exit 2 and suggests the trailer (t-jfc1).
+repo_new
+mkdir "$REPO/newpkg"
+cat >"$REPO/newpkg/newpkg.go" <<'EOF'
+package newpkg
+
+// Shout is new, in a package that is new.
+func Shout(name string) string { return "HI " + name }
+EOF
+cat >"$REPO/pkg/shout_test.go" <<'EOF'
+package pkg
+
+import (
+	"testing"
+
+	"example.invalid/bite/newpkg"
+)
+
+func TestGreetShouted(t *testing.T) {
+	if newpkg.Shout(Greet("a")) != "HI hi a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+grep -q 'does not resolve' <<<"$OUT" && RC=99
+expect 0 "a test that imports a package the pull request adds bites" \
+  'no required module provides package example.invalid/bite/newpkg' \
+  'pkg TestGreetShouted — bites — does not build without the change'
+
+# When the added package has a test file of its own, that file travels back and leaves a
+# directory with a test and no source. go then writes `[build failed]` for the test that
+# imports the package, and the two tests bite the same way.
+repo_new
+mkdir "$REPO/newpkg"
+cat >"$REPO/newpkg/newpkg.go" <<'EOF'
+package newpkg
+
+// Shout is new, in a package that is new.
+func Shout(name string) string { return "HI " + name }
+EOF
+cat >"$REPO/newpkg/newpkg_test.go" <<'EOF'
+package newpkg
+
+import "testing"
+
+func TestShout(t *testing.T) {
+	if Shout("a") != "HI a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+cat >"$REPO/pkg/shout_test.go" <<'EOF'
+package pkg
+
+import (
+	"testing"
+
+	"example.invalid/bite/newpkg"
+)
+
+func TestGreetShouted(t *testing.T) {
+	if newpkg.Shout(Greet("a")) != "HI hi a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+expect 0 "a test that imports an added package bites when that package has a test of its own" \
+  'example.invalid/bite/newpkg: no non-test Go files' \
+  'newpkg TestShout — bites — does not build without the change' \
+  'pkg TestGreetShouted — bites — does not build without the change'
+
+# Each package is one run, and each test keeps a verdict of its own: the packages before
+# and after the one that go cannot load are judged as they would be without it.
+repo_new
+mkdir "$REPO/alpha" "$REPO/zeta"
+cat >"$REPO/alpha/alpha.go" <<'EOF'
+package alpha
+
+// One is the shipping behaviour under test.
+func One() int { return 1 }
+EOF
+cat >"$REPO/zeta/zeta.go" <<'EOF'
+package zeta
+
+// Last is the shipping behaviour under test.
+func Last() string { return "z" }
+EOF
+commit "before, with a package on each side"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+mkdir "$REPO/newpkg"
+cat >"$REPO/newpkg/newpkg.go" <<'EOF'
+package newpkg
+
+// Shout is new, in a package that is new.
+func Shout(name string) string { return "HI " + name }
+EOF
+cat >"$REPO/zeta/zeta.go" <<'EOF'
+package zeta
+
+// Last is the shipping behaviour under test.
+func Last() string { return "zeta" }
+EOF
+cat >"$REPO/alpha/alpha_test.go" <<'EOF'
+package alpha
+
+import "testing"
+
+func TestOneVacuous(t *testing.T) {
+	if One() != 1 {
+		t.Fatal("changed")
+	}
+}
+EOF
+cat >"$REPO/pkg/shout_test.go" <<'EOF'
+package pkg_test
+
+import (
+	"testing"
+
+	"example.invalid/bite/newpkg"
+	"example.invalid/bite/pkg"
+)
+
+func TestGreetShoutedFromOutside(t *testing.T) {
+	if newpkg.Shout(pkg.Greet("a")) != "HI hi a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+cat >"$REPO/zeta/zeta_test.go" <<'EOF'
+package zeta
+
+import "testing"
+
+func TestLastFixed(t *testing.T) {
+	if Last() != "zeta" {
+		t.Fatalf("got %q", Last())
+	}
+}
+EOF
+run_gate
+expect 0 "a package that go cannot load, between two that it can, leaves each test its own verdict" \
+  'alpha TestOneVacuous — passes without the change' \
+  'pkg TestGreetShoutedFromOutside — bites — does not build without the change' \
+  'zeta TestLastFixed — bites — fails without the change'
+
+# A module path with no dot in its first element reads as a standard library path, and go
+# words the missing import differently. The added package here is the module's root.
+repo_new
+cat >"$REPO/go.mod" <<'EOF'
+module bite
+
+go 1.21
+EOF
+commit "before, as a module with no dot in its path"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+cat >"$REPO/bite.go" <<'EOF'
+package bite
+
+// Shout is new, in a package that is new.
+func Shout(name string) string { return "HI " + name }
+EOF
+cat >"$REPO/pkg/shout_test.go" <<'EOF'
+package pkg
+
+import (
+	"testing"
+
+	"bite"
+)
+
+func TestGreetShoutedByTheRoot(t *testing.T) {
+	if bite.Shout(Greet("a")) != "HI hi a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+expect 0 "a test that imports an added package bites under a module path with no dot" \
+  'package bite is not in ' \
+  'pkg TestGreetShoutedByTheRoot — bites — does not build without the change'
+
+# The import path is read under the module that holds the test, which need not be at the
+# root of the repository.
+repo_new
+mkdir -p "$REPO/tool/cmd"
+cat >"$REPO/tool/go.mod" <<'EOF'
+module example.invalid/tool
+
+go 1.21
+EOF
+cat >"$REPO/tool/cmd/cmd.go" <<'EOF'
+package cmd
+
+// Name is the shipping behaviour under test.
+func Name() string { return "tool" }
+EOF
+commit "before, with a module below the root"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+mkdir "$REPO/tool/newpkg"
+cat >"$REPO/tool/newpkg/newpkg.go" <<'EOF'
+package newpkg
+
+// Shout is new, in a package that is new.
+func Shout(name string) string { return "HI " + name }
+EOF
+cat >"$REPO/tool/cmd/cmd_test.go" <<'EOF'
+package cmd
+
+import (
+	"testing"
+
+	"example.invalid/tool/newpkg"
+)
+
+func TestNameShouted(t *testing.T) {
+	if newpkg.Shout(Name()) != "HI tool" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+expect 0 "a test that imports an added package bites in a module below the root" \
+  'tool/cmd TestNameShouted — bites — does not build without the change'
+
+# go's words alone are not evidence: a mistyped import reads the same. The pull request
+# has to add the package, which git shows and this one does not.
+repo_new
+cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+cat >"$REPO/pkg/nowhere_test.go" <<'EOF'
+package pkg
+
+import (
+	"testing"
+
+	"example.invalid/bite/nowhere"
+)
+
+func TestGreetWithAPackageThatNobodyAdds(t *testing.T) {
+	if nowhere.Shout(Greet("a")) != "HI hi a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+expect 2 "a test that imports a package the pull request does not add is still an error" \
+  'no required module provides package example.invalid/bite/nowhere' \
+  'does not resolve' 'not for a test that imports a package this pull request adds'
+
+# A dependency that go cannot load is a failure of the environment, and the test that
+# imports it has shown nothing. Here go.mod requires a module that go.sum does not hold,
+# which is where a download that failed leaves the tree.
+repo_new
+cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+cat >>"$REPO/go.mod" <<'EOF'
+
+require example.invalid/dep v1.0.0
+EOF
+cat >"$REPO/pkg/dep_test.go" <<'EOF'
+package pkg
+
+import (
+	"testing"
+
+	"example.invalid/dep"
+)
+
+func TestGreetWithADependencyThatIsNotThere(t *testing.T) {
+	if dep.Shout(Greet("a")) != "HI hi a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+GOPROXY=off run_gate
+expect 2 "a test whose dependency go cannot load is still an error" \
+  'example.invalid/dep' 'does not resolve' 'reports \[setup failed\]'
+
+# A dependency that the pull request adds to go.mod resolves against the old source too,
+# because go.mod travels back with the tests. The test that imports it is judged by its
+# own result, and this one pins nothing. The module stands outside the repository, as a
+# downloaded one does.
+repo_new
+DEP="$(mktemp -d "${TMPDIR:-/tmp}/go-bite-test-dep.XXXXXX")" || exit 1
+cat >"$DEP/go.mod" <<'EOF'
+module example.invalid/dep
+
+go 1.21
+EOF
+cat >"$DEP/dep.go" <<'EOF'
+package dep
+
+// Shout stands for a library that the pull request starts to use.
+func Shout(name string) string { return "HI " + name }
+EOF
+cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+cat >>"$REPO/go.mod" <<EOF
+
+require example.invalid/dep v0.0.0
+
+replace example.invalid/dep => $DEP
+EOF
+cat >"$REPO/pkg/dep_test.go" <<'EOF'
+package pkg
+
+import (
+	"testing"
+
+	"example.invalid/dep"
+)
+
+func TestGreetVacuousWithANewDependency(t *testing.T) {
+	if dep.Shout(Greet("a")) != "HI hi a" {
+		t.Fatal("changed")
+	}
+}
+EOF
+run_gate
+rm -rf "$DEP"
+expect 1 "a test that imports a dependency the pull request adds to go.mod is judged by its own result" \
+  'TestGreetVacuousWithANewDependency — passes without the change'
+
+# The added package does not excuse a pre-change tree that is broken on its own. The same
+# `go build ./...` stands behind this bite as behind a test that does not build.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hi " + first([]string{name})
+}
+
+func first[T any](xs []T) T { return xs[0] }
+EOF
+commit "generics before"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+cat >"$REPO/go.mod" <<'EOF'
+module example.invalid/bite
+
+go 1.17
+EOF
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hi " + name
+}
+EOF
+mkdir "$REPO/newpkg"
+cat >"$REPO/newpkg/newpkg.go" <<'EOF'
+package newpkg
+
+// Shout is new, in a package that is new.
+func Shout(name string) string { return "HI " + name }
+EOF
+cat >"$REPO/pkg/shout_test.go" <<'EOF'
+package pkg
+
+import (
+	"testing"
+
+	"example.invalid/bite/newpkg"
+)
+
+func TestGreetShoutedBesideALanguageDowngrade(t *testing.T) {
+	if newpkg.Shout(Greet("a")) != "HI hi a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+expect 2 "a test that imports an added package is not a bite when the pre-change tree does not compile on its own" \
+  'no required module provides package example.invalid/bite/newpkg' \
+  'does not compile on its own'
+
 # A build constraint that leaves the test out is still named as the usual cause.
 repo_new
 cat >>"$REPO/pkg/pkg.go" <<'EOF'
