@@ -30,8 +30,8 @@
   ある）ので、正本の `fleet/task-lane.yml` がこのファイルに同期されることはない。このファイルの caller の本体 —
   furrow の pin、`on` / `permissions` / `secrets` — を、`fleet/task-lane.yml` と同一に保つ。違うのは、先頭の由来の
   コメントだけ。furrow の pin は**両方**で上げる。
-  `.github/workflows/self-commit-lint.yml` が、2 つ目のそうした双子である: その glyph の pin は、
-  `fleet/commit-lint.yml` と一緒に動かす。hub の Vale の設定（`.vale.ini`、`.github/vale/Fleet/*.yml`、共有の語の
+  `.github/workflows/self-commit-lint.yml` が、2 つ目のそうした双子である: その glyph の pin と
+  `on:` は、`fleet/commit-lint.yml` と一緒に動かす。hub の Vale の設定（`.vale.ini`、`.github/vale/Fleet/*.yml`、共有の語の
   一覧）と textlint の設定（`.github/textlint.yml`）が 3 つ目で、どのファイルも、対応する `fleet/vale*` と
   `fleet/textlint-config.yml` の正本とバイト単位で同一である。この 3 つすべてと、
   furrow の pin の、散らばった 3 つの呼び出し箇所は、今は

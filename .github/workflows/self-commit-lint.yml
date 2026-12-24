@@ -5,9 +5,10 @@ name: self commit-lint
 # the hub), so the canonical caller `fleet/commit-lint.yml` never syncs onto it.
 # Keep the glyph pin below AND the `on:` block in LOCKSTEP with
 # fleet/commit-lint.yml — when you change the canonical, change this one in the
-# same PR. The pin held; the `on:` block did not: t-m1dk gave the canonical its
-# push arm and `edited` type and named only fleet/commit-lint.yml, so for a
-# month the hub was the one repo whose direct pushes to main went unlinted.
+# same PR; tests/fleet-manifest.test.sh checks both. Before it checked the `on:`
+# block, that block drifted: t-m1dk gave the canonical its push arm and `edited`
+# type and named only fleet/commit-lint.yml, so for a month the hub was the one
+# repo whose direct pushes to main went unlinted.
 #
 # The job id stays `commit-lint` (not the fleet stub's `lint`) on purpose: main's
 # required status check is the context "commit-lint / lint", and renaming the
@@ -22,9 +23,11 @@ on:
   # The push arm, in lockstep with fleet/commit-lint.yml: the same
   # merge-candidate rules over a direct push to main, annotate-only (main's
   # history is immutable, so a red nobody can fix is noise). The reusable
-  # self-guards the edges.
+  # self-guards the edges. The hub has no `.furrow/`; the path filter is here
+  # only to keep the two `on:` blocks the same.
   push:
     branches: [main]
+    paths-ignore: ['.furrow/**']
 
 # Cap the token the caller hands the reusable, but grant everything it needs:
 # a reusable can only downgrade the caller's token, never raise it. Without this
