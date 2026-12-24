@@ -15,6 +15,10 @@
 #   - a small fix after which git no longer pairs a file as a rename, and a
 #     rename alone, do not count the whole file as changed since the review,
 #     and more than the threshold of changed lines beside either one fails;
+#   - a file that is deleted at the review and back at the head, or the other
+#     way round, counts the lines it holds where it exists and not its base
+#     lines twice, and the lines that another file loses as it is renamed onto
+#     the deleted file's path still count;
 #   - a blank line added to a reviewed file does not make its tab-indented
 #     lines count as changed, as the comm of ubuntu-26.04 did;
 #   - a record is read only from github-actions[bot]'s comment, and a label
@@ -382,6 +386,58 @@ for ((i = 1; i <= 11; i++)); do echo "extra line $i"; done >>"$repo/moved.txt"
 commit "add eleven lines" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "and with 11 added lines they are 13, which fail" 1 "FAIL re-review — 13 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# --- a file deleted at one of the two commits -----------------------------------
+# The review saw base.txt go, all 40 lines. What the file holds after that is
+# what changed since: the line that is new, and each of its own lines that is
+# back.
+fresh; g rm -q base.txt; reviewed_at="$(commit "delete base.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+echo "one line" >"$repo/base.txt"; commit "put one line at the path" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "one line put at the path of a file whose deletion was reviewed is 1 line changed since, not the 40 deleted lines twice" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 1 lines changed since" "$PATCH_COMMENT"
+lines base.txt 1 10; echo "one line" >>"$repo/base.txt"; commit "put ten of its lines back" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and with ten of the file's own lines back they are 11, which fail" 1 "FAIL re-review — 11 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# The other way round: the review saw the file cut down, and then it goes.
+fresh; lines base.txt 1 5; reviewed_at="$(commit "keep five lines")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g rm -q base.txt; commit "delete the file" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "deleting a file that the review saw cut to 5 lines is 5 lines changed since" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 5 lines changed since" "$PATCH_COMMENT"
+fresh; lines base.txt 1 11; reviewed_at="$(commit "keep eleven lines")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g rm -q base.txt; commit "delete the file" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and deleting one cut to 11 lines is 11, which fail" 1 "FAIL re-review — 11 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# A file renamed onto the deleted file's path is another file. git prints the
+# lines it loses on the way under that path, and here they read like the
+# deleted file's own: kept.txt starts with a copy of gone.txt. Printing the
+# deleted file's lines under the same key and no more (`--src-prefix=b/`)
+# counts 0 here.
+fresh
+lines gone.txt 1 30
+{ cat "$repo/gone.txt"; for ((i = 1; i <= 60; i++)); do echo "kept.txt line $i"; done; } >"$repo/kept.txt"
+commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD; g branch -q -f main HEAD
+g rm -q gone.txt; reviewed_at="$(commit "delete gone.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g switch -q main; g rm -q gone.txt; commit "main deletes gone.txt too" >/dev/null
+g update-ref refs/remotes/origin/main HEAD; g switch -q wo/topic
+g merge -q --no-edit main
+g mv kept.txt gone.txt
+for ((i = 1; i <= 60; i++)); do echo "kept.txt line $i"; done >"$repo/gone.txt"
+commit "rename kept.txt onto the path, without its first 30 lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+if [ "$(renames HEAD)" = "1" ]; then
+  expect "30 lines that a file loses as it is renamed onto the path of a deleted file count, though the deleted file had the same lines" 1 \
+    "FAIL re-review — 60 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+else
+  bad "the fixture's kept.txt should be a rename onto gone.txt at the head"
+fi
 
 # --- a history rewritten after the review -------------------------------------
 fresh; lines a.txt 1 30; commit thirty >/dev/null
