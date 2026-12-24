@@ -76,6 +76,15 @@ else:
   dependency bump, a moved package) and a vacuous test would ride that build failure
   to green. That case is exit 2, never a bite.
 
+  The gate takes the build failure from the line that go itself writes for the
+  package, `FAIL <import path> [build failed]`, and only from a run that started no
+  test binary: the run failed, and no line has the control character. After a test
+  binary that fails, go puts that character before its own closing `FAIL` line, so a
+  test binary cannot leave it out. The gate reads go's `[setup failed]` line, which is
+  exit 2, the same way. A test that prints either line is judged by its own result.
+  The tests of a tool that reads go's logs print such lines.
+  [`tests/go-bite.test.sh`](../tests/go-bite.test.sh) has cases for both lines.
+
 The verdict is **"at least one bites"**, not "all". A change that touches twenty
 test functions must not need nineteen annotations; one test that genuinely bites
 makes the pull request's claim checkable. The per-test table in the job summary
