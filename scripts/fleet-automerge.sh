@@ -29,8 +29,8 @@
 # GitHub performs once the branch protection is satisfied; on a branch with no
 # protection GitHub refuses to arm at all, so an unprotected repo is skipped and
 # counted, never merged blind. The two refusals classified below are measured
-# text, not guessed (fleet-test #1 for the first, glyph-livefire #101 for the
-# second, both `gh pr merge --auto --squash`):
+# text, not guessed (a private repo's pull for the first, glyph-livefire #101
+# for the second, both `gh pr merge --auto --squash`):
 #   GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)
 #   GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)
 # A pull request whose checks already pass is merged on the spot by gh (that is

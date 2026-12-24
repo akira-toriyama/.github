@@ -7,9 +7,9 @@
 # go-toolchain-bump's `(go1.N.P -> go1.N.Q)` title,
 # fleet-sync's sync / prune titles, and dependabot's `updated-dependencies:`
 # trailer as it appears on prq#44 (one patch), study-engine#18 (a group of
-# four), fleet-test#3 (actions/checkout 5 -> 7) and dotfiles#393 (a SHA-pinned
-# action, which carries NO update-type). The property that matters most is
-# fail-closed: everything the script cannot read as a tier is `hold`.
+# four), a private repo's pull (actions/checkout 5 -> 7) and dotfiles#393 (a
+# SHA-pinned action, which carries NO update-type). The property that matters
+# most is fail-closed: everything the script cannot read as a tier is `hold`.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

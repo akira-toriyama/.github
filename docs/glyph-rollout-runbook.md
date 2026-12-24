@@ -369,8 +369,8 @@ that takes away something another repo or a user can reference carries `!`):
 
 `glyph-livefire` dropped its v1-acceptance window on 2026-09-25 (glyph-livefire #94),
 so both halves fire there exactly as shown; before that the sigil-less half
-only warned there, and a windowless repo (`glyph-monorepo-livefire`,
-`zmk-hid-host`) was needed for the FAIL half.
+only warned there, and a windowless repo (`glyph-monorepo-livefire`)
+was needed for the FAIL half.
 
 Close the PR without merging.
 

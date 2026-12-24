@@ -6,7 +6,7 @@ configuration described under [The configuration](#the-configuration), and the
 hub lints itself with its own copies (`self-vale.yml`). A few repos wait for it
 (see [Distribution](#distribution)).
 Japanese has [its own section](#japanese-textlint) below: textlint checks the
-documents written for Claude, and the Markdown of claude-memory.
+documents written for Claude, and the Markdown of one private repository.
 
 ## The decisions
 
@@ -106,8 +106,8 @@ another date:
   checks every part of an identifier, every acronym and every commit hash, and
   it raised the unknown words from 1,195 to 1,627.
 - **A license file is skipped.** Two vendored licenses (sill's SimpleIcons and
-  the crypto library zmk-hid-host vendors) held a sentence of more than 100
-  words, and their text is not the repository's to rewrite.
+  one in a private repository) held a sentence of more than 100 words, and
+  their text is not the repository's to rewrite.
 - **The documents for Claude are skipped by name** (2026-12-17, t-z745). In
   `IgnoredPaths`, a name with no slash matches at any depth, and a folder
   takes every file under it. Vale skips such a path even when the command
@@ -117,8 +117,8 @@ another date:
   The names took 40 files in 26 repositories out of the run and no other
   file: 26 `CLAUDE.md`
   files, 11 files under dotfiles' `chezmoi/private_dot_claude`, and 3 under
-  resume's `.claude`. They removed 68 findings, all in the `CLAUDE.md` of a
-  held repository: 33 sentences over 100 words (zmk-vfx-lantern 18, canon 9,
+  a private repository's `.claude`. They removed 68 findings, all in the
+  `CLAUDE.md` of a held repository: 33 sentences over 100 words (zmk-vfx-lantern 18, canon 9,
   zmk-vfx-beacon 6) and 35 unknown words. The other 31 repositories had no
   finding before or after.
 - **A worked example loses Vale on its `CLAUDE.md`.** An example repository
@@ -128,8 +128,8 @@ another date:
   manages.
 - **Front matter must be valid YAML.** Vale stops with exit 2 on a file whose
   front matter does not parse, and then reports nothing for any file in the
-  run. One file in claude-memory did this, a `description` that starts with a
-  backtick.
+  run. One file in a private repository did this, a `description` that starts
+  with a backtick.
 
 ## Measurements (2026-12-15)
 
@@ -183,7 +183,7 @@ are the files that decision 2 keeps out of Vale: every `CLAUDE.md`, every
 `.claude` folder, and `chezmoi/private_dot_claude` in dotfiles. The
 [language rule in dotfiles](https://github.com/akira-toriyama/dotfiles/blob/main/chezmoi/private_dot_claude/rules/language.md)
 makes them Japanese. It replaces the decision of 2026-12-15 (t-6ag3) that kept
-textlint to claude-memory.
+textlint to one private repository.
 
 | File | What it holds |
 |---|---|
@@ -196,24 +196,25 @@ fleet-sync writes both files into every repo whose root has a `CLAUDE.md`, and
 the daily run adds a repo that gains one. The three repos that wait for Vale
 have them, because their English `CLAUDE.md` has no finding.
 
-claude-memory has no root `CLAUDE.md`, so it keeps both files by hand. Its
-caller passes `files: '*.md'`, which is all of its committed Markdown. A change
-to the rules here is copied to its `.github/textlint.yml` by hand.
+The private repository of t-6ag3 has no root `CLAUDE.md`, so it keeps both files
+by hand. Its caller passes `files: '*.md'`, which is all of its committed
+Markdown. A change to the rules here is copied to its `.github/textlint.yml` by
+hand.
 
-- **Why the config is not a root `.textlintrc.yml`.** resume lints its YAML
-  data with a `.textlintrc.yml` of its own, with other rules and a plugin.
+- **Why the config is not a root `.textlintrc.yml`.** One private repository
+  lints its YAML data with a `.textlintrc.yml` of its own, with other rules and
+  a plugin.
 - **What counts as Japanese.** A sentence with hiragana and with 、 or 。,
   once 「…」 and 『…』 quotations are removed (`sentence-length`'s
   `skipPatterns`). Without that test, 70 of the 79 sentences over 200
-  characters in claude-memory, life-plan and resume were English (2026-12-15),
+  characters in three private repositories were English (2026-12-15),
   and English sentence length is Vale's (decision 1). A Japanese bullet with
   neither 、 nor 。 is therefore not checked for length. An English
   `CLAUDE.md`, which a worked example keeps, passes.
 - **Rules.** `preset-ja-technical-writing` with 200 characters as the sentence
-  limit, plus the eleven rules that found nothing in claude-memory:
-  `ja-no-abusage`,
-  `ja-no-redundant-expression`, `ja-unnatural-alphabet`,
-  `no-double-negative-ja`, `no-doubled-conjunction`,
+  limit, plus the eleven rules that found nothing in the private
+  repository of t-6ag3: `ja-no-abusage`, `ja-no-redundant-expression`,
+  `ja-unnatural-alphabet`, `no-double-negative-ja`, `no-doubled-conjunction`,
   `no-doubled-conjunctive-particle-ga`, `no-dropping-the-ra`,
   `no-hankaku-kana`, `no-invalid-control-character`, `no-nfd` and
   `no-zero-width-spaces`. The preset's other rules are off. On a sample they
@@ -228,9 +229,9 @@ to the rules here is copied to its `.github/textlint.yml` by hand.
   rest of the Markdown, except 42 sentences over 200 characters in design
   notes under sill's `docs/superpowers`. The language rule makes `docs/*.md`
   English.
-- **Vale reads the Markdown of claude-memory too** (decision 9). It flags only
-  the English words in it: it flags no Japanese word and checks the length of
-  no Japanese sentence (see Measurements).
+- **Vale reads the Markdown of the private repository of t-6ag3 too** (decision
+  9). It flags only the English words in it: it flags no Japanese word and
+  checks the length of no Japanese sentence (see Measurements).
 
 ### Running it
 

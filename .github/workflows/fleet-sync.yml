@@ -53,7 +53,7 @@ on:
   # lands it, not on the next timer tick (t-7t07). push events carry no inputs,
   # so DRY_RUN is empty -> the apply branch below runs with DRY=false against
   # every target. Keep the paths filter narrow: the apply writes nothing under
-  # fleet/, so it cannot re-trigger itself (measured on the fleet-test rig,
+  # fleet/, so it cannot re-trigger itself (measured on a private rig,
   # runs 34989154825 -> 34989278079, no third run).
   push:
     branches: [main]

@@ -145,6 +145,9 @@ A behaviour claim in a committed document is either measured or absent:
   (preferred — e.g. glyph's `internal/markdown` package doc names the GitHub
   rendering probes in `markdown_test.go`, and its doctor checks cite
   DESIGN §7), or the command/run that observed it, with the date.
+- In a public repository, do not name a private one, the task board aside:
+  cite the run's number and date, and write "a private repository". The same
+  holds for a commit message and a pull request.
 
 That is the whole rule. Vocabulary bans and lint mechanization were
 considered and rejected: they only ever catch yesterday's wrong sentence.
