@@ -1082,6 +1082,145 @@ run_gate
 expect 0 "a test that ends the binary after an open line still bites" \
   'TestGreetPanicsWithProgress — bites — ends the test binary without the change'
 
+# go itself writes `FAIL<TAB><import path> [build failed]` for a package that it cannot
+# compile, and `[setup failed]` for one that it cannot load. A test can print the same
+# line, and the tests of a tool that reads go's logs do. Such a test ran, so its package
+# was built, and its own result is the verdict. A gate that searches the whole output for
+# the words reads the first line as a build failure, which makes a test that pins nothing
+# a bite, and the second as a tree that does not resolve, which is exit 2.
+for word in build setup; do
+  repo_new
+  cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+  cat >"$REPO/pkg/golog_test.go" <<EOF
+package pkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestGreetVacuousWithAGoLog(t *testing.T) {
+	fmt.Println("FAIL\texample.invalid/bite/pkg [$word failed]")
+	t.Log("FAIL\texample.invalid/bite/pkg [$word failed]")
+	if Greet("a") != "hi a" {
+		t.Fatal("changed")
+	}
+}
+EOF
+  run_gate
+  expect 1 "a test that passes and prints go's [$word failed] line pins nothing" \
+    'TestGreetVacuousWithAGoLog — passes without the change'
+
+  repo_new
+  cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello " + name
+}
+EOF
+  cat >"$REPO/pkg/golog_test.go" <<EOF
+package pkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestGreetFixedWithAGoLog(t *testing.T) {
+	fmt.Println("FAIL\texample.invalid/bite/pkg [$word failed]")
+	if Greet("a") != "hello a" {
+		t.Fatal("FAIL\texample.invalid/bite/pkg [$word failed]")
+	}
+}
+EOF
+  run_gate
+  expect 0 "a test that fails and prints go's [$word failed] line bites by its own result" \
+    'TestGreetFixedWithAGoLog — bites — fails without the change'
+done
+
+# A test binary can also print that line and exit before its first test. No `=== RUN` line
+# shows that it ran, but go does: after a test binary that fails, go puts the test2json
+# mark before its own closing `FAIL` line, and after one that exits with 0, `go test` exits
+# with 0. So this is not a build failure, and it is not a bite either, because no selected
+# test has a result.
+for status in 1 0; do
+  repo_new
+  cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+  cat >"$REPO/pkg/golog_test.go" <<EOF
+package pkg
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	fmt.Println("FAIL\texample.invalid/bite/pkg [build failed]")
+	os.Exit($status)
+}
+
+func TestGreetVacuousBehindATestMain(t *testing.T) {}
+EOF
+  run_gate
+  grep -q 'does not build' <<<"$OUT" && RC=99
+  expect 2 "a test binary that prints go's [build failed] line and exits with $status before its first test is not a build failure" \
+    '::error::go-bite: .*TestGreetVacuousBehindATestMain.* cannot judge it'
+done
+
+# The line that go itself writes still counts. Here the pull request renames the module,
+# so the old source, under the go.mod that travels back with the tests, imports a package
+# that no module provides.
+repo_new
+mkdir "$REPO/pkgz"
+cat >"$REPO/pkgz/pkgz.go" <<'EOF'
+package pkgz
+
+import "example.invalid/bite/pkg"
+
+// Welcome is the shipping behaviour under test.
+func Welcome(name string) string { return pkg.Greet(name) + "!" }
+EOF
+commit "before the module is renamed"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+cat >"$REPO/go.mod" <<'EOF'
+module example.invalid/renamed
+
+go 1.21
+EOF
+cat >"$REPO/pkgz/pkgz.go" <<'EOF'
+package pkgz
+
+import "example.invalid/renamed/pkg"
+
+// Welcome is the shipping behaviour under test.
+func Welcome(name string) string { return pkg.Greet(name) + "!" }
+EOF
+cat >"$REPO/pkgz/pkgz_test.go" <<'EOF'
+package pkgz
+
+import "testing"
+
+func TestWelcomeVacuousBesideARename(t *testing.T) {
+	if Welcome("a") != "hi a!" {
+		t.Fatal("changed")
+	}
+}
+EOF
+run_gate
+expect 2 "a pre-change tree that go cannot load is still an error" \
+  'does not resolve' 'reports \[setup failed\]'
+
 # A build constraint that leaves the test out is still named as the usual cause.
 repo_new
 cat >>"$REPO/pkg/pkg.go" <<'EOF'

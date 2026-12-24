@@ -474,6 +474,22 @@ running() {
     END { for (name in on) if (name !~ /\//) print name }' "$1"
 }
 
+# go_reports <build|setup> <exit code> <file> — whether go itself wrote
+# `FAIL<TAB><import path> [build failed]` (or `[setup failed]`) in that run. The words in
+# the output do not show it: a test can print them, and the tests of a tool that reads
+# go's logs do. go writes the line for a package that it cannot compile or cannot load,
+# and it starts no test binary for such a package. So the line counts only when no test
+# binary ran: `go test` failed, and no line has the mark. A test binary that ran cannot
+# produce such output, because go puts the mark before its own closing `FAIL` line after a
+# test binary that fails (cmd/go/internal/test/test.go, from Go 1.20 on).
+# tests/go-bite.test.sh has a case for a test that prints the line, and one for a test
+# binary that prints it and exits before its first test.
+tab=$'\t'
+go_reports() {
+  [ "$2" -ne 0 ] && ! grep -qF "$mark" "$3" \
+    && grep -q "^FAIL${tab}[^${tab} ]* \[$1 failed\]\$" "$3"
+}
+
 # Each run that hangs lasts for the whole `-timeout`, and go-bite.yml stops the job after
 # 20 minutes. After this many of them, in all packages together, the tests that still have
 # no result are reported as not judged. The verdict does not need them: a hang is a bite.
@@ -529,17 +545,16 @@ while IFS= read -r dir; do
     LC_ALL=C tr -d '\016\017\026' <"$work/out.txt"
     printf '::endgroup::\n'
 
-    case "$out" in
-      *'[setup failed]'*)
-        die "the pre-change tree does not resolve (\`$dir\` reports [setup failed]) — go-bite cannot judge this pull request. If the change legitimately reshapes the module graph, waive it with a \`Bite-exempt: <reason>\` trailer on every commit. $if_pushed" ;;
-    esac
+    if go_reports setup "$rc" "$work/out.txt"; then
+      die "the pre-change tree does not resolve (\`$dir\` reports [setup failed]) — go-bite cannot judge this pull request. If the change legitimately reshapes the module graph, waive it with a \`Bite-exempt: <reason>\` trailer on every commit. $if_pushed"
+    fi
 
     # A test that cannot be compiled against the old source could not have passed
     # there — but only if the old SOURCE still compiles. `go build ./...` excludes
     # _test.go, which is exactly the discriminator: if it fails too, this pull request
     # broke the old tree (a dependency bump, a moved package) and the build failure is
     # an artefact of the gate rather than evidence about the tests.
-    if grep -q '\[build failed\]' "$work/out.txt"; then
+    if go_reports build "$rc" "$work/out.txt"; then
       if (cd "$tree/$root" && go build ./... >"$work/build.log" 2>&1); then
         while IFS= read -r name; do record "$dir" "$name" 'bites — does not build without the change'; done <<<"$pending"
         continue 2
