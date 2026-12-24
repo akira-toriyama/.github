@@ -15,6 +15,11 @@
 #   - a small fix after which git no longer pairs a file as a rename, and a
 #     rename alone, do not count the whole file as changed since the review,
 #     and more than the threshold of changed lines beside either one fails;
+#   - a path that holds one renamed file at the review and another file at the
+#     head counts both files in full, though `-M` prints the same lines for
+#     the path at both commits: another file renamed there, a rename undone
+#     with lines left there, and a file renamed onto lines that the review saw
+#     added there. A rename undone with nothing left there stays paired;
 #   - a file that is deleted at the review and back at the head, or the other
 #     way round, counts the lines it holds where it exists and not its base
 #     lines twice, and the lines that another file loses as it is renamed onto
@@ -386,6 +391,106 @@ for ((i = 1; i <= 11; i++)); do echo "extra line $i"; done >>"$repo/moved.txt"
 commit "add eleven lines" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "and with 11 added lines they are 13, which fail" 1 "FAIL re-review — 13 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# --- a rename that the other commit contradicts ---------------------------------
+# A file that is renamed and not changed adds no line to a `-M` diff, and one
+# that is renamed and changed adds the lines that differ. So in each case here
+# that fails, `-M` prints the same lines at the two commits, though new.txt is
+# made out of another file at the head. The case checks that count of 0 beside
+# the count that taking the rename apart gives.
+#
+# olds — fresh, with old1.txt and old2.txt, 40 lines each, and gone.txt, 30
+# lines, in the base branch too
+olds() {
+  fresh; lines old1.txt 1 40; lines old2.txt 1 40; lines gone.txt 1 30
+  commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD; g branch -q -f main HEAD
+}
+# extra <file> <count> — <count> more lines at the end of <file>
+extra() {
+  local i
+  for ((i = 1; i <= $2; i++)); do echo "extra line $i"; done >>"$repo/$1"
+}
+# main_deletes <file> — origin/main deletes the file, and the branch merges it in
+main_deletes() {
+  g switch -q main; g rm -q "$1"; commit "main deletes $1" >/dev/null
+  g update-ref refs/remotes/origin/main HEAD; g switch -q wo/topic
+  g merge -q --no-edit main
+}
+# apart <count> <count with every rename paired> — the gate's line when taking
+# the contradicted renames apart gives the count
+apart() { echo "$1 lines changed since \\($2 with every rename paired, $1 with the contradicted ones taken apart"; }
+
+olds; lines a.txt 1 30; g mv old1.txt new.txt; reviewed_at="$(commit "old1.txt becomes new.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g mv new.txt old1.txt; g mv old2.txt new.txt; commit "old2.txt becomes new.txt instead" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "another file renamed to the path that the review saw a rename to counts both files, though neither rename changes a line" 1 \
+  "$(apart 160 0)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+olds; lines a.txt 1 30; g mv old1.txt new.txt; extra new.txt 2; reviewed_at="$(commit "old1.txt becomes new.txt, with two lines")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g mv new.txt old1.txt; lines old1.txt 1 40; g mv old2.txt new.txt; extra new.txt 2
+commit "old2.txt becomes new.txt instead, with the same two lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and so it does when both renames add the same two lines" 1 \
+  "$(apart 160 0)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+olds; lines a.txt 1 30; g mv old1.txt new.txt; extra new.txt 12; reviewed_at="$(commit "old1.txt becomes new.txt, with twelve lines")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+lines old1.txt 1 40; : >"$repo/new.txt"; extra new.txt 12; commit "undo the rename, and leave the twelve lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "a rename undone, with the lines it added left at the new path, counts the file under both names" 1 \
+  "$(apart 80 0)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# The other way round: the review saw twelve lines added at new.txt, and the
+# head renames old1.txt onto them.
+olds; lines a.txt 1 30; extra new.txt 12; reviewed_at="$(commit "twelve lines at new.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g mv -f old1.txt new.txt; extra new.txt 12; commit "old1.txt becomes new.txt, and keeps the twelve lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "a file renamed onto lines that the review saw added at the path counts under both names too" 1 \
+  "$(apart 80 0)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# No file at the new path contradicts nothing.
+olds; lines a.txt 1 30; g mv old1.txt new.txt; extra new.txt 2; reviewed_at="$(commit "old1.txt becomes new.txt, with two lines")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g mv new.txt old1.txt; lines old1.txt 1 40; commit "undo the rename" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "a rename undone with nothing left at the new path stays paired: the two lines it had added are what changed" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 2 lines changed since" "$PATCH_COMMENT"
+
+# The first and the third case again, in a pull request that also deletes
+# gone.txt, after the base branch deletes gone.txt too and is merged in. The 30
+# lines of gone.txt count then (Limits in docs/review-gate.md), and a count that
+# leaves them out must still fail these two.
+olds; lines a.txt 1 30; g rm -q gone.txt; g mv old1.txt new.txt; reviewed_at="$(commit "old1.txt becomes new.txt, gone.txt goes")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+main_deletes gone.txt
+g mv new.txt old1.txt; g mv old2.txt new.txt; commit "old2.txt becomes new.txt instead" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "another file renamed to the path still counts after the base branch is merged in" 1 \
+  "$(apart 190 30)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+olds; lines a.txt 1 30; g rm -q gone.txt; g mv old1.txt new.txt; extra new.txt 12
+reviewed_at="$(commit "old1.txt becomes new.txt, with twelve lines, gone.txt goes")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+main_deletes gone.txt
+lines old1.txt 1 40; : >"$repo/new.txt"; extra new.txt 12; commit "undo the rename, and leave the twelve lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and so does a rename undone with its added lines left at the new path" 1 \
+  "$(apart 110 30)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# In a patch git ends the path of a file whose name holds a space with a tab,
+# and quotes a path that holds a quote. The lines of a rename are taken by the
+# paths of the list of files, where git does the second and not the first.
+fresh; lines "old one.txt" 1 40; lines 'old "two".txt' 1 40
+commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD
+lines a.txt 1 30; g mv "old one.txt" "new name.txt"; reviewed_at="$(commit "the first becomes new name.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g mv "new name.txt" "old one.txt"; g mv 'old "two".txt' "new name.txt"; commit "the second becomes new name.txt instead" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "a rename is taken apart whatever its paths hold: a space, which git ends with a tab in a patch, and a quote, which it quotes" 1 \
+  "$(apart 160 0)" "$DELETE_LABEL|$PATCH_COMMENT"
 
 # --- a file deleted at one of the two commits -----------------------------------
 # The review saw base.txt go, all 40 lines. What the file holds after that is

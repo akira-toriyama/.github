@@ -53,6 +53,26 @@
 # `--no-renames` compares a path with the same base text at both commits, so
 # where it is the smaller it has left out no changed line but a moved one.
 #
+# A RENAME THAT THE OTHER COMMIT CONTRADICTS. `-M` prints a renamed file's
+# lines against the file it was renamed from, and no line for what the two
+# share: none at all for a file that is renamed and not changed. So two
+# commits that made the file at one path out of different files can print the
+# same lines for it. A commit contradicts a rename of the other commit when
+# its diff holds a file at the rename's new path that is not the same rename:
+# another file renamed there, or a file added or changed there. A pull request
+# leaves that when it renames another file to the path after the review, and
+# when it undoes a rename and keeps lines at the new path. So does a base
+# branch that makes the same rename and is merged in: the file is then one
+# that the pull request changes, and both files count (Limits in
+# docs/review-gate.md).
+# The `-M` count is taken a second time with each contradicted rename taken
+# apart, into the deleted file and the added file that `--no-renames` prints
+# for its two paths. The larger of the two is the `-M` count: a rename is taken
+# apart to add the lines that its pairing hid, and never to take lines off
+# the count (docs/review-gate.md).
+# A commit with no file at the new path contradicts nothing. The file was
+# renamed after the review, or the rename was undone, and it stays paired.
+#
 # THE PATH OF A LINE. A + line is kept with the path of the file that holds
 # it. A - line is kept with the path of the file that lost it, and that is one
 # path whether the file stays there or the pull request deletes it: deleting a
@@ -151,27 +171,73 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-gate.XXXXXX")" \
   || die "cannot create a work directory — nothing was judged and nothing was written"
 trap 'rm -rf "$tmp"' EXIT
 
+# pr_diff <commit> <git diff option>… — `git diff` of the pull request at
+# <commit>: from the merge base of <commit> and the base branch to <commit>
+pr_diff() {
+  local commit="$1" mb
+  shift
+  mb="$(git -C "$dir" merge-base "$base" "$commit")" || return 1
+  git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$@" "$mb" "$commit" --
+}
+
 # pr_lines <commit> <-M | --no-renames> — the pull request's changed lines at
 # <commit>, one "<path>\t<+ or -><text>" each, and
 # "<old path>\t<new path>\t-<text>" for a line that a renamed file lost (see
 # THE PATH OF A LINE). A file header is read only before the file's first hunk
 # and content only after it, so a removed `-- x` (printed `--- x`) is content
 # and never a header. git prints both paths of a file with one prefix, so the
-# two are equal strings for a file that stays, however git quotes them.
+# two are equal strings for a file that stays, however git quotes them. It
+# ends a path that holds a space with a tab, which is dropped: no path here
+# holds a tab, and each reads as pr_files prints it.
 pr_lines() {
-  local mb
-  mb="$(git -C "$dir" merge-base "$base" "$1")" || return 1
-  git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$2" -U0 \
-    --src-prefix=b/ --dst-prefix=b/ "$mb" "$1" -- \
+  pr_diff "$1" "$2" -U0 --src-prefix=b/ --dst-prefix=b/ \
     | LC_ALL=C awk '
         /^diff --git / { hunk = 0; old = new = ""; next }
-        !hunk && /^--- / { old = substr($0, 5); next }
-        !hunk && /^\+\+\+ / { new = substr($0, 5); next }
+        !hunk && /^--- / { old = substr($0, 5); sub(/\t$/, "", old); next }
+        !hunk && /^\+\+\+ / { new = substr($0, 5); sub(/\t$/, "", new); next }
         /^@@ / {
           if (!hunk) lost = (new == "/dev/null" || new == old) ? old : (old "\t" new)
           hunk = 1; next }
         hunk && /^-/ { print lost "\t" $0 }
         hunk && /^\+/ { print new "\t" $0 }'
+}
+
+# pr_files <commit> — the files that the pull request's diff holds at <commit>
+# with renames paired, one "<old path>\t<path>" each: a file that is renamed
+# with the path it was renamed from, any other with its own path twice, and a
+# deleted file not at all. The paths are those of pr_lines: git quotes a path
+# here as it does in a patch, where the prefix goes inside the quotes.
+pr_files() {
+  pr_diff "$1" -M --name-status \
+    | LC_ALL=C awk -F '\t' '
+        function path(p) { return p ~ /^"/ ? "\"b/" substr(p, 2) : "b/" p }
+        /^R/ { print path($2) "\t" path($3); next }
+        !/^D/ { print path($2) "\t" path($2) }'
+}
+
+# measure <name> <commit> — the pull request at <commit>, in three files under
+# $tmp: <name>.paired and <name>.split hold its lines with `-M` and with
+# `--no-renames`, and <name>.files its files
+measure() {
+  pr_lines "$2" -M >"$tmp/$1.paired" \
+    && pr_lines "$2" --no-renames >"$tmp/$1.split" \
+    && pr_files "$2" >"$tmp/$1.files"
+}
+
+# take_apart <name> <other name> — writes $tmp/<name>.apart: the `-M` lines of
+# <name>, with each rename that <other name> contradicts taken apart (see
+# A RENAME THAT THE OTHER COMMIT CONTRADICTS). The lines of such a rename give
+# way to the `--no-renames` lines of its two paths: the old path has only the
+# lines of the deleted file there, and the new path only those of the added
+# one.
+take_apart() {
+  LC_ALL=C awk -F '\t' '
+    from == "other" { origin[$2] = $1; next }
+    from == "files" { if ($1 != $2 && $2 in origin && origin[$2] != $1) { old[$1]; new[$2]; pair[$0] }; next }
+    from == "split" { if ($1 in old || $1 in new) print; next }
+    !($1 in new || ($1 FS $2) in pair)
+  ' from=other "$tmp/$2.files" from=files "$tmp/$1.files" \
+    from=split "$tmp/$1.split" from=paired "$tmp/$1.paired" >"$tmp/$1.apart"
 }
 
 # unshared <file> <file> — how many lines are in one of the files and not in
@@ -186,16 +252,19 @@ unshared() {
   ' side=1 "$1" side=-1 "$2"
 }
 
-# since_count <-M | --no-renames> — the lines changed since the reviewed commit
-since_count() {
-  pr_lines "$HEAD_SHA" "$1" >"$tmp/head" \
-    && pr_lines "$reviewed" "$1" >"$tmp/reviewed" \
-    && unshared "$tmp/head" "$tmp/reviewed"
+# since_counts — sets $paired, $apart and $split: the lines changed since the
+# reviewed commit with every rename paired, with the contradicted ones taken
+# apart, and with none paired
+since_counts() {
+  measure reviewed "$reviewed" && take_apart head reviewed && take_apart reviewed head \
+    && paired="$(unshared "$tmp/head.paired" "$tmp/reviewed.paired")" \
+    && apart="$(unshared "$tmp/head.apart" "$tmp/reviewed.apart")" \
+    && split="$(unshared "$tmp/head.split" "$tmp/reviewed.split")"
 }
 
-pr_lines "$HEAD_SHA" -M >"$tmp/head" \
+measure head "$HEAD_SHA" \
   || die "git cannot diff $HEAD_SHA against its merge base with $base"
-whole="$(wc -l <"$tmp/head" | tr -d ' ')"
+whole="$(wc -l <"$tmp/head.paired" | tr -d ' ')"
 
 # The gate's own comment: its id, and the commit its first line records.
 found="$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
@@ -226,10 +295,10 @@ elif [ -z "$reviewed" ]; then
 elif ! git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; then
   verdict="reviewed-commit-gone"
 else
-  paired="$(since_count -M)" || die "cannot count the lines changed since the reviewed commit $reviewed"
-  split="$(since_count --no-renames)" || die "cannot count the lines changed since the reviewed commit $reviewed"
-  since=$((paired < split ? paired : split))
-  echo "review-gate: reviewed at ${reviewed:0:7}; $since lines changed since ($paired with renames paired, $split without)"
+  since_counts || die "cannot count the lines changed since the reviewed commit $reviewed"
+  since=$((paired > apart ? paired : apart))
+  since=$((since < split ? since : split))
+  echo "review-gate: reviewed at ${reviewed:0:7}; $since lines changed since ($paired with every rename paired, $apart with the contradicted ones taken apart, $split with none paired)"
   if [ "$since" -le "$limit" ]; then verdict=reviewed; else verdict=re-review; fi
 fi
 

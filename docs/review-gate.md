@@ -98,9 +98,12 @@ classic protection (read on 2026-12-23).
    branch that a later merge brings in. The comparison is made with git's
    rename pairing and without it, and the smaller count is used, because each
    one counts whole files for some small change
-   ([measured](#renames-after-a-review)). A file that one of the two commits
-   deletes is compared as the same file that the other commit holds, so it
-   counts by the lines it holds there
+   ([measured](#renames-after-a-review)). A rename is compared as a deleted
+   file and an added one when the other commit holds another file at its new
+   path, because the pairing prints no line for what a renamed file keeps
+   ([measured](#a-rename-that-the-other-commit-contradicts)). A file that one
+   of the two commits deletes is compared as the same file that the other
+   commit holds, so it counts by the lines it holds there
    ([measured](#a-file-deleted-at-one-of-the-two-commits)).
 4. **A failure on a pull request that has the label takes the label off.**
    Adding it again is then the one step that passes the gate, whatever the
@@ -309,6 +312,100 @@ are job logs of three pull requests in `glyph-livefire`, closed without merging.
 | `d074b89` | [#256](https://github.com/akira-toriyama/glyph-livefire/pull/256): a file with one line changed is renamed | 4 | 156 | [51487119988](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487119988): `PASS reviewed — …, and 4 lines changed since` |
 | `d074b89` | #256: 11 more lines | 15 | 167 | [51487286810](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487286810): `FAIL re-review — 15 lines changed since` |
 
+## A rename that the other commit contradicts
+
+`git diff -M` prints a renamed file against the file it was renamed from. It
+prints no line for what the two share, and none at all for a file that is
+renamed and not changed. So the pull request's diff can hold the same lines at
+the reviewed commit and at the head while one path holds different files. The
+gate compared those lines, counted 0, and passed the pull request as
+`reviewed`.
+
+A commit contradicts a rename of the other commit when its diff holds a file
+at the new path of the rename that is not the same rename: another file
+renamed there, or a file added or changed there. The gate takes each
+contradicted rename apart, into a deleted file and an added one, before it
+compares the lines. The header of
+[`scripts/review-gate.sh`](../scripts/review-gate.sh) holds the rule.
+
+Measured on 2026-12-24 with local runs of the script of `6c9e6d4` and of
+`60ef739`, with git 2.54.0. The base holds `old1.txt` and `old2.txt`, two
+unrelated files of 40 lines. Each pull request also adds a file of 30 lines,
+which keeps it over the threshold.
+
+| Reviewed commit | Head | `6c9e6d4` | `60ef739` | `git diff <reviewed> <head>` |
+|---|---|---|---|---|
+| `old1.txt` renamed to `new.txt` | `old1.txt` back, and `old2.txt` renamed to `new.txt` | 0 | 160 | 160 |
+| The same, with 2 lines added to `new.txt` | The same, with the same 2 lines | 0 | 160 | 160 |
+| `old1.txt` renamed to `new.txt`, with 12 lines added | `old1.txt` back, and `new.txt` holds the 12 lines | 0 | 80 | 80 |
+| A new file `new.txt` of 12 lines | `old1.txt` renamed onto `new.txt`, which keeps the 12 lines | 0 | 80 | 80 |
+| `old1.txt` renamed to `new.txt`, with 2 lines added | The rename undone, and no `new.txt` | 2 | 2 | 2 with pairing, 82 without |
+| `old1.txt` renamed to `new.txt` | `new.txt` renamed to `newer.txt` | 0 | 0 | 0 with pairing, 80 without |
+
+The head of the last two rows has no file at `new.txt`, so it contradicts
+nothing, and the rename stays paired. The table test pins the first five rows.
+
+The same day both scripts were fired in two pull requests of `glyph-livefire`,
+closed without merging. The caller of
+[#277](https://github.com/akira-toriyama/glyph-livefire/pull/277) pinned the
+gate to `v2`, which was at `v2.21.0`, and the caller of
+[#278](https://github.com/akira-toriyama/glyph-livefire/pull/278) pinned it to
+`60ef739`. Each pull request renamed `curry.md` to `dish.md`, got the label,
+and then put `curry.md` back and renamed `haiku.md` to `dish.md`. Neither
+rename changes a line, and `git diff <reviewed> <head>` is 94 lines.
+
+| Gate | Job log |
+|---|---|
+| `v2.21.0` | [51602493792](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51602493792): `PASS reviewed — …, and 0 lines changed since` |
+| `60ef739` | [51602497229](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51602497229): `FAIL re-review — 94 lines changed since` |
+
+`60ef739` was also run beside the script of `6c9e6d4`, on pull requests of the
+fleet and on random ones:
+
+- **472 pairs of a reviewed commit and a later commit, from 309 pull requests
+  in 28 repositories of the fleet.** No count differs. One pair holds a
+  contradicted rename, the first row of the table in
+  [Renames after a review](#renames-after-a-review), and its count stays 31.
+- **6,804 random pairs of a reviewed commit and a head, built by a script
+  that was not kept.** Files were changed, deleted, copied and renamed. A
+  rename was undone, undone with its added lines left at the new path, pointed
+  at another name, and given another file as its source. The base branch was
+  merged in between on 3,221 of the pairs, on some of them after it had made
+  a change of the pull request too, a rename among them.
+  - No count is lower than the one of `6c9e6d4`.
+  - At a threshold of 10 the verdict changes on 241 pairs, each time from
+    `reviewed` to `re-review`. Each was read, and each holds a contradicted
+    rename. The two commits rename different files to one path on 114. One
+    commit renames a file to a path where the other holds an added file on
+    114. On 13 the head holds a changed file at the path, because the base
+    branch had put a file there and was merged in. On 11 of those 13 the base
+    branch had made the same rename as the pull request, which is an
+    over-count that [Limits](#limits) lists.
+  - Where the merge base did not move, `6c9e6d4` passes 168 pairs as
+    `reviewed` on which `git diff -M <reviewed> <head>` is more than 10 lines.
+    `60ef739` fails each of them. It also fails 4 pairs on which that diff is
+    10 lines or fewer: the two files renamed to the path are near copies of
+    one another, and git pairs the one that came back with the one that went.
+- **5,084 random pairs built on 2026-12-25 by a second script that was not
+  kept**, with renames that swap their files and a base branch that renames or
+  deletes the source of a rename. The script of `7d888c4` lowers no count. The
+  verdict changes on 128 pairs, each time to `re-review`, and each holds a
+  contradicted rename. Where the merge base did not move, `6c9e6d4` passes 84
+  pairs with `git diff -M <reviewed> <head>` over 10 lines, and `7d888c4` none.
+
+**The gate uses the larger of the two counts with pairing.** A rename taken
+apart can also count fewer lines than the same rename paired. That happens
+where git pairs a file as a rename at one commit only: the other commit then
+holds an added file at the new path, which contradicts the rename. The count
+with contradicted renames taken apart is lower than the count of `6c9e6d4` on
+23 of the random pairs, and it alone would change the verdict of 2 of them to
+`reviewed`. On those 2, `git diff -M <reviewed> <head>` is 0 and 8 lines. On
+the pull request of the second entry of [Limits](#limits), where one file stops
+being paired and another is renamed after the review, it is 6 lines, and the
+gate counts 82. This change was made to count the lines that pairing hid, and
+it lowers no count. Whether the lower count is safe to use on every pull
+request was not examined.
+
 ## A file deleted at one of the two commits
 
 A file that the review saw deleted, and that the head holds again, counts by
@@ -487,11 +584,6 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   renamed after the review and another stops being paired as a rename, because
   the smaller count is taken over the whole pull request and not per file. The
   gate then asks for a review that was not needed.
-- The gate counts 0 lines when a rename is undone after the review and only the
-  lines that the pull request had added stay in the new file. With rename
-  pairing, the two diffs hold the same lines. Measured on 2026-12-24 with a
-  file of 40 lines, renamed with 12 lines added: `git diff <reviewed> <head>`
-  is 80 lines, and the gate passes the pull request as `reviewed`.
 - A file that is deleted at one of the two commits and empty at the other
   counts as unchanged since the review: no line differs, and
   `git diff <reviewed> <head>` prints none. Measured on 2026-12-24 with a file
@@ -503,6 +595,18 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   file after the review, and the gate counts 30 lines after the merge, where
   `git diff <reviewed> <head>` is 0. The gate then asks for a review that was
   not needed ([why this stays](#a-change-that-the-base-branch-makes-too)).
+  A rename that the base branch makes too counts the file in full under both
+  names: at the head the pull request's diff holds the file as changed at the
+  new path, which
+  [contradicts the rename](#a-rename-that-the-other-commit-contradicts) that
+  the review saw. Measured on 2026-12-24: the pull request renames a file of 40
+  lines and adds a line, the base branch makes the same rename and is merged
+  in, and the gate counts 80 lines, where `git diff <reviewed> <head>` is 0.
+  The script of `6c9e6d4` counted 0.
+  A file that the base branch renames to another name counts twice in full
+  when the merge keeps the pull request's name: at the head it is renamed from
+  the base's name. Measured on 2026-12-25 with a file of 40 lines: the gate
+  counts 80, `6c9e6d4` counted 0, and `git diff <reviewed> <head>` is 0.
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
