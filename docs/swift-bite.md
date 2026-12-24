@@ -101,9 +101,12 @@ macOS and gives the verdict. It also decides everything that needs the scanner: 
 
 Only a yes skips `bite`. When the scope job fails, `bite` runs the whole script and
 shows the same error in the required check, `bite / bite`. When the run is cancelled
-before `scope` starts, `bite / bite` is cancelled too, not skipped. Measured on
+before `scope` ends, `bite / bite` is cancelled too, not skipped. Measured on
 2026-12-24 in swift-toml-edit: #80 (skipped, and cancelled in its second attempt), #81
 and #82 (a verdict on macOS, green and red), #83 (a scope job that fails).
+The same day, stand-in jobs with this `needs` and `!cancelled()` showed two more cases:
+`bite` starts after a scope job that ran out of time (run 51508383938), and is cancelled
+when the run is stopped while `scope` works (run 51508383948).
 
 ## Accepted limitations
 
