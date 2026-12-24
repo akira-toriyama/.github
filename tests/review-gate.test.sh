@@ -12,13 +12,22 @@
 #     from the last push, and merging the base branch in adds none of the
 #     base's lines (the fixture proves `git diff <reviewed> <head>` would have
 #     failed that pull request);
+#   - a change that the base branch makes too, and a file of the pull request
+#     that the base branch renames, add nothing once the base is merged in;
+#   - the lines of the base that such a merge drops still count, where
+#     `git diff <reviewed> <head>` is empty, and so do lines that the pull
+#     request puts back, where matching the reviewed lines against the base's
+#     own diff drops half of them;
+#   - after a merge with a conflict, the reviewed commit is compared as it is;
 #   - a small fix after which git no longer pairs a file as a rename, and a
 #     rename alone, do not count the whole file as changed since the review,
 #     and more than the threshold of changed lines beside either one fails;
+#   - the lines that a file loses as it is renamed onto a path count, though
+#     another file lost lines that read the same when the review saw it renamed
+#     there;
 #   - a file that is deleted at the review and back at the head, or the other
 #     way round, counts the lines it holds where it exists and not its base
-#     lines twice, and the lines that another file loses as it is renamed onto
-#     the deleted file's path still count;
+#     lines twice;
 #   - a blank line added to a reviewed file does not make its tab-indented
 #     lines count as changed, as the comm of ubuntu-26.04 did;
 #   - a record is read only from github-actions[bot]'s comment, and a label
@@ -304,9 +313,9 @@ expect "exactly 10 lines after the review pass" 0 "PASS reviewed — reviewed at
 # review saw, the comm of ubuntu-26.04 (uutils 0.10.0) counts every indented
 # line of the file twice, on every run: 28 here. GNU's and macOS's count 4.
 fresh
-go_funcs() { # go_funcs <file> <count> — <count> functions, a blank line after each
+go_funcs() { # go_funcs <file> <last> [<first>] — functions f<first, or 1> to f<last>, a blank line after each
   local n
-  for ((n = 1; n <= $2; n++)); do printf 'func f%d() int {\n\treturn %d\n}\n\n' "$n" "$n"; done >"$repo/$1"
+  for ((n = ${3:-1}; n <= $2; n++)); do printf 'func f%d() int {\n\treturn %d\n}\n\n' "$n" "$n"; done >"$repo/$1"
 }
 go_funcs a.go 12; reviewed_at="$(commit "twelve functions")"
 comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
@@ -348,6 +357,90 @@ else
   bad "the merge fixture should differ by 54 lines two-dot, got $two_dot"
 fi
 
+# main_does <message> — commit the work tree as the base branch's next commit;
+# call it after `g switch -q main` and the change
+main_does() { commit "$1" >/dev/null; g update-ref refs/remotes/origin/main HEAD; g switch -q wo/topic; }
+# more_base — the base branch is the work tree as it is now
+more_base() { commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD; g branch -q -f main HEAD; }
+
+# The review saw gone.txt deleted. The base branch then deletes it too, and the
+# merge takes the 30 lines out of the pull request's diff. Nobody changed them
+# since the review.
+fresh; lines gone.txt 1 30; more_base
+g rm -q gone.txt; lines a.txt 1 30; reviewed_at="$(commit "delete gone.txt, add a.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g switch -q main; g rm -q gone.txt; main_does "main deletes gone.txt too"
+g merge -q --no-edit main
+gate synchronize "" '["reviewed"]'
+expect "a file that the base branch deletes too, once it is merged in, is 0 lines changed since, not its 30 lines" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since" "$PATCH_COMMENT"
+lines b.txt 1 11; commit "eleven lines after the merge" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and 11 lines after that merge are 11, which fail" 1 "FAIL re-review — 11 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# The base branch renames a file that the pull request changes. The merge
+# carries the pull request's 6 lines to the new name, where they are the same
+# 6 lines.
+fresh; lines a.txt 1 30; for ((i = 1; i <= 6; i++)); do echo "added line $i"; done >>"$repo/base.txt"
+reviewed_at="$(commit "thirty, and six in base.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g switch -q main; g mv base.txt renamed.txt; main_does "main renames base.txt"
+g merge -q --no-edit main
+gate synchronize "" '["reviewed"]'
+expect "6 lines in a file that the base branch renames are 0 lines changed since, not 6 under each name" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since" "$PATCH_COMMENT"
+
+# A merge can drop what the base branch did. This one keeps base.txt as the
+# review saw it, without the 20 lines that the base added, so the two commits
+# are equal and the pull request now takes 20 lines out of the base.
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+main_moves base.txt 60
+g merge -q --no-commit --no-ff main >/dev/null 2>&1; g checkout -q wo/topic -- base.txt
+commit "merge, keeping base.txt as it was" >/dev/null
+two_dot="$(g diff --numstat "$reviewed_at" HEAD | awk '{ s += $1 + $2 } END { print s + 0 }')"
+gate synchronize "" '["reviewed"]'
+if [ "$two_dot" = "0" ]; then
+  expect "20 lines of the base that the merge drops are 20 lines changed since (git diff <reviewed> <head> is $two_dot)" 1 \
+    "FAIL re-review — 20 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+else
+  bad "the fixture's two commits should be equal, and differ by $two_dot lines"
+fi
+
+# The pull request and the base branch each take three functions out of a.go,
+# and after the merge the pull request puts its own back. Of those 12 lines, 6
+# read the same as lines that the base took out (`}` and the blank line).
+# Dropping every reviewed line that the base's own diff also prints counts 6
+# here.
+fresh; go_funcs a.go 12; more_base
+go_funcs a.go 12 4; lines a.txt 1 30; reviewed_at="$(commit "drop f1 to f3, add a.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g switch -q main; go_funcs a.go 9; main_does "main drops f10 to f12"
+g merge -q --no-edit main >/dev/null
+go_funcs a.go 9; commit "put f1 to f3 back" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "12 lines that the pull request puts back count, though the base branch took lines that read the same out of the file" 1 \
+  "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# A merge with a conflict, resolved to the pull request's side. The reviewed
+# commit is then compared as it is: the file that both deleted counts, and so
+# does the line of the base that the resolution dropped.
+fresh; lines gone.txt 1 30; more_base
+g rm -q gone.txt; lines a.txt 1 30; echo "the pull request's line" >>"$repo/base.txt"
+reviewed_at="$(commit "delete gone.txt, add a.txt and a line")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g switch -q main; g rm -q gone.txt; echo "the base's line" >>"$repo/base.txt"; main_does "main deletes gone.txt and adds a line"
+g merge -q --no-edit main >/dev/null 2>&1
+g checkout -q wo/topic -- base.txt; commit "merge, resolved to the pull request's line" >/dev/null
+two_dot="$(g diff --numstat "$reviewed_at" HEAD | awk '{ s += $1 + $2 } END { print s + 0 }')"
+gate synchronize "" '["reviewed"]'
+if [ "$two_dot" = "0" ] && grep -q "does not merge with it cleanly" <<<"$out"; then
+  expect "after a merge with a conflict, a file that the base branch deletes too still counts: 31 lines changed since" 1 \
+    "FAIL re-review — 31 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+else
+  bad "the fixture's merge should have a conflict, and leave the two commits equal"
+fi
+
 # --- renames after a review -----------------------------------------------------
 # mix <n> — new.txt holds the first <n> of old.txt's 40 lines, then lines of its
 # own up to 40; git pairs the two files as a rename from 21 lines on
@@ -387,6 +480,27 @@ commit "add eleven lines" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "and with 11 added lines they are 13, which fail" 1 "FAIL re-review — 13 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
 
+# The review saw old1.txt renamed to new.txt without its first 6 lines. Then
+# old1.txt is back, and old2.txt is renamed to new.txt instead, without its
+# first 6 lines, which read the same. git prints the lines that each file lost
+# under new.txt. Kept with that path alone (`--src-prefix=b/` and no more),
+# the two diffs share them and the count is 0.
+fresh; lines old1.txt 1 40
+{ head -n 6 "$repo/old1.txt"; for ((i = 7; i <= 40; i++)); do echo "old2.txt line $i"; done; } >"$repo/old2.txt"
+commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD
+lines a.txt 1 30; g rm -q old1.txt; for ((i = 7; i <= 40; i++)); do echo "old1.txt line $i"; done >"$repo/new.txt"
+reviewed_at="$(commit "old1.txt becomes new.txt, without 6 lines")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+lines old1.txt 1 40; g rm -q old2.txt; for ((i = 7; i <= 40; i++)); do echo "old2.txt line $i"; done >"$repo/new.txt"
+commit "old2.txt becomes new.txt instead, without the same 6 lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+if [ "$(renames "$reviewed_at") $(renames HEAD)" = "1 1" ]; then
+  expect "6 lines that a file loses as it is renamed onto a path count, though another file lost the same 6 as the review saw it renamed there" 1 \
+    "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+else
+  bad "the fixture's new.txt should be a rename at the review and at the head"
+fi
+
 # --- a file deleted at one of the two commits -----------------------------------
 # The review saw base.txt go, all 40 lines. What the file holds after that is
 # what changed since: the line that is new, and each of its own lines that is
@@ -413,31 +527,6 @@ comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
 g rm -q base.txt; commit "delete the file" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "and deleting one cut to 11 lines is 11, which fail" 1 "FAIL re-review — 11 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
-
-# A file renamed onto the deleted file's path is another file. git prints the
-# lines it loses on the way under that path, and here they read like the
-# deleted file's own: kept.txt starts with a copy of gone.txt. Printing the
-# deleted file's lines under the same key and no more (`--src-prefix=b/`)
-# counts 0 here.
-fresh
-lines gone.txt 1 30
-{ cat "$repo/gone.txt"; for ((i = 1; i <= 60; i++)); do echo "kept.txt line $i"; done; } >"$repo/kept.txt"
-commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD; g branch -q -f main HEAD
-g rm -q gone.txt; reviewed_at="$(commit "delete gone.txt")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
-g switch -q main; g rm -q gone.txt; commit "main deletes gone.txt too" >/dev/null
-g update-ref refs/remotes/origin/main HEAD; g switch -q wo/topic
-g merge -q --no-edit main
-g mv kept.txt gone.txt
-for ((i = 1; i <= 60; i++)); do echo "kept.txt line $i"; done >"$repo/gone.txt"
-commit "rename kept.txt onto the path, without its first 30 lines" >/dev/null
-gate synchronize "" '["reviewed"]'
-if [ "$(renames HEAD)" = "1" ]; then
-  expect "30 lines that a file loses as it is renamed onto the path of a deleted file count, though the deleted file had the same lines" 1 \
-    "FAIL re-review — 60 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
-else
-  bad "the fixture's kept.txt should be a rename onto gone.txt at the head"
-fi
 
 # --- a history rewritten after the review -------------------------------------
 fresh; lines a.txt 1 30; commit thirty >/dev/null

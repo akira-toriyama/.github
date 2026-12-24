@@ -31,8 +31,8 @@
 #   exit:   0  PASS, or a re-run that judged nothing (see RE-RUNS)
 #           1  FAIL: a review is needed before the merge
 #           2  the gate could not judge (an input is missing or malformed, git
-#              cannot diff, or the comments or, on a re-run, the pull request
-#              cannot be read); nothing is written
+#              cannot diff or merge, or the comments or, on a re-run, the pull
+#              request cannot be read); nothing is written
 #
 # THE MEASURE. A pull request's changed lines are the + and - lines of
 # `git diff <merge-base(origin/BASE_REF, tip)> <tip>`, each kept with its path
@@ -65,9 +65,26 @@
 # other commit. git prints it under the new path. Kept with that path alone, it
 # would pass for a line that reads the same and that another file lost there at
 # the other commit, and lines changed since the review would go uncounted. A
-# path names two files like that when the base branch deletes or adds a file
-# between the two merge bases, and when the pull request renames another file
-# onto the path after the review.
+# path names two files like that when the pull request renames another file
+# onto the path after the review, and when the base branch deletes or adds a
+# file there between two merge bases that are compared as they are (THE MERGE
+# BASE).
+#
+# THE MERGE BASE. Merging the base branch in after a review moves the head's
+# merge base, and the two sets are then diffs against two commits. A change
+# that the base branch made as well as the pull request is in the set at the
+# reviewed commit and not in the set at the head, though nobody changed it
+# since the review. So is each line that the pull request changes in a file
+# that the base branch renamed. So the reviewed commit first gets the base
+# branch's changes between the two merge bases, as a merge gives them
+# (`git merge-tree --merge-base`, git 2.40 or later), and its set is the diff
+# of that tree against the head's merge base. Both sets are then the pull
+# request's changes on one base. A merge that someone had to resolve has no
+# such tree: when git reports a conflict, the reviewed commit is compared as
+# it is, against its own merge base, and such a change counts.
+# Not taken: dropping from the reviewed commit's set each line that
+# `git diff` of the two merge bases also prints. A line there can read the
+# same as one that the pull request alone changed and then changed back.
 #
 # THE VERDICTS, first match:
 #   exempt         HEAD_REF starts with an EXEMPT prefix                   PASS
@@ -151,18 +168,16 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-gate.XXXXXX")" \
   || die "cannot create a work directory — nothing was judged and nothing was written"
 trap 'rm -rf "$tmp"' EXIT
 
-# pr_lines <commit> <-M | --no-renames> — the pull request's changed lines at
-# <commit>, one "<path>\t<+ or -><text>" each, and
+# diff_lines <from> <to> <-M | --no-renames> — the changed lines of
+# `git diff <from> <to>`, one "<path>\t<+ or -><text>" each, and
 # "<old path>\t<new path>\t-<text>" for a line that a renamed file lost (see
 # THE PATH OF A LINE). A file header is read only before the file's first hunk
 # and content only after it, so a removed `-- x` (printed `--- x`) is content
 # and never a header. git prints both paths of a file with one prefix, so the
 # two are equal strings for a file that stays, however git quotes them.
-pr_lines() {
-  local mb
-  mb="$(git -C "$dir" merge-base "$base" "$1")" || return 1
-  git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$2" -U0 \
-    --src-prefix=b/ --dst-prefix=b/ "$mb" "$1" -- \
+diff_lines() {
+  git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$3" -U0 \
+    --src-prefix=b/ --dst-prefix=b/ "$1" "$2" -- \
     | LC_ALL=C awk '
         /^diff --git / { hunk = 0; old = new = ""; next }
         !hunk && /^--- / { old = substr($0, 5); next }
@@ -186,14 +201,17 @@ unshared() {
   ' side=1 "$1" side=-1 "$2"
 }
 
-# since_count <-M | --no-renames> — the lines changed since the reviewed commit
+# since_count <-M | --no-renames> — the lines changed since the reviewed
+# commit; reads $seen and $seen_base (THE MERGE BASE)
 since_count() {
-  pr_lines "$HEAD_SHA" "$1" >"$tmp/head" \
-    && pr_lines "$reviewed" "$1" >"$tmp/reviewed" \
+  diff_lines "$head_base" "$HEAD_SHA" "$1" >"$tmp/head" \
+    && diff_lines "$seen_base" "$seen" "$1" >"$tmp/reviewed" \
     && unshared "$tmp/head" "$tmp/reviewed"
 }
 
-pr_lines "$HEAD_SHA" -M >"$tmp/head" \
+head_base="$(git -C "$dir" merge-base "$base" "$HEAD_SHA")" \
+  || die "the head commit $HEAD_SHA has no merge base with $base in the checkout at $dir — the gate needs the full history (fetch-depth: 0)"
+diff_lines "$head_base" "$HEAD_SHA" -M >"$tmp/head" \
   || die "git cannot diff $HEAD_SHA against its merge base with $base"
 whole="$(wc -l <"$tmp/head" | tr -d ' ')"
 
@@ -226,6 +244,25 @@ elif [ -z "$reviewed" ]; then
 elif ! git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; then
   verdict="reviewed-commit-gone"
 else
+  # What the review saw is the diff of $seen against $seen_base: the reviewed
+  # commit against its merge base, or its merge with the head's merge base
+  # against that (THE MERGE BASE). merge-tree exits 1 on a conflict.
+  seen="$reviewed"
+  seen_base="$(git -C "$dir" merge-base "$base" "$reviewed")" \
+    || die "cannot count the lines changed since the reviewed commit $reviewed"
+  if [ "$seen_base" != "$head_base" ]; then
+    merged="$(git -C "$dir" merge-tree --write-tree --no-messages --merge-base="$seen_base" "$reviewed" "$head_base")"
+    case "$?" in
+      0)
+        seen="$merged"
+        seen_base="$head_base"
+        echo "review-gate: the merge base moved to ${head_base:0:7} since the review; the reviewed commit is compared as merged with it" ;;
+      1)
+        echo "review-gate: the merge base moved to ${head_base:0:7} since the review, and the reviewed commit does not merge with it cleanly; it is compared as it is, and a change that $base made too counts" ;;
+      *)
+        die "git merge-tree cannot merge the reviewed commit $reviewed with the merge base $head_base — the gate needs git 2.40 or later" ;;
+    esac
+  fi
   paired="$(since_count -M)" || die "cannot count the lines changed since the reviewed commit $reviewed"
   split="$(since_count --no-renames)" || die "cannot count the lines changed since the reviewed commit $reviewed"
   since=$((paired < split ? paired : split))
