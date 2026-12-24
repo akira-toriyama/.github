@@ -135,7 +135,7 @@ Opt-in (need per-repo judgement, hence flags):
 - `WITH_IMMUTABLE=1` — enable immutable releases on the release repos
   (`RELEASE_REPOS`). Now safe: `release.yml` was hardened first — see below.
 - `WITH_CODEQL_GO=1` — add CodeQL **`go`** (compiled) analysis on the Go repos
-  (`GO_REPOS`, default `cifail pare furrow glyph`). The list is hand-kept because
+  (`GO_REPOS`, default `cifail pare furrow glyph quern`). The list is hand-kept because
   the CI cost is a per-repo call — **when creating a new Go repo, decide and add
   it there** (nothing auto-detects the gap; glyph slipped through until t-tndq).
   It detects code patterns — SQL
