@@ -43,6 +43,14 @@
 # branch into the pull request after a review adds nothing: the base's lines
 # leave both sets when the merge base moves. The price: a line that moves
 # within its file is in both sets and counts as unchanged.
+# The number at the head pairs renamed files (`-M`), as GitHub does. The lines
+# since a review are counted with `-M` and again with `--no-renames`, and the
+# smaller count is used. Each of the two counts whole files for a small change:
+#   -M            when git pairs a file as a rename at one of the two commits
+#                 and not at the other, because its similarity crossed 50%
+#   --no-renames  when a file is renamed after the review
+# `--no-renames` compares a path with the same base text at both commits, so
+# where it is the smaller it has left out no changed line but a moved one.
 #
 # THE VERDICTS, first match:
 #   exempt         HEAD_REF starts with an EXEMPT prefix                   PASS
@@ -126,14 +134,14 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-gate.XXXXXX")" \
   || die "cannot create a work directory — nothing was judged and nothing was written"
 trap 'rm -rf "$tmp"' EXIT
 
-# pr_lines <commit> — the pull request's changed lines at <commit>, one
-# "<path>\t<+ or -><text>" each. A file header is read only before the file's
-# first hunk and content only after it, so a removed `-- x` (printed `--- x`)
-# is content and never a header.
+# pr_lines <commit> <-M | --no-renames> — the pull request's changed lines at
+# <commit>, one "<path>\t<+ or -><text>" each. A file header is read only before
+# the file's first hunk and content only after it, so a removed `-- x` (printed
+# `--- x`) is content and never a header.
 pr_lines() {
   local mb
   mb="$(git -C "$dir" merge-base "$base" "$1")" || return 1
-  git -C "$dir" diff --no-color --no-ext-diff --no-textconv -M -U0 \
+  git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$2" -U0 \
     --src-prefix=a/ --dst-prefix=b/ "$mb" "$1" -- \
     | LC_ALL=C awk '
         /^diff --git / { hunk = 0; path = ""; next }
@@ -154,7 +162,14 @@ unshared() {
   ' side=1 "$1" side=-1 "$2"
 }
 
-pr_lines "$HEAD_SHA" >"$tmp/head" \
+# since_count <-M | --no-renames> — the lines changed since the reviewed commit
+since_count() {
+  pr_lines "$HEAD_SHA" "$1" >"$tmp/head" \
+    && pr_lines "$reviewed" "$1" >"$tmp/reviewed" \
+    && unshared "$tmp/head" "$tmp/reviewed"
+}
+
+pr_lines "$HEAD_SHA" -M >"$tmp/head" \
   || die "git cannot diff $HEAD_SHA against its merge base with $base"
 whole="$(wc -l <"$tmp/head" | tr -d ' ')"
 
@@ -187,11 +202,10 @@ elif [ -z "$reviewed" ]; then
 elif ! git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; then
   verdict="reviewed-commit-gone"
 else
-  pr_lines "$reviewed" >"$tmp/reviewed" \
-    || die "git cannot diff the reviewed commit $reviewed against its merge base with $base"
-  since="$(unshared "$tmp/head" "$tmp/reviewed")" \
-    || die "cannot count the lines changed since the reviewed commit $reviewed"
-  echo "review-gate: reviewed at ${reviewed:0:7}; $since lines changed since"
+  paired="$(since_count -M)" || die "cannot count the lines changed since the reviewed commit $reviewed"
+  split="$(since_count --no-renames)" || die "cannot count the lines changed since the reviewed commit $reviewed"
+  since=$((paired < split ? paired : split))
+  echo "review-gate: reviewed at ${reviewed:0:7}; $since lines changed since ($paired with renames paired, $split without)"
   if [ "$since" -le "$limit" ]; then verdict=reviewed; else verdict=re-review; fi
 fi
 
