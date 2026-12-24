@@ -31,6 +31,10 @@
 # the pull request broke the old tree (a dependency bump, a moved package) and a
 # vacuous test would ride that build failure to green.
 #
+# A test that imports a PACKAGE the pull request adds is the same bite, under the same
+# condition. go cannot load such a test against the pre-change tree and reports
+# `[setup failed]`, which for every other cause is exit 2 (see adds_missing_import).
+#
 # "At least one", not "all", is deliberate. A change that touches twenty test
 # functions must not demand nineteen opt-out annotations; one test that genuinely
 # bites makes the pull request's claim checkable. The per-test table names every
@@ -490,6 +494,60 @@ go_reports() {
     && grep -q "^FAIL${tab}[^${tab} ]* \[$1 failed\]\$" "$3"
 }
 
+# has_go_source <commit> <dir> — whether that directory holds Go source at that commit,
+# tests left out. That is what makes a directory a package that a test can import.
+has_go_source() {
+  if [ "$2" = "." ]; then
+    git ls-tree --name-only "$1" >"$work/ls"
+  else
+    git ls-tree --name-only "$1" "$2/" >"$work/ls"
+  fi || die "cannot list $2 at $1"
+  awk '/\.go$/ && !/_test\.go$/ { found = 1 } END { exit !found }' "$work/ls"
+}
+
+# adds_missing_import <module root> <file> — whether go's `[setup failed]` in that run has
+# the one cause that is evidence: a test file imports a package that this pull request
+# adds. The tree before it has no such package, so the test could not be built there,
+# like a test that calls a new function. Every other cause stays exit 2: a dependency
+# that go cannot load, a module path that the pull request changes, an import of a
+# package that it does not add. Reading a failure of the environment as a bite would
+# pass a test that pins nothing.
+#
+# go prints one error for the package, and that error names the import. The name is not
+# enough, because a mistyped import reads the same. The path counts only when git agrees:
+# under the module path of the go.mod above the test, it is a directory that has Go
+# source at HEAD_SHA and had none before. go's words for it, as go 1.20.14, 1.25.13 and
+# 1.27.5 print them:
+#   <file>_test.go:<line>:<col>: no required module provides package <path>; to add it:
+#   <file>_test.go:<line>:<col>: package <path> is not in std (<dir>)
+# The second is for a module path with no dot in its first element, and go 1.20 writes
+# `GOROOT` for `std`. An error in other words is not read, which is exit 2. That leaves
+# out a repository with a vendor directory, where go 1.27.5 writes `cannot find module
+# providing package <path>: import lookup disabled by -mod=vendor`. No caller has one.
+adds_missing_import() {
+  sed -nE \
+    -e 's/^[^:]*_test\.go:[0-9]+:[0-9]+: no required module provides package ([^ ;]+); to add it:$/\1/p' \
+    -e 's/^[^:]*_test\.go:[0-9]+:[0-9]+: package ([^ ]+) is not in (std|GOROOT) \(.*\)$/\1/p' \
+    "$2" >"$work/missing"
+  [ -s "$work/missing" ] || return 1
+  module="$(cd "$tree/$1" && go list -m 2>/dev/null)"
+  [ -n "$module" ] || return 1
+  while IFS= read -r import; do
+    case "$import" in
+      "$module") pkgdir="$1" ;;
+      "$module"/*) pkgdir="$1/${import#"$module"/}" ;;
+      # A path outside the module is a dependency, and no pull request adds the source
+      # of one. go.mod and go.sum travel back with the tests, so a dependency is missing
+      # here only when go cannot load it.
+      *) return 1 ;;
+    esac
+    pkgdir="${pkgdir#./}"
+    has_go_source "$HEAD_SHA" "$pkgdir" || return 1
+    has_go_source "$before" "$pkgdir" && return 1
+  done <"$work/missing"
+  return 0
+}
+
 # Each run that hangs lasts for the whole `-timeout`, and go-bite.yml stops the job after
 # 20 minutes. After this many of them, in all packages together, the tests that still have
 # no result are reported as not judged. The verdict does not need them: a hang is a bite.
@@ -545,8 +603,15 @@ while IFS= read -r dir; do
     LC_ALL=C tr -d '\016\017\026' <"$work/out.txt"
     printf '::endgroup::\n'
 
+    # go could not load the package, or could not compile it. The first is evidence for
+    # one cause only, and an error for every other.
+    unbuilt=0
     if go_reports setup "$rc" "$work/out.txt"; then
-      die "the pre-change tree does not resolve (\`$dir\` reports [setup failed]) — go-bite cannot judge this pull request. If the change legitimately reshapes the module graph, waive it with a \`Bite-exempt: <reason>\` trailer on every commit. $if_pushed"
+      adds_missing_import "$root" "$work/out.txt" \
+        || die "the pre-change tree does not resolve (\`$dir\` reports [setup failed], and not for a test that imports a package this pull request adds) — go-bite cannot judge this pull request. If the change legitimately reshapes the module graph, waive it with a \`Bite-exempt: <reason>\` trailer on every commit. $if_pushed"
+      unbuilt=1
+    elif go_reports build "$rc" "$work/out.txt"; then
+      unbuilt=1
     fi
 
     # A test that cannot be compiled against the old source could not have passed
@@ -554,7 +619,7 @@ while IFS= read -r dir; do
     # _test.go, which is exactly the discriminator: if it fails too, this pull request
     # broke the old tree (a dependency bump, a moved package) and the build failure is
     # an artefact of the gate rather than evidence about the tests.
-    if go_reports build "$rc" "$work/out.txt"; then
+    if [ "$unbuilt" -eq 1 ]; then
       if (cd "$tree/$root" && go build ./... >"$work/build.log" 2>&1); then
         while IFS= read -r name; do record "$dir" "$name" 'bites — does not build without the change'; done <<<"$pending"
         continue 2
