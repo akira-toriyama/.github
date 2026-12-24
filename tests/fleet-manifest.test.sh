@@ -211,14 +211,12 @@ else
 fi
 
 # 7. The hub's hand-maintained commit-lint caller pins the same glyph as the
-#    canonical.
+#    canonical, and runs on the same events.
 #
-# The SECOND hand-maintained twin, and the one CLAUDE.md's invariants list does
-# not mention. .github/workflows/self-commit-lint.yml says in its own header
-# "Keep the glyph pin below in LOCKSTEP with fleet/commit-lint.yml", for the same
-# reason as task-lane: fleet-sync EXCLUDEs the hub. Its job id differs on
-# purpose (`commit-lint`, so main's required check keeps its context), so this
-# compares the PIN rather than the file.
+# The SECOND hand-maintained twin, kept by hand for the same reason as
+# task-lane: fleet-sync EXCLUDEs the hub. Its job id differs on purpose
+# (`commit-lint`, so main's required check keeps its context), so this compares
+# the PIN and the `on:` block rather than the file.
 pin_of() { # $1 = file — the tag of the first akira-toriyama `uses:` in it
   awk '$1 == "uses:" && $2 ~ /^akira-toriyama\// { sub(/^.*@/, "", $2); print $2; exit }' "$1"
 }
@@ -234,6 +232,24 @@ else
     "fleet/commit-lint.yml pins $canonical_glyph" \
     ".github/workflows/self-commit-lint.yml pins $hub_glyph" \
     "bump both in the same PR — fleet-sync EXCLUDEs .github and will not fix this"
+fi
+# The `on:` block without its comment lines, which differ between the two files.
+on_block() { # $1 = file
+  awk '/^on:/ { inon = 1; print; next } /^[^[:space:]#]/ { inon = 0 } inon && !/^[[:space:]]*(#|$)/' "$1"
+}
+canonical_on="$(on_block "$root/fleet/commit-lint.yml")"
+hub_on="$(on_block "$root/.github/workflows/self-commit-lint.yml")"
+# `on:` alone is a block the awk could not read; two of them would compare equal.
+if [ "$(printf '%s\n' "$canonical_on" | wc -l)" -lt 2 ] || [ "$(printf '%s\n' "$hub_on" | wc -l)" -lt 2 ]; then
+  bad "the hub commit-lint caller runs on the canonical's events" \
+    "could not read an on: block (canonical='$canonical_on' hub='$hub_on')"
+elif [ "$canonical_on" = "$hub_on" ]; then
+  ok "the hub commit-lint caller runs on the canonical's events"
+else
+  bad "the hub commit-lint caller runs on the canonical's events" \
+    "fleet/commit-lint.yml:" "$canonical_on" \
+    ".github/workflows/self-commit-lint.yml:" "$hub_on" \
+    "change both in the same PR — fleet-sync EXCLUDEs .github and will not fix this"
 fi
 
 # 8. Every furrow reference in the repo names the same release.
