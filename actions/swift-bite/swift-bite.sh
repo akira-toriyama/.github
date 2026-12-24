@@ -606,3 +606,4 @@ fi
 [ "$ran" -eq 1 ] || die "every selected test skipped itself against the pre-change tree — nothing was judged"
 
 finish
+# measurement for t-hyqc, never merged
