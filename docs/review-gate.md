@@ -384,6 +384,46 @@ the pairs.
   `git diff <reviewed> <head>` is 10 lines or fewer, with rename pairing or
   without it.
 
+## A change that the base branch makes too
+
+**The gate counts such a change once the base branch is merged in
+([Limits](#limits)), and this is left as it is (decided on 2026-12-24).** The
+extra count costs a review that was not needed. Every fix that was tried
+passes a pull request that the gate fails, and a fix would have helped no real
+pull request that was checked. The check, on 2026-12-24, took the 59 pull
+requests of the fleet that got a merge commit after the label since 2026-12-20.
+It paired each reviewed commit with the later commits of its pull request, and
+the merge base had moved on 123 pairs:
+
+- The last two fixes in the table change the count of none of the 123.
+- Taking out of the count each line that the base branch's own diff also holds
+  changes the verdict of none of the 123.
+
+Each row is a fix, a pull request that it passes at the default threshold of
+10, and the lines that the gate and the fix count there. "The merged tree" is
+what `git merge-tree` makes of the reviewed commit and the head's merge base,
+and the fix compares the head with it. Measured on 2026-12-24 in local runs
+with git 2.54.0, on branches built by hand. The gate is the script of
+`6c9e6d4`. Each pull request but the fourth also adds a file, which keeps it
+over the threshold after the merge.
+
+| Fix | Pull request that it passes | Gate counts | Fix counts |
+|---|---|---|---|
+| Drop each reviewed line that `git diff` of the two merge bases also prints | The pull request and the base branch each take 3 functions out of one file. After the merge the pull request puts its own back: 12 lines, and 6 of them (`}` and blank lines) read the same as lines that the base branch took out | 12 | 6 |
+| The merged tree, when git exits 0 | The pull request renames a file and cuts 6 lines. The base branch rewrites the file under its old name, and adds it under the new name as the pull request has it. git prints `CONFLICT (rename involved in collision)`, exits 0, and leaves conflict markers in the file | 41 | 4 |
+| The same, when git prints no `CONFLICT` line either | The pull request copies `f.txt` to `g.txt` and adds 12 lines to `f.txt`. The base branch renames `f.txt` to `g.txt`. `git merge` drops the 12 lines and prints no conflict | 52 | 0 |
+| The same, when the merge with the two sides swapped gives the same tree too | The pull request deletes `b.txt`, and renames `a.txt`, which differs from it by 4 of 40 lines, to `c.txt` with 2 lines changed. The base branch adds 11 lines to `b.txt`. `git merge` puts them in `c.txt`, where the review did not see them | 22 | 0 |
+| The same, merged without rename detection (`-X no-renames`) | The pull request deletes a file of 40 lines, and the base branch renames it. `git merge` stops at `CONFLICT (rename/delete)`, and the author keeps the renamed file, so the 40 lines that the review saw deleted are back | 40 | 0 |
+
+The scripts of the second, third and fourth rows are `74370b9`, `d750c56` and
+`78f6fba` of [.github#391](https://github.com/akira-toriyama/.github/pull/391),
+closed without merging. `git fetch origin refs/pull/391/head` gets them, and
+the table test there holds the pull requests of the first three rows. The
+script of the last row is `78f6fba` with the option added.
+
+This does not show that no safe fix exists. Try again when the extra count makes
+the gate ask for a review on a real pull request.
+
 ## The pull requests of dependabot
 
 The gate passes a pull request of dependabot as `exempt`, and the pull request
@@ -461,7 +501,7 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   pull request deletes a file of 30 lines, the base branch deletes the same
   file after the review, and the gate counts 30 lines after the merge, where
   `git diff <reviewed> <head>` is 0. The gate then asks for a review that was
-  not needed.
+  not needed ([why this stays](#a-change-that-the-base-branch-makes-too)).
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
