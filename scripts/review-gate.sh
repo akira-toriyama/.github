@@ -61,7 +61,10 @@
 # its diff holds a file at the rename's new path that is not the same rename:
 # another file renamed there, or a file added or changed there. A pull request
 # leaves that when it renames another file to the path after the review, and
-# when it undoes a rename and keeps lines at the new path.
+# when it undoes a rename and keeps lines at the new path. So does a base
+# branch that makes the same rename and is merged in: the file is then one
+# that the pull request changes, and both files count (Limits in
+# docs/review-gate.md).
 # The `-M` count is taken a second time with each contradicted rename taken
 # apart, into the deleted file and the added file that `--no-renames` prints
 # for its two paths. The larger of the two is the `-M` count: a rename is taken
