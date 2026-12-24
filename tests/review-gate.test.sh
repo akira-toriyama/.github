@@ -12,6 +12,9 @@
 #     from the last push, and merging the base branch in adds none of the
 #     base's lines (the fixture proves `git diff <reviewed> <head>` would have
 #     failed that pull request);
+#   - a small fix after which git no longer pairs a file as a rename, and a
+#     rename alone, do not count the whole file as changed since the review,
+#     and more than the threshold of changed lines beside either one fails;
 #   - a blank line added to a reviewed file does not make its tab-indented
 #     lines count as changed, as the comm of ubuntu-26.04 did;
 #   - a record is read only from github-actions[bot]'s comment, and a label
@@ -340,6 +343,45 @@ if [ "$two_dot" = "54" ]; then
 else
   bad "the merge fixture should differ by 54 lines two-dot, got $two_dot"
 fi
+
+# --- renames after a review -----------------------------------------------------
+# mix <n> — new.txt holds the first <n> of old.txt's 40 lines, then lines of its
+# own up to 40; git pairs the two files as a rename from 21 lines on
+mix() {
+  local n
+  for ((n = 1; n <= 40; n++)); do
+    if [ "$n" -le "$1" ]; then echo "old.txt line $n"; else echo "new.txt line $n"; fi
+  done >"$repo/new.txt"
+}
+renames() { g diff --summary -M origin/main "$1" | grep -c '^ rename '; }
+
+fresh; lines old.txt 1 40; commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD
+g rm -q old.txt; mix 21; reviewed_at="$(commit "old.txt becomes new.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+mix 19; commit "replace two lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+if [ "$(renames "$reviewed_at") $(renames HEAD)" = "1 0" ]; then
+  expect "two replaced lines that end a rename's pairing are 4 lines changed since, not the two whole files" 0 \
+    "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 4 lines changed since" "$PATCH_COMMENT"
+else
+  bad "the fixture's file should be a rename at the review and not at the head"
+fi
+for ((i = 1; i <= 11; i++)); do echo "extra line $i"; done >>"$repo/new.txt"
+commit "add eleven lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and with 11 added lines they are 15, which fail" 1 "FAIL re-review — 15 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# The line that the review saw added to base.txt counts under both names.
+fresh; lines a.txt 1 30; echo "changed" >>"$repo/base.txt"; reviewed_at="$(commit "thirty and one")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g mv base.txt moved.txt; commit "rename only" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "a rename alone counts the file's changed line under both names, not the whole file" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 2 lines changed since" "$PATCH_COMMENT"
+for ((i = 1; i <= 11; i++)); do echo "extra line $i"; done >>"$repo/moved.txt"
+commit "add eleven lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and with 11 added lines they are 13, which fail" 1 "FAIL re-review — 13 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
 
 # --- a history rewritten after the review -------------------------------------
 fresh; lines a.txt 1 30; commit thirty >/dev/null
