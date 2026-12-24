@@ -46,7 +46,8 @@ commit() { g add -A && g commit -q --allow-empty -m "$1"; }
 # reads README.md (the shapes of chord and perch), the manifest names
 # docs/architecture.md, three scripts name one document each, the last in
 # another case, and a Python script, a resource and a fixture name one each.
-# Nothing names CLAUDE.md or docs/plain.md.
+# A third test names split.md without its directory. Nothing names CLAUDE.md
+# or docs/plain.md.
 dir="$work/template"
 mkdir -p "$dir"
 g init -q -b main
@@ -57,6 +58,7 @@ put Package.resolved '{}'
 put Sources/App/main.swift 'print("app")'
 put Tests/AppTests/GlossarySyncTests.swift 'let doc = root.appendingPathComponent("docs/glossary.md")'
 put Tests/AppTests/CLIGrammarTests.swift 'let readme = root.appendingPathComponent("README.md")'
+put Tests/AppTests/SplitPathTests.swift 'let doc = docs.appendingPathComponent("split.md")'
 put scripts/check.sh 'grep -q kind docs/kinds.md'
 put scripts/case.sh 'cat docs/Mixed.md'
 put scripts/gen.py 'open("docs/generated.md")'
@@ -133,6 +135,7 @@ pr "a source file runs" true "Sources/App/main.swift changed" Sources/App/main.s
 pr "a test file runs" true "Tests/AppTests/New.swift changed" Tests/AppTests/New.swift
 pr "a document beside a source file runs" true "Sources/App/main.swift changed" CLAUDE.md Sources/App/main.swift
 pr "a document inside Sources runs" true "Sources/App/Resources/NOTES.md changed" Sources/App/Resources/NOTES.md
+pr "a document inside a nested package's Sources runs" true "Kit/Sources/Kit/NOTES.md changed" Kit/Sources/Kit/NOTES.md
 pr "a document inside a nested package's Tests runs" true "Kit/Tests/KitTests/case.md changed" Kit/Tests/KitTests/case.md
 pr "Package.resolved runs" true "Package.resolved changed" Package.resolved
 pr "a file of no known kind runs" true "config.toml changed" config.toml
@@ -141,6 +144,7 @@ pr "an image in docs runs" true "docs/shot.svg changed" docs/shot.svg
 # --- pull_request: a document that the package's code names ------------------
 pr "docs/glossary.md, which a test reads (chord), runs" true "docs/glossary.md changed, and the package's code names it" docs/glossary.md
 pr "README.md, which a test reads (perch), runs" true "README.md changed, and the package's code names it" README.md
+pr "a document that a test names without its directory runs" true "docs/split.md changed, and" docs/split.md
 pr "a document that Package.swift names runs" true "docs/architecture.md changed, and" docs/architecture.md
 pr "a document that a file in scripts/ names runs" true "docs/kinds.md changed, and" docs/kinds.md
 pr "a document that a Python file in scripts/ names runs" true "docs/generated.md changed, and" docs/generated.md
