@@ -35,7 +35,8 @@
 #              cannot be read); nothing is written
 #
 # THE MEASURE. A pull request's changed lines are the + and - lines of
-# `git diff <merge-base(origin/BASE_REF, tip)> <tip>`, each kept with its path.
+# `git diff <merge-base(origin/BASE_REF, tip)> <tip>`, each kept with its path
+# (THE PATH OF A LINE).
 # Their number at the head is additions + deletions, the figure GitHub prints
 # on the pull request. The lines changed SINCE a review are the ones that the
 # set at the head and the set at the reviewed commit do not share. That is
@@ -51,6 +52,21 @@
 #   --no-renames  when a file is renamed after the review
 # `--no-renames` compares a path with the same base text at both commits, so
 # where it is the smaller it has left out no changed line but a moved one.
+#
+# THE PATH OF A LINE. A + line is kept with the path of the file that holds
+# it. A - line is kept with the path of the file that lost it, and that is one
+# path whether the file stays there or the pull request deletes it: deleting a
+# file takes its lines out, as cutting it down does. So when the review saw a
+# file go and the head has it again, or the other way round, the lines changed
+# since are the lines of the file where it exists. Its base lines are not
+# counted once as a deleted file's and again as a changed file's.
+# A - line of a file that `-M` pairs as a rename is kept with both of its
+# paths, the old and the new, and is shared only with the same rename at the
+# other commit. git prints it under the new path. Kept with that path alone, it
+# would pass for a line that reads the same and that another file lost there at
+# the other commit, and lines changed since the review would go uncounted. A
+# path names two files like that when the base branch deletes or adds a file
+# between the two merge bases.
 #
 # THE VERDICTS, first match:
 #   exempt         HEAD_REF starts with an EXEMPT prefix                   PASS
@@ -135,19 +151,26 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-gate.XXXXXX")" \
 trap 'rm -rf "$tmp"' EXIT
 
 # pr_lines <commit> <-M | --no-renames> — the pull request's changed lines at
-# <commit>, one "<path>\t<+ or -><text>" each. A file header is read only before
-# the file's first hunk and content only after it, so a removed `-- x` (printed
-# `--- x`) is content and never a header.
+# <commit>, one "<path>\t<+ or -><text>" each, and
+# "<old path>\t<new path>\t-<text>" for a line that a renamed file lost (see
+# THE PATH OF A LINE). A file header is read only before the file's first hunk
+# and content only after it, so a removed `-- x` (printed `--- x`) is content
+# and never a header. git prints both paths of a file with one prefix, so the
+# two are equal strings for a file that stays, however git quotes them.
 pr_lines() {
   local mb
   mb="$(git -C "$dir" merge-base "$base" "$1")" || return 1
   git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$2" -U0 \
-    --src-prefix=a/ --dst-prefix=b/ "$mb" "$1" -- \
+    --src-prefix=b/ --dst-prefix=b/ "$mb" "$1" -- \
     | LC_ALL=C awk '
-        /^diff --git / { hunk = 0; path = ""; next }
-        !hunk && /^(---|\+\+\+) / { p = substr($0, 5); if (p != "/dev/null") path = p; next }
-        /^@@ / { hunk = 1; next }
-        hunk && /^[-+]/ { print path "\t" $0 }'
+        /^diff --git / { hunk = 0; old = new = ""; next }
+        !hunk && /^--- / { old = substr($0, 5); next }
+        !hunk && /^\+\+\+ / { new = substr($0, 5); next }
+        /^@@ / {
+          if (!hunk) lost = (new == "/dev/null" || new == old) ? old : (old "\t" new)
+          hunk = 1; next }
+        hunk && /^-/ { print lost "\t" $0 }
+        hunk && /^\+/ { print new "\t" $0 }'
 }
 
 # unshared <file> <file> — how many lines are in one of the files and not in
