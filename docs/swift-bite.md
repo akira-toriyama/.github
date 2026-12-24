@@ -120,4 +120,5 @@ to prove, and is safe as a required check — and not blocking until it is one.
 (the one place XCTest and swift-testing can actually run — the table refuses a
 lesser toolchain rather than skipping silently), and **`swift-bite-self`**
 holds the gate to its own standard: the post-change table, run against the
-pre-change script, must fail.
+pre-change script, must fail. Both run when a pull request changes the gate, its
+table or `self-test.yml`; the `macos-scope` job there decides.
