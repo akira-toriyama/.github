@@ -98,7 +98,10 @@ classic protection (read on 2026-12-23).
    branch that a later merge brings in. The comparison is made with git's
    rename pairing and without it, and the smaller count is used, because each
    one counts whole files for some small change
-   ([measured](#renames-after-a-review)).
+   ([measured](#renames-after-a-review)). A file that one of the two commits
+   deletes is compared as the same file that the other commit holds, so it
+   counts by the lines it holds there
+   ([measured](#a-file-deleted-at-one-of-the-two-commits)).
 4. **A failure on a pull request that has the label takes the label off.**
    Adding it again is then the one step that passes the gate, whatever the
    reason for the failure was.
@@ -306,6 +309,77 @@ are job logs of three pull requests in `glyph-livefire`, closed without merging.
 | `d074b89` | [#256](https://github.com/akira-toriyama/glyph-livefire/pull/256): a file with one line changed is renamed | 4 | 156 | [51487119988](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487119988): `PASS reviewed — …, and 4 lines changed since` |
 | `d074b89` | #256: 11 more lines | 15 | 167 | [51487286810](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487286810): `FAIL re-review — 15 lines changed since` |
 
+## A file deleted at one of the two commits
+
+A file that the review saw deleted, and that the head holds again, counts by
+the lines it holds at the head. A file that is deleted after the review counts
+by the lines it held at the review. Both are the number that
+`git diff <reviewed> <head>` prints for the file. git prints the lines of a
+deleted file under one prefix (`a/<path>`) and the lines removed from a file
+that stays under another (`b/<path>`). The gate keeps both under one path, so
+the two diffs share the lines that both commits take out of the file.
+
+Measured on 2026-12-24 with local runs of the script of `v2.21.0`, which kept
+the lines under the path as git prints it, and of `b7104e1`, the script that
+keeps them under one path. The base holds a file of 40 lines. Each count is
+given with rename pairing and without it.
+
+| Reviewed commit | Head | `v2.21.0` | `b7104e1` | `git diff <reviewed> <head>` |
+|---|---|---|---|---|
+| The file deleted | One new line at its path | 81, 81 | 1, 1 | 1 |
+| The file deleted | One new line and ten of the file's own | 71, 71 | 11, 11 | 11 |
+| The file cut to 5 lines | The file deleted | 75, 75 | 5, 5 | 5 |
+| The file deleted | One new line at its path, and another file of 40 lines renamed | 81, 161 | 1, 81 | 1 with pairing, 81 without |
+
+The same day both scripts were fired in two pull requests of `glyph-livefire`,
+closed without merging. The caller of
+[#263](https://github.com/akira-toriyama/glyph-livefire/pull/263) pinned the
+gate to `v2`, which was at `v2.21.0`, and the caller of
+[#264](https://github.com/akira-toriyama/glyph-livefire/pull/264) pinned it to
+`b7104e1`. Each pull request deleted a file of 31 lines, got the label, and
+then put lines at the path.
+
+| Gate | Put at the path after the review | Job log |
+|---|---|---|
+| `v2.21.0` | One new line | [51529642514](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51529642514): `FAIL re-review — 63 lines changed since` |
+| `b7104e1` | One new line | [51530672613](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51530672613): `PASS reviewed — …, and 1 lines changed since` |
+| `b7104e1` | One new line and ten of the file's own | [51530950382](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51530950382): `FAIL re-review — 11 lines changed since` |
+
+Two smaller changes give the first row's count too. Each of them passes lines
+that changed after the review, so neither was taken:
+
+- **One prefix for both sides of the diff, and no more.** git prints the lines
+  that a file loses as it is renamed under the new path. With one prefix they
+  are kept under the same path as the lines of a file that was deleted there.
+  Measured on 2026-12-24: a file of 30 lines is deleted and reviewed, the base
+  branch deletes it too and is merged in, and a file that starts with the same
+  30 lines is renamed onto the path without them. The script with one prefix
+  counts 0 lines and passes the pull request. The gate keeps a line that a
+  renamed file lost with both paths of the file, and counts 60 lines. The
+  table test pins the case.
+- **`git diff <reviewed> <head>` as an upper bound of the count.** A merge of
+  the base branch that keeps the pull request's side of a file undoes the
+  base's change to it, and the file is equal at the two commits. Measured on
+  2026-12-24: the base adds 20 lines to a file, and the merge keeps the file as
+  the review saw it. The two commits differ by 0 lines, and the gate counts 20.
+
+The same day `b7104e1` was run beside the script of `v2.21.0` on 1,600 random
+pairs of a reviewed commit and a head, built by a script that was not kept.
+Files were changed, deleted, put back, emptied, renamed and renamed onto the
+path of a deleted file, and the base branch was merged in between on 656 of
+the pairs.
+
+- No count was higher than the one of `v2.21.0`, with rename pairing or
+  without it.
+- On each of the 944 pairs whose merge base did not move, the count without
+  rename pairing was the number of lines by which the two commits differ,
+  file by file, where a line that moved within its file differs by none. The
+  script of `v2.21.0` gave that number on 767 of them.
+- At a threshold of 10, the verdict changed on 39 pairs, each time from
+  `re-review` to `reviewed`. On the 32 of them whose merge base did not move,
+  `git diff <reviewed> <head>` is 10 lines or fewer, with rename pairing or
+  without it.
+
 ## The pull requests of dependabot
 
 The gate passes a pull request of dependabot as `exempt`, and the pull request
@@ -373,6 +447,17 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   pairing, the two diffs hold the same lines. Measured on 2026-12-24 with a
   file of 40 lines, renamed with 12 lines added: `git diff <reviewed> <head>`
   is 80 lines, and the gate passes the pull request as `reviewed`.
+- A file that is deleted at one of the two commits and empty at the other
+  counts as unchanged since the review: no line differs, and
+  `git diff <reviewed> <head>` prints none. Measured on 2026-12-24 with a file
+  of 40 lines, both ways round: the gate counts 0.
+- A change that the base branch makes too counts as changed since the review,
+  once the base is merged in: the lines leave the pull request's diff at the
+  head and stay in its diff at the reviewed commit. Measured on 2026-12-24: the
+  pull request deletes a file of 30 lines, the base branch deletes the same
+  file after the review, and the gate counts 30 lines after the merge, where
+  `git diff <reviewed> <head>` is 0. The gate then asks for a review that was
+  not needed.
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
