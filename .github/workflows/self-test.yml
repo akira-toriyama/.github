@@ -129,6 +129,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          exit 1 # measurement for t-hyqc, never merged
           # scope <output> <path>...: true when the change touches a path.
           scope() {
             local name="$1" rc=0 hit
