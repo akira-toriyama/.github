@@ -475,8 +475,8 @@ running() {
 }
 
 # Each run that hangs lasts for the whole `-timeout`, and go-bite.yml stops the job after
-# 20 minutes. After this many of them, the tests that still have no result are reported as
-# not judged. The verdict does not need them: a hang is a bite.
+# 20 minutes. After this many of them, in all packages together, the tests that still have
+# no result are reported as not judged. The verdict does not need them: a hang is a bite.
 max_hangs=3
 hangs=0
 
@@ -498,6 +498,12 @@ while IFS= read -r dir; do
   failed=0
   pending="$names"
   while [ -n "$pending" ]; do
+    if [ "$hangs" -ge "$max_hangs" ]; then
+      while IFS= read -r name; do
+        record "$dir" "$name" "not judged — go-bite stops after $max_hangs runs that hang"
+      done <<<"$pending"
+      continue 2
+    fi
     pattern="$(printf '%s' "$pending" | paste -sd'|' -)"
 
     printf '::group::go test ./%s -run ^(%s)$ against %s\n' "$dir" "$pattern" "$short"
@@ -551,8 +557,8 @@ while IFS= read -r dir; do
     # before it have a result, and the others go to the next round.
     : >"$work/hung"
     if [ "$rc" -ne 0 ] && grep -q 'panic: test timed out after [0-9a-z.]*$' "$work/out.txt"; then
-      hangs=$((hangs + 1))
       running "$work/out.txt" >"$work/hung"
+      [ ! -s "$work/hung" ] || hangs=$((hangs + 1))
     fi
 
     # A subtest prints a result line of its own, with a `/` in the name, and a failing
@@ -577,13 +583,6 @@ while IFS= read -r dir; do
       fi
     done <<<"$pending"
     left="$(cat "$work/left")"
-
-    if [ -n "$left" ] && [ -s "$work/hung" ] && [ "$hangs" -ge "$max_hangs" ]; then
-      while IFS= read -r name; do
-        record "$dir" "$name" "not judged — go-bite stops after $max_hangs runs that hang"
-      done <<<"$left"
-      break
-    fi
 
     # A test that panics on its own goroutine still gets its `--- FAIL:` line. A panic
     # on another goroutine, a fatal error (a stack overflow) and an os.Exit(1) print

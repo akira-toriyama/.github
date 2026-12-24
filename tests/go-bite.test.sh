@@ -951,7 +951,8 @@ expect 0 "only the test that is running hangs, and the tests around it are judge
   'ExampleGreet — bites — hangs without the change'
 
 # Each hang costs a whole `-timeout`, and the job has 20 minutes. The gate stops after
-# the third one, with the bites it has, and it does not guess about the rest.
+# the third one, with the bites it has, and it does not guess about the rest, which
+# includes the packages that it has not run yet.
 repo_new
 cat >"$REPO/pkg/pkg.go" <<'EOF'
 package pkg
@@ -984,10 +985,23 @@ func TestHang2(t *testing.T) { Greet("a") }
 func TestHang3(t *testing.T) { Greet("a") }
 func TestHang4(t *testing.T) { Greet("a") }
 EOF
+mkdir "$REPO/pkgz"
+cat >"$REPO/pkgz/hang_test.go" <<'EOF'
+package pkgz
+
+import (
+	"testing"
+
+	"example.invalid/bite/pkg"
+)
+
+func TestHangElsewhere(t *testing.T) { pkg.Greet("a") }
+EOF
 TEST_ARGS="-count=1 -timeout=2s" run_gate
 expect 0 "the gate stops after three runs that hang, and says which test it did not judge" \
   'TestHang1 — bites — hangs' 'TestHang2 — bites — hangs' 'TestHang3 — bites — hangs' \
-  'TestHang4 — not judged — go-bite stops after 3 runs that hang'
+  'TestHang4 — not judged — go-bite stops after 3 runs that hang' \
+  'pkgz TestHangElsewhere — not judged'
 
 # Output that does not end in a newline pushes the result line away from column 0
 # (`progress...--- PASS: TestX`). The gate must still find it, in a test that passes and
