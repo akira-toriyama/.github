@@ -19,6 +19,19 @@ name: swift-latest
 # build.sh is the build command (glance; the composite's build-cmd input names
 # that convention), and a Tests directory means the package has a test target.
 #
+# The job `scope` answers on ubuntu whether the macOS job has anything to check.
+# It skips a pull request that changes nothing the build or the tests read, and
+# a push that changes no dependency (the rules: actions/swift-scope). The check
+# `swift-latest / swift-latest` is required in the app repos, and GitHub reports
+# a job skipped by its own `if` as passed, under the same name. Three other ways
+# to skip would break that:
+#   - a paths filter in the caller: the check never comes, and the pull request
+#     waits for it forever;
+#   - an `if` on the caller's job: the check is then named `swift-latest`, so
+#     the required one never comes;
+#   - `needs: scope` without `!cancelled()`: a failure of `scope` skips the
+#     macOS job, and the required check passes with nothing built.
+#
 # Caller skeleton (.github/workflows/swift-latest.yml, from fleet-sync):
 #   on:
 #     push:
@@ -35,7 +48,26 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A push is compared with the commit it moved the branch from, which
+          # can be any number of commits back.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/actions/swift-scope
+        id: scope
+
   swift-latest:
+    needs: scope
+    # `false` is the only answer that skips: a failed `scope` and an empty
+    # output both run the job.
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
     runs-on: xcode-27
     # Bounded so a hung `swift build` can't burn 6 h of free macOS minutes.
     timeout-minutes: 20

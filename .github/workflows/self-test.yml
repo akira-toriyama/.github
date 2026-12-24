@@ -903,6 +903,7 @@ jobs:
           bash tests/review-gate.test.sh
           bash tests/commit-identity-check.test.sh
           bash tests/commit-identity-audit.test.sh
+          bash tests/swift-scope.test.sh
 
   # RUN the go-bite gate over a case table (the real .sh) so a break fails HERE, not
   # in a fleet caller after @v2 moves. Each case builds a throwaway Go repo under
@@ -921,6 +922,21 @@ jobs:
           go-version: stable
       - name: Table-test go-bite
         run: bash tests/go-bite.test.sh
+
+  # What decides whether the swift-latest reusable uses a macOS runner. A wrong
+  # skip is silent in the callers: the skipped job reports a required check as
+  # passed. The table holds every way to a skip next to the smallest change that
+  # must run, and every input that cannot be read, which must run too.
+  swift-scope-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Builds throwaway git fixtures under mktemp; never pushes.
+          persist-credentials: false
+      - name: Table-test swift-scope
+        run: bash tests/swift-scope.test.sh
 
   # swift-bite's table needs what the gate itself needs: a macOS runner whose
   # toolchain can RUN XCTest and swift-testing (Command Line Tools can do

@@ -36,6 +36,27 @@ job pins the runner label, not the Xcode version, so the version changes when
 GitHub updates the image. The job's log has the version, in its
 `Show toolchain` step or in the output of `setup-xcode`.
 
+**`swift-latest` builds nothing when the change cannot affect it.** The job
+`swift-latest / scope` compares the change on `ubuntu-latest` first. The macOS
+job is skipped, and its required check passes, in two cases:
+
+- **A pull request that changes only files that neither the build nor the tests
+  read**: `.github/` except the caller `swift-latest.yml`, `*.md` outside
+  `Sources/` and `Tests/`, and `LICENSE*`, `glyph.toml` and `.vale.ini` at the
+  root. The job still runs when the package's code or scripts name the changed
+  file, even in a comment, because some tests read a document.
+- **A push to `main` that leaves `Package.swift`, `Package.resolved` and the
+  caller as they were.** The pull request already checked the change. A push
+  that changes one of them runs it again, to save the SwiftPM cache that later
+  pull requests start from.
+
+The log and the summary of `scope` give the reason for each answer. The rules
+are in [`swift-scope.sh`](../actions/swift-scope/swift-scope.sh), and
+[`tests/swift-scope.test.sh`](../tests/swift-scope.test.sh) pins them. A test
+that finds a document without naming it, for example by listing `docs/`, needs a
+new rule there: the script searches for the file name. No test in the eight
+repos does that (measured 2026-12-24).
+
 **The dev Mac can be behind CI.** The dotfiles script installs the newest Xcode
 only when `/Applications` has none, and it never updates one. When
 `swift-latest` fails on code that builds locally, compare `swift --version`

@@ -1,0 +1,23 @@
+name: swift-scope
+description: >-
+  Decide whether the change under test can alter what swift-latest builds or
+  tests. The rules are at the top of swift-scope.sh. Needs a checkout with the
+  full history.
+
+outputs:
+  run:
+    description: '`false` when the macOS job has nothing to check, otherwise `true`.'
+    value: ${{ steps.decide.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    # The whole decision is the script, so the table test in
+    # tests/swift-scope.test.sh runs exactly what CI runs.
+    - id: decide
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        SHA: ${{ github.sha }}
+        BEFORE_SHA: ${{ github.event.before }}
+      run: ${{ github.action_path }}/swift-scope.sh

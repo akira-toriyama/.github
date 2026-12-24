@@ -32,7 +32,7 @@ uses: akira-toriyama/.github/.github/workflows/<name>.yml@v2
 | [`go-vuln.yml`](.github/workflows/go-vuln.yml) | govulncheck (source + `-mode binary`), daily-cron capable | per-repo caller |
 | [`go-bite.yml`](.github/workflows/go-bite.yml) | Runs a pull request's new/changed Go tests against the source **before** it; fails the ones that all still pass | per-repo caller |
 | [`swift-bite.yml`](.github/workflows/swift-bite.yml) | The same gate for the Swift half of the fleet (XCTest and swift-testing alike) | per-repo caller |
-| [`swift-latest.yml`](.github/workflows/swift-latest.yml) | Build + test of a Swift package on the newest Xcode that a standard runner label offers (the label `xcode-27`); the repo's own job that runs `actions/swift-build` on macos-26 covers the oldest toolchain the family supports | fleet-sync (repos with a root `Package.swift`) |
+| [`swift-latest.yml`](.github/workflows/swift-latest.yml) | Build + test of a Swift package on the newest Xcode that a standard runner label offers (the label `xcode-27`); the repo's own job that runs `actions/swift-build` on macos-26 covers the oldest toolchain the family supports. The macOS job is skipped, and the check passes, for a pull request that changes nothing the build or the tests read and for a push that changes no dependency | fleet-sync (repos with a root `Package.swift`) |
 | [`update-tap.yml`](.github/workflows/update-tap.yml) | Bump the Homebrew formula in `homebrew-tap` on release publish; with `formula-source`, copy the app repo's own formula from the release tag instead | per-repo caller (app repos) |
 
 Retired in `v2.0.0` (frozen `@v1` still serves stragglers, never moved):
@@ -75,6 +75,7 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
 | [`actions/swift-build`](actions/swift-build/action.yml) | Build + test a Swift package on the pinned latest-stable Xcode, then build it again with CommandLineTools alone (`build-cmd`, `run-tests`, `clt-build` inputs) |
 | [`actions/go-bite`](actions/go-bite/action.yml) | The go-bite gate as a step, for a caller that already has a Go job (the reusable above wraps it). Make it the job's last Go step: it removes setup-go's `go` problem matcher for the rest of the job, so the pre-change tree's expected compile errors do not become annotations |
 | [`actions/swift-bite`](actions/swift-bite/action.yml) | The swift-bite gate as a step (the reusable above wraps it) |
+| [`actions/swift-scope`](actions/swift-scope/action.yml) | Decide whether a change can alter what `swift-latest.yml` builds or tests (output `run`, `false` only when it cannot). Needs a checkout with the full history |
 | [`actions/bump-formula`](actions/bump-formula/action.yml) | Move a Homebrew formula to a new tag + source sha256 in place. With `source-path`, replace it instead with the copy at that path in the tag's source tarball. The pure file-mutation half of `update-tap.yml`, extracted so it can be table-tested. A backward move is refused unless `allow-downgrade`. A copy that would drop an edit made in the tap is refused unless `discard-tap-edits` |
 | [`actions/textlint`](actions/textlint/action.yml) | Install the textlint that its lockfile pins and lint the files that the given git `pathspec` patterns match (the reusable above wraps it) |
 
