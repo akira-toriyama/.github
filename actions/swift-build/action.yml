@@ -66,6 +66,32 @@ runs:
         key: ${{ runner.os }}-spm-${{ github.event.repository.name }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
         restore-keys: ${{ runner.os }}-spm-${{ github.event.repository.name }}-${{ steps.toolchain.outputs.digest }}-
 
+    # The CommandLineTools build at the end keeps a cache of its own: the same
+    # Swift version builds other products there. Restored here because the key
+    # must be computed before any `swift build` writes Package.resolved
+    # (gitignored in some repos). A push only looks the key up. On a hit it
+    # skips the build, and on a miss it builds from scratch, so the cache that
+    # pull requests start from holds nothing of an older dependency.
+    - name: Show the CommandLineTools toolchain
+      id: clt-toolchain
+      if: ${{ inputs.clt-build == 'true' }}
+      shell: bash
+      env:
+        DEVELOPER_DIR: /Library/Developer/CommandLineTools
+      run: |
+        set -euo pipefail
+        swift --version
+        echo "digest=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - name: CommandLineTools build cache
+      id: clt-cache
+      if: ${{ inputs.clt-build == 'true' }}
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/build-clt
+        key: ${{ runner.os }}-clt-${{ github.event.repository.name }}-${{ steps.clt-toolchain.outputs.digest }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+        restore-keys: ${{ runner.os }}-clt-${{ github.event.repository.name }}-${{ steps.clt-toolchain.outputs.digest }}-
+        lookup-only: ${{ github.event_name == 'push' }}
+
     - name: Build (release)
       shell: bash
       env:
@@ -103,12 +129,16 @@ runs:
     # merges a bot pull request on the required checks alone, and every job
     # that runs this action is a required check.
     #
-    # After the Xcode build so the cache key above is computed before any
-    # `swift build` writes Package.resolved (gitignored in some repos), and
-    # in its own scratch path, outside the cached .build. Debug, because a
+    # A pull request always runs it. A push skips it when the cache has its
+    # exact key: a push saved that cache after a green build of the same
+    # dependencies, and the pull request built the change itself. What that
+    # misses is two pull requests, each green, that need a macro only
+    # together. The next pull request fails on it.
+    #
+    # In its own scratch path, outside the cached .build. Debug, because a
     # developer's `swift build` builds debug.
     - name: Build (CommandLineTools only)
-      if: ${{ inputs.clt-build == 'true' }}
+      if: ${{ inputs.clt-build == 'true' && !(github.event_name == 'push' && steps.clt-cache.outputs.cache-hit == 'true') }}
       shell: bash
       env:
         DEVELOPER_DIR: /Library/Developer/CommandLineTools
