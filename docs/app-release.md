@@ -74,12 +74,46 @@ the tag name. All three were measured on a draft in `glyph-livefire` on
 
 ## Publish
 
-Ask the human to approve the version by name, for example "Publish facet
-v10.0.0?". In an agent team, the lead asks. One approval covers one version of
+Ask the human to approve the version together with the list of pull requests that
+it releases. In an agent team, the lead asks. One approval covers one version of
 one app.
 
-A merge to `main` rewrites the draft, so check the draft again right before you
-publish. When its version or its target has changed since the approval, ask again.
+This command prints the commits since the last release. The line of a merged
+pull request ends with its number. A commit pushed without a pull request, such
+as one from fleet-sync, has no number, so list it by its hash.
+
+```sh
+last=v9.0.1                                     # the tag of the last release
+gh api --paginate "repos/$repo/compare/$last...main" \
+  --jq '.commits[] | "\(.sha[0:7]) \(.commit.message | split("\n")[0])"'
+```
+
+The question names the version and the whole list, for example:
+
+> Publish perch v6.0.1? It releases #240 (overlays drawn with sill's pills), #241
+> (held keys), #242 (overlay speed), #243 (documentation) and 7c0a5eb (fleet-sync,
+> `commit-lint.yml`).
+
+The list may also hold a pull request that is still open, to include if it is
+merged before the publish.
+
+The approval is for that version and that list, not for a commit. A merge to
+`main` rewrites the draft, so [check the draft](#check-the-draft) again right
+before you publish, and print the commits again:
+
+- **Publish without asking again** when the version is the approved one and every
+  commit is on the approved list or changes documentation only. The draft may
+  point at another commit than it did at the approval.
+- **Ask again** when the version is another one, or when a commit that is not on
+  the approved list changes anything but documentation.
+
+This command prints the files that a commit changes:
+
+```sh
+gh api "repos/$repo/commits/<sha>" --jq '.files[].filename'
+```
+
+Publish the draft:
 
 ```sh
 gh release edit "$tag" --repo "$repo" --draft=false
