@@ -21,6 +21,9 @@
 #   - after a merge with a conflict, the reviewed commit is compared as it is,
 #     and a merge that git calls clean while it prints CONFLICT is one: git
 #     2.54 commits conflict markers that way;
+#   - a merge that git makes into another tree when the two sides are swapped
+#     is not taken either: git 2.54 drops reviewed lines that way, and prints
+#     nothing;
 #   - a small fix after which git no longer pairs a file as a rename, and a
 #     rename alone, do not count the whole file as changed since the review,
 #     and more than the threshold of changed lines beside either one fails;
@@ -466,11 +469,57 @@ if grep -q "does not merge with it cleanly" <<<"$out"; then
 else
   bad "the fixture's merge should print CONFLICT, whatever its exit code"
 fi
+# With the two sides swapped, git 2.54 merges this fixture into another tree,
+# and that alone stops the gate (the next fixture). So the CONFLICT line is
+# pinned with a git that merges the two commits in one order whichever way
+# round they are given, and so into one tree. Read by its exit code alone, the
+# count is then 4 or 19, by the order.
+mkdir -p "$work/one-order"
+cat >"$work/one-order/git" <<STUB
+#!/usr/bin/env bash
+n=\$#
+case " \$* " in
+  *" merge-tree "*)
+    if [[ "\${@:n-1:1}" > "\${@:n:1}" ]]; then set -- "\${@:1:n-2}" "\${@:n:1}" "\${@:n-1:1}"; fi ;;
+esac
+exec "$(command -v git)" "\$@"
+STUB
+chmod +x "$work/one-order/git"
+gate synchronize "" '["reviewed"]' PATH="$work/one-order:$work/bin:$PATH"
+if grep -q "with the two sides swapped" <<<"$out"; then
+  bad "the one-order git should merge the fixture into one tree both ways"
+else
+  expect "and it is a conflict where git merges the two commits into one tree both ways: the CONFLICT line is read" 1 \
+    "FAIL re-review — 41 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+fi
 # git 2.54 prints KONFLIKT for it under this locale. Where the locale is not
 # installed, git prints English and the case shows nothing.
-gate synchronize "" '["reviewed"]' LC_ALL=de_DE.UTF-8
+gate synchronize "" '["reviewed"]' PATH="$work/one-order:$work/bin:$PATH" LC_ALL=de_DE.UTF-8
 expect "the conflict is read where git translates its messages" 1 \
   "FAIL re-review — 41 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# git 2.54 calls this merge clean too, and prints no CONFLICT: the base branch
+# renames f.txt to g.txt, and the pull request holds g.txt as that rename
+# leaves it, beside f.txt with 12 more lines. The merged tree has g.txt as the
+# base has it and no f.txt, so the 12 reviewed lines are gone, and `git merge`
+# commits that. Merged with the two sides swapped, the tree has the 12 lines
+# in g.txt. Compared with the first tree alone, this head counts 0. A git that
+# merges the two into one tree keeps the 12 lines, and the count is then 12.
+fresh; lines f.txt 1 40; more_base
+lines a.txt 1 30; cp "$repo/f.txt" "$repo/g.txt"; for ((i = 1; i <= 12; i++)); do echo "one more line $i"; done >>"$repo/f.txt"
+reviewed_at="$(commit "copy f.txt to g.txt, and 12 more lines in f.txt")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g switch -q main; g mv f.txt g.txt; main_does "main renames f.txt to g.txt"
+g merge -q --no-commit --no-ff main >/dev/null 2>&1
+rm -f "$repo/f.txt"; g show main:g.txt >"$repo/g.txt"; commit "merge, as git 2.54 leaves it" >/dev/null
+gate synchronize "" '["reviewed"]'
+if grep -q "with the two sides swapped" <<<"$out"; then
+  expect "a merge that git makes into two trees, one for each order of the two sides, is not taken: 12 reviewed lines that the head lost count" 1 \
+    "FAIL re-review — 52 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+else
+  expect "12 reviewed lines that the head lost in a merge count (this git merges the two commits into one tree)" 1 \
+    "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+fi
 
 # --- renames after a review -----------------------------------------------------
 # mix <n> — new.txt holds the first <n> of old.txt's 40 lines, then lines of its

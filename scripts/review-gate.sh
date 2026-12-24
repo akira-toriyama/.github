@@ -82,7 +82,10 @@
 # request's changes on one base. A merge that someone had to resolve has no
 # such tree: when git reports a conflict, by its exit code or in its
 # messages, the reviewed commit is compared as it is, against its own merge
-# base, and such a change counts.
+# base, and such a change counts. So it is when git merges the two commits
+# into one tree and, with the two sides swapped, into another: git 2.54 calls
+# such a merge clean and prints nothing, and one of the trees lacks lines of
+# the reviewed commit (docs/review-gate.md).
 # Not taken: dropping from the reviewed commit's set each line that
 # `git diff` of the two merge bases also prints. A line there can read the
 # same as one that the pull request alone changed and then changed back.
@@ -210,6 +213,22 @@ since_count() {
     && unshared "$tmp/head" "$tmp/reviewed"
 }
 
+# merge_tree <ours> <theirs> — print the tree of the two commits merged on
+# $seen_base, and nothing when git reports a conflict (THE MERGE BASE); fails
+# when git cannot merge. merge-tree prints the tree on its first line and
+# exits 1 on a conflict. Its exit code alone is not read: git 2.54 exits 0 on
+# a `CONFLICT (rename involved in collision)` and leaves conflict markers in
+# the tree, when the other side also adds the file under its new name as the
+# rename leaves it. LC_ALL=C, because git translates the word: it prints
+# `KONFLIKT` under de_DE.UTF-8.
+merge_tree() {
+  local out rc
+  out="$(LC_ALL=C git -C "$dir" merge-tree --write-tree --messages --merge-base="$seen_base" "$1" "$2")"
+  rc=$?
+  [ "$rc" -le 1 ] || return 1
+  if [ "$rc" = 0 ] && ! grep -q '^CONFLICT ' <<<"$out"; then echo "${out%%$'\n'*}"; fi
+}
+
 head_base="$(git -C "$dir" merge-base "$base" "$HEAD_SHA")" \
   || die "the head commit $HEAD_SHA has no merge base with $base in the checkout at $dir — the gate needs the full history (fetch-depth: 0)"
 diff_lines "$head_base" "$HEAD_SHA" -M >"$tmp/head" \
@@ -247,25 +266,21 @@ elif ! git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; then
 else
   # What the review saw is the diff of $seen against $seen_base: the reviewed
   # commit against its merge base, or its merge with the head's merge base
-  # against that (THE MERGE BASE). merge-tree prints the tree on its first
-  # line and exits 1 on a conflict. Its exit code alone is not read: git 2.54
-  # exits 0 on a `CONFLICT (rename involved in collision)` and leaves conflict
-  # markers in the tree, when the other side also adds the file under its new
-  # name as the rename leaves it. LC_ALL=C, because git translates the word:
-  # it prints `KONFLIKT` under de_DE.UTF-8.
+  # against that (THE MERGE BASE). The merge is made both ways round, and is
+  # taken only when the two trees are one.
   seen="$reviewed"
   seen_base="$(git -C "$dir" merge-base "$base" "$reviewed")" \
     || die "cannot count the lines changed since the reviewed commit $reviewed"
   if [ "$seen_base" != "$head_base" ]; then
-    merged="$(LC_ALL=C git -C "$dir" merge-tree --write-tree --messages --merge-base="$seen_base" "$reviewed" "$head_base")"
-    merge_rc=$?
-    [ "$merge_rc" -le 1 ] \
-      || die "git merge-tree cannot merge the reviewed commit $reviewed with the merge base $head_base — the gate needs git 2.40 or later"
-    if [ "$merge_rc" = 0 ] && ! grep -q '^CONFLICT ' <<<"$merged"; then
-      seen="${merged%%$'\n'*}"
+    no_merge="git merge-tree cannot merge the reviewed commit $reviewed with the merge base $head_base — the gate needs git 2.40 or later"
+    merged="$(merge_tree "$reviewed" "$head_base")" || die "$no_merge"
+    swapped="$(merge_tree "$head_base" "$reviewed")" || die "$no_merge"
+    if [ -n "$merged" ] && [ "$merged" = "$swapped" ]; then
+      seen="$merged"
       seen_base="$head_base"
       echo "review-gate: the merge base moved to ${head_base:0:7} since the review; the reviewed commit is compared as merged with it"
     else
+      [ -z "$merged" ] || [ -z "$swapped" ] || echo "review-gate: git merges the reviewed commit with ${head_base:0:7} into the tree ${merged:0:7}, and into ${swapped:0:7} with the two sides swapped"
       echo "review-gate: the merge base moved to ${head_base:0:7} since the review, and the reviewed commit does not merge with it cleanly; it is compared as it is, and a change that $base made too counts"
     fi
   fi
