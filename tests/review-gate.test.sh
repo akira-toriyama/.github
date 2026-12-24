@@ -18,7 +18,9 @@
 #     `git diff <reviewed> <head>` is empty, and so do lines that the pull
 #     request puts back, where matching the reviewed lines against the base's
 #     own diff drops half of them;
-#   - after a merge with a conflict, the reviewed commit is compared as it is;
+#   - after a merge with a conflict, the reviewed commit is compared as it is,
+#     and a merge that git calls clean while it prints CONFLICT is one: git
+#     2.54 commits conflict markers that way;
 #   - a small fix after which git no longer pairs a file as a rename, and a
 #     rename alone, do not count the whole file as changed since the review,
 #     and more than the threshold of changed lines beside either one fails;
@@ -440,6 +442,35 @@ if [ "$two_dot" = "0" ] && grep -q "does not merge with it cleanly" <<<"$out"; t
 else
   bad "the fixture's merge should have a conflict, and leave the two commits equal"
 fi
+
+# git 2.54 calls this merge clean, and commits n2.txt with conflict markers in
+# it: the pull request renames t2.txt to n2.txt without 6 lines, and the base
+# branch rewrites t2.txt and adds n2.txt as the pull request has it. git says
+# CONFLICT only in the messages of merge-tree. Read by its exit code alone,
+# the merged tree is this head but for the names in the markers, and the count
+# is 4.
+fresh; lines t2.txt 1 40; more_base
+lines a.txt 1 30; g rm -q t2.txt; for ((i = 7; i <= 40; i++)); do echo "t2.txt line $i"; done >"$repo/n2.txt"
+reviewed_at="$(commit "t2.txt becomes n2.txt, without 6 lines")"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+g switch -q main; g checkout -q "$reviewed_at" -- n2.txt
+for ((i = 1; i <= 16; i++)); do echo "rewritten line $i"; done >"$repo/t2.txt"
+main_does "main rewrites t2.txt and adds n2.txt"
+g merge -q --no-commit --no-ff main >/dev/null 2>&1
+{ echo "<<<<<<<< HEAD:n2.txt"; g show "$reviewed_at:n2.txt"; echo "========"; g show main:t2.txt; echo ">>>>>>>> main:t2.txt"; } >"$repo/n2.txt"
+rm -f "$repo/t2.txt"; commit "merge, as git 2.54 leaves it" >/dev/null
+gate synchronize "" '["reviewed"]'
+if grep -q "does not merge with it cleanly" <<<"$out"; then
+  expect "a merge that git calls clean, and that leaves conflict markers, is a conflict: a head that holds the markers fails" 1 \
+    "FAIL re-review — 41 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+else
+  bad "the fixture's merge should print CONFLICT, whatever its exit code"
+fi
+# git 2.54 prints KONFLIKT for it under this locale. Where the locale is not
+# installed, git prints English and the case shows nothing.
+gate synchronize "" '["reviewed"]' LC_ALL=de_DE.UTF-8
+expect "the conflict is read where git translates its messages" 1 \
+  "FAIL re-review — 41 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
 
 # --- renames after a review -----------------------------------------------------
 # mix <n> — new.txt holds the first <n> of old.txt's 40 lines, then lines of its

@@ -80,8 +80,9 @@
 # (`git merge-tree --merge-base`, git 2.40 or later), and its set is the diff
 # of that tree against the head's merge base. Both sets are then the pull
 # request's changes on one base. A merge that someone had to resolve has no
-# such tree: when git reports a conflict, the reviewed commit is compared as
-# it is, against its own merge base, and such a change counts.
+# such tree: when git reports a conflict, by its exit code or in its
+# messages, the reviewed commit is compared as it is, against its own merge
+# base, and such a change counts.
 # Not taken: dropping from the reviewed commit's set each line that
 # `git diff` of the two merge bases also prints. A line there can read the
 # same as one that the pull request alone changed and then changed back.
@@ -246,22 +247,27 @@ elif ! git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; then
 else
   # What the review saw is the diff of $seen against $seen_base: the reviewed
   # commit against its merge base, or its merge with the head's merge base
-  # against that (THE MERGE BASE). merge-tree exits 1 on a conflict.
+  # against that (THE MERGE BASE). merge-tree prints the tree on its first
+  # line and exits 1 on a conflict. Its exit code alone is not read: git 2.54
+  # exits 0 on a `CONFLICT (rename involved in collision)` and leaves conflict
+  # markers in the tree, when the other side also adds the file under its new
+  # name as the rename leaves it. LC_ALL=C, because git translates the word:
+  # it prints `KONFLIKT` under de_DE.UTF-8.
   seen="$reviewed"
   seen_base="$(git -C "$dir" merge-base "$base" "$reviewed")" \
     || die "cannot count the lines changed since the reviewed commit $reviewed"
   if [ "$seen_base" != "$head_base" ]; then
-    merged="$(git -C "$dir" merge-tree --write-tree --no-messages --merge-base="$seen_base" "$reviewed" "$head_base")"
-    case "$?" in
-      0)
-        seen="$merged"
-        seen_base="$head_base"
-        echo "review-gate: the merge base moved to ${head_base:0:7} since the review; the reviewed commit is compared as merged with it" ;;
-      1)
-        echo "review-gate: the merge base moved to ${head_base:0:7} since the review, and the reviewed commit does not merge with it cleanly; it is compared as it is, and a change that $base made too counts" ;;
-      *)
-        die "git merge-tree cannot merge the reviewed commit $reviewed with the merge base $head_base — the gate needs git 2.40 or later" ;;
-    esac
+    merged="$(LC_ALL=C git -C "$dir" merge-tree --write-tree --messages --merge-base="$seen_base" "$reviewed" "$head_base")"
+    merge_rc=$?
+    [ "$merge_rc" -le 1 ] \
+      || die "git merge-tree cannot merge the reviewed commit $reviewed with the merge base $head_base — the gate needs git 2.40 or later"
+    if [ "$merge_rc" = 0 ] && ! grep -q '^CONFLICT ' <<<"$merged"; then
+      seen="${merged%%$'\n'*}"
+      seen_base="$head_base"
+      echo "review-gate: the merge base moved to ${head_base:0:7} since the review; the reviewed commit is compared as merged with it"
+    else
+      echo "review-gate: the merge base moved to ${head_base:0:7} since the review, and the reviewed commit does not merge with it cleanly; it is compared as it is, and a change that $base made too counts"
+    fi
   fi
   paired="$(since_count -M)" || die "cannot count the lines changed since the reviewed commit $reviewed"
   split="$(since_count --no-renames)" || die "cannot count the lines changed since the reviewed commit $reviewed"
