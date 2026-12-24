@@ -95,7 +95,10 @@ classic protection (read on 2026-12-23).
    comparing the pull request's own diff at the two commits.** A fix of a few
    lines after a review needs no second review; more than `threshold` lines
    do. `git diff <reviewed> <head>` would also count every line of the base
-   branch that a later merge brings in.
+   branch that a later merge brings in. The comparison is made with git's
+   rename pairing and without it, and the smaller count is used, because each
+   one counts whole files for some small change
+   ([measured](#renames-after-a-review)).
 4. **A failure on a pull request that has the label takes the label off.**
    Adding it again is then the one step that passes the gate, whatever the
    reason for the failure was.
@@ -280,6 +283,29 @@ indented one among them, got the label, and then added functions to the file.
 | `2545e81` | 1 function, 4 lines | [51216944044](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51216944044): `PASS reviewed — …, and 4 lines changed since` |
 | `2545e81` | 3 functions, 12 lines | [51217128441](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51217128441): `FAIL re-review — 12 lines changed since` |
 
+## Renames after a review
+
+git pairs a deleted file with an added one as a rename when their contents are
+similar enough, 50% by default. A fix of a few lines after a review can move a
+file across that limit. `git diff -M` then prints the lines that differ at one
+commit and both whole files at the other. Without the pairing, a file that is
+only renamed after the review counts in full. The table test pins both cases,
+and that 11 more changed lines fail each of them.
+
+Measured on 2026-12-24. The first row is a local run of the script on two
+commits of [dotfiles#537](https://github.com/akira-toriyama/dotfiles/pull/537),
+`d92afda` and `f299d86`, where the gate had counted 431 lines. The other rows
+are job logs of three pull requests in `glyph-livefire`, closed without merging.
+
+| Gate | Changed after the review | Paired | Not paired | Verdict |
+|---|---|---|---|---|
+| `d074b89` | dotfiles#537: 31 lines, and a renamed file is no longer paired | 431 | 31 | `FAIL re-review — 31 lines changed since` |
+| `v2.20.2` | [#258](https://github.com/akira-toriyama/glyph-livefire/pull/258): 2 lines replaced in a renamed file, which is then no longer paired | 390 | not counted | [51487157434](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487157434): `FAIL re-review — 390 lines changed since` |
+| `d074b89` | [#257](https://github.com/akira-toriyama/glyph-livefire/pull/257): the same 2 lines | 390 | 4 | [51487190199](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487190199): `PASS reviewed — …, and 4 lines changed since` |
+| `d074b89` | #257: 11 more lines | 401 | 15 | [51487429621](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487429621): `FAIL re-review — 15 lines changed since` |
+| `d074b89` | [#256](https://github.com/akira-toriyama/glyph-livefire/pull/256): a file with one line changed is renamed | 4 | 156 | [51487119988](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487119988): `PASS reviewed — …, and 4 lines changed since` |
+| `d074b89` | #256: 11 more lines | 15 | 167 | [51487286810](https://github.com/akira-toriyama/glyph-livefire/actions/runs/51487286810): `FAIL re-review — 15 lines changed since` |
+
 ## The pull requests of dependabot
 
 The gate passes a pull request of dependabot as `exempt`, and the pull request
@@ -336,6 +362,12 @@ review, so a lower threshold also sends more fixes to a second reviewer.
 
 - A line that moves within its file counts as unchanged since the review: it
   is in the pull request's diff at both commits.
+- A file that the pull request adds, and that is renamed after the review,
+  counts in full under both names, with rename pairing and without it: the base
+  has no file to pair it with. So does a pull request in which one file is
+  renamed after the review and another stops being paired as a rename, because
+  the smaller count is taken over the whole pull request and not per file. The
+  gate then asks for a review that was not needed.
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
