@@ -11,7 +11,8 @@
 - **変更を配る前に、どこまで確かめるか**（段階を踏む: ローカル → POC → `glyph-livefire` での実弾 → canary → fleet。何が機械で強制され、何がされないか） → [`docs/fleet-change-policy.md`](docs/fleet-change-policy.md)（アカウント全体の規則）。
 - **commit の規約**（sigil で決まる — `<:code:>[(scope)]<sigil> <subject>`。sigil `= ~ ^ ! %` が version の信号で、gitmoji は何も決めない。glyph が強制し、使う） → [`CONTRIBUTING.md`](CONTRIBUTING.md)（唯一の正本）。
 - **文書の一貫性**（コードが先、事実を重複させない、翻訳 / `README.ja.md` を置かない） → [`docs/doc-consistency-policy.md`](docs/doc-consistency-policy.md)（fleet 全体。furrow が参照実装）。
-- **ref の方針と release の切り方**（動く `v2`、不変の `v2.x.y`、破壊的変更は次の major。`v1` は `v1.5.0` で凍結） → [`docs/reusable-versioning.md`](docs/reusable-versioning.md)。
+- **family のアプリの release**（draft の確かめ方、人間の承認の後の公開、tap への反映、`update-tap.yml` が失敗したとき、formula の直し方） → [`docs/app-release.md`](docs/app-release.md)。
+- **この hub の ref の方針と release の切り方**（動く `v2`、不変の `v2.x.y`、破壊的変更は次の major。`v1` は `v1.5.0` で凍結） → [`docs/reusable-versioning.md`](docs/reusable-versioning.md)。
 - **文章の lint**（コミットされた Markdown にかける Vale と、Claude 向けの日本語の文書にかける textlint: 規則、語彙、語の足し方、手元での実行） → [`docs/prose-lint.md`](docs/prose-lint.md)。
 - **fleet-sync の仕組みと PAT の更新** → [`fleet/README.md`](fleet/README.md)。
 - **fleet 全体の repo 設定**（`apply-repo-settings.sh`） → [`docs/repo-settings.md`](docs/repo-settings.md)。
