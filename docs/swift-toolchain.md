@@ -85,3 +85,5 @@ the Mac. A human changes it with `xcodes select <version>`.
 
 On a Mac with no Xcode at all, no test runs, and CI is the first run of any test
 written there. A report from such a Mac says so.
+
+<!-- measurement for t-hyqc, never merged -->
