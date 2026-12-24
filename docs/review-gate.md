@@ -386,6 +386,12 @@ fleet and on random ones:
     `60ef739` fails each of them. It also fails 4 pairs on which that diff is
     10 lines or fewer: the two files renamed to the path are near copies of
     one another, and git pairs the one that came back with the one that went.
+- **5,084 random pairs built on 2026-12-25 by a second script that was not
+  kept**, with renames that swap their files and a base branch that renames or
+  deletes the source of a rename. The script of `7d888c4` lowers no count. The
+  verdict changes on 128 pairs, each time to `re-review`, and each holds a
+  contradicted rename. Where the merge base did not move, `6c9e6d4` passes 84
+  pairs with `git diff -M <reviewed> <head>` over 10 lines, and `7d888c4` none.
 
 **The gate uses the larger of the two counts with pairing.** A rename taken
 apart can also count fewer lines than the same rename paired. That happens
@@ -597,6 +603,10 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   lines and adds a line, the base branch makes the same rename and is merged
   in, and the gate counts 80 lines, where `git diff <reviewed> <head>` is 0.
   The script of `6c9e6d4` counted 0.
+  A file that the base branch renames to another name counts twice in full
+  when the merge keeps the pull request's name: at the head it is renamed from
+  the base's name. Measured on 2026-12-25 with a file of 40 lines: the gate
+  counts 80, `6c9e6d4` counted 0, and `git diff <reviewed> <head>` is 0.
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
