@@ -25,7 +25,9 @@
 # push: `true` when Package.swift, Package.resolved or the caller changed. The
 #   pull request already built the change. A run on the default branch is for
 #   the SwiftPM cache, because a pull request cannot read the cache that another
-#   pull request saved.
+#   pull request saved. The caller cancels a run when the next push arrives, so
+#   a dependency change followed at once by another push saves no cache. Pull
+#   requests then start from the older one until the next dependency change.
 set -uo pipefail
 
 caller=.github/workflows/swift-latest.yml

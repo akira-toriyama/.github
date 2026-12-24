@@ -45,8 +45,8 @@ commit() { g add -A && g commit -q --allow-empty -m "$1"; }
 # The package every case starts from. A test reads docs/glossary.md and another
 # reads README.md (the shapes of chord and perch), the manifest names
 # docs/architecture.md, three scripts name one document each, the last in
-# another case, and a fixture and a Python script name one each. Nothing names
-# CLAUDE.md or docs/plain.md.
+# another case, and a Python script, a resource and a fixture name one each.
+# Nothing names CLAUDE.md or docs/plain.md.
 dir="$work/template"
 mkdir -p "$dir"
 g init -q -b main
@@ -60,6 +60,7 @@ put Tests/AppTests/CLIGrammarTests.swift 'let readme = root.appendingPathCompone
 put scripts/check.sh 'grep -q kind docs/kinds.md'
 put scripts/case.sh 'cat docs/Mixed.md'
 put scripts/gen.py 'open("docs/generated.md")'
+put Sources/App/Resources/index.json '["docs/about.md"]'
 put Tests/AppTests/Fixtures/cases.json '["docs/cases.md"]'
 put run.sh 'cat docs/running.md'
 put config.toml 'a = 1'
@@ -67,7 +68,7 @@ put .github/workflows/build.yml 'name: build'
 put .github/workflows/swift-latest.yml 'name: swift-latest'
 for f in CLAUDE.md README.md LICENSE glyph.toml .vale.ini docs/plain.md docs/mixed.md \
   docs/glossary.md docs/architecture.md docs/kinds.md docs/running.md \
-  docs/generated.md docs/cases.md; do
+  docs/generated.md docs/about.md docs/cases.md; do
   put "$f" 'first'
 done
 commit base
@@ -143,6 +144,7 @@ pr "README.md, which a test reads (perch), runs" true "README.md changed, and th
 pr "a document that Package.swift names runs" true "docs/architecture.md changed, and" docs/architecture.md
 pr "a document that a file in scripts/ names runs" true "docs/kinds.md changed, and" docs/kinds.md
 pr "a document that a Python file in scripts/ names runs" true "docs/generated.md changed, and" docs/generated.md
+pr "a document that a resource in Sources names runs" true "docs/about.md changed, and" docs/about.md
 pr "a document that a fixture in Tests names runs" true "docs/cases.md changed, and" docs/cases.md
 pr "a document that a root script names runs" true "docs/running.md changed, and" docs/running.md
 pr "a document that a script names in another case runs" true "docs/mixed.md changed, and" docs/mixed.md
