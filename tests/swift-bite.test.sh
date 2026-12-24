@@ -240,6 +240,18 @@ RC=$?
 expect 0 "a Bite-exempt trailer on every commit waives the gate" \
   'waived' 'pure rename'
 
+# A trailer whose reason is still the placeholder waives nothing. The commit is pushed by
+# the time the gate reads it, so the message says how to correct it without a force-push.
+repo_new
+fix_greet
+git -C "$REPO" add -A
+git -C "$REPO" commit --quiet -m "$(printf 'refactor\n\nBite-exempt: <reason>')" >/dev/null
+HEAD_SHA="$(git -C "$REPO" rev-parse HEAD)"
+OUT="$(cd "$REPO" && BASE_SHA="$BEFORE" HEAD_SHA="$HEAD_SHA" bash "$script" 2>&1)"
+RC=$?
+expect 2 "a Bite-exempt trailer that is still the placeholder is an error that says how to correct it" \
+  'still the placeholder' 'do not force-push: make the commits again with the reason on a new branch'
+
 # The trailer must be on EVERY commit: the claim is about the whole pull request.
 # (Needs a changed test so the gate does not stand down for lack of one; the
 # added test is vacuous, so the verdict stage decides — scan-only skips it.)
@@ -330,7 +342,7 @@ if [ "$scan_only" -eq 1 ]; then
   # Name every verdict case being skipped, so the tally below cannot read as
   # coverage that never happened.
   for name in \
-    "a new swift-testing test that passes on the old source fails the gate" \
+    "a new swift-testing test that passes on the old source fails the gate, and a pushed branch needs no force-push" \
     "a new swift-testing test that fails on the old source passes the gate" \
     "a new XCTest that passes on the old source fails the gate" \
     "a new XCTest that fails on the old source passes the gate" \
@@ -338,6 +350,7 @@ if [ "$scan_only" -eq 1 ]; then
     "a pre-change tree that does not compile on its own is not a bite" \
     "a vacuous test beside a biting one is reported, not hidden" \
     "a sloppy filter cannot leak a trap test into the verdict" \
+    "a test whose standard error does not end in a newline is judged by its result" \
     "a parameterized swift-testing test is judged, parens and all" \
     "a display-named swift-testing test is judged by its display line" \
     "a fixture-table edit outside every test puts the target suite on trial" \
@@ -360,8 +373,9 @@ cat >>"$REPO/Tests/MiniTests/GreetTests.swift" <<'EOF'
 }
 EOF
 run_gate
-expect 1 "a new swift-testing test that passes on the old source fails the gate" \
-  'pins nothing' 'greetVacuous'
+expect 1 "a new swift-testing test that passes on the old source fails the gate, and a pushed branch needs no force-push" \
+  'pins nothing' 'greetVacuous' \
+  '^::error::.*trailer to every commit\. If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it\.$'
 
 # The same shape, but the test asserts the fixed behaviour.
 repo_new
@@ -451,7 +465,7 @@ import Extra
 EOF
 run_gate
 expect 2 "a pre-change tree that does not compile on its own is not a bite" \
-  'does not compile on its own'
+  'does not compile on its own' 'trailer on every commit\. If commits .* do not force-push'
 
 # One biting test carries the pull request; the vacuous one beside it is named
 # and warned about, never hidden.
@@ -513,6 +527,53 @@ EOF
 run_gate
 expect 1 "a sloppy filter cannot leak a trap test into the verdict" \
   'testGreet.*pins nothing' 'greetPins().*pins nothing'
+
+# Standard error that does not end in a newline pushes the result line away from column 0
+# (`progress...Test Case '-[…]' passed`). The gate must still find it, in both frameworks,
+# in a test that passes and in one that fails.
+repo_new
+fix_greet
+cat >"$REPO/Tests/MiniTests/ProgressTests.swift" <<'EOF'
+import Foundation
+import Testing
+import XCTest
+@testable import Mini
+
+func progress() { FileHandle.standardError.write(Data("progress...".utf8)) }
+
+final class ProgressTests: XCTestCase {
+    func testVacuousWithProgress() {
+        XCTAssertTrue(Mini.greet("a").hasPrefix("h"))
+        progress()
+    }
+    func testFixedWithProgress() {
+        XCTAssertEqual(Mini.greet("a"), "hello a")
+        progress()
+    }
+    func testSkippedWithProgress() throws {
+        defer { progress() }
+        throw XCTSkip("not here")
+    }
+}
+
+@Suite(.serialized) struct ProgressSuite {
+    @Test func vacuousWithProgress() {
+        #expect(greet("a").hasPrefix("h"))
+        progress()
+    }
+    @Test func fixedWithProgress() {
+        #expect(greet("a") == "hello a")
+        progress()
+    }
+}
+EOF
+run_gate
+expect 0 "a test whose standard error does not end in a newline is judged by its result" \
+  'testVacuousWithProgress — passes without the change' \
+  'testFixedWithProgress — bites — fails without the change' \
+  'testSkippedWithProgress — skipped itself' \
+  'vacuousWithProgress() — passes without the change' \
+  'fixedWithProgress() — bites — fails without the change'
 
 # Parameterized swift-testing: the id carries labelled parens — the shape that
 # breaks a naively escaped or naively anchored filter.

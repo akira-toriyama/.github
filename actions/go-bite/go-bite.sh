@@ -16,14 +16,14 @@
 #      that is broken for reasons of its own, or an opt-out with no stated reason.
 #      Never a verdict — silence would be a false verdict either way.
 #
-# Each selected test is judged BY NAME in the `-v` stream, never by the package's
-# exit code: a package can exit non-zero while every selected test passes (a
-# TestMain that exits after m.Run, a race report from a goroutine outliving a test,
-# a flake), and crediting that as a bite is exactly the false green this exists to
-# stop. A package that exits non-zero without any selected test failing is exit 2.
+# Each selected test is judged BY NAME in the `-v=test2json` stream, never by the
+# package's exit code: a package can exit non-zero while every selected test passes
+# (a TestMain that exits after m.Run, a race report from a goroutine outliving a
+# test, a flake), and crediting that as a bite is exactly the false green this exists
+# to stop. A package that exits non-zero without any selected test failing is exit 2.
 #
-# A test that panics ends the test binary, and the tests after it do not run. They are
-# run again without it, so that each selected test gets a result of its own.
+# A test that panics or hangs ends the test binary, and the tests after it do not run.
+# They are run again without it, so that each selected test gets a result of its own.
 #
 # A test that FAILS TO BUILD against the pre-change tree counts as a bite — a test
 # calling an API the pull request introduces could not have passed before it — but
@@ -68,6 +68,9 @@
 #     which counts as a bite. That is the safe direction.
 #   - A test that only bites under a flag absent from TEST_ARGS (a data-race fix
 #     without `-race`) reads as non-biting. Hence `-race` in the default.
+#   - A test that is running when `-timeout` ends counts as a hang. Tests that are only
+#     slow, and together take longer than `-timeout`, therefore credit the one that is
+#     running at that moment.
 #   - A non-fuzz fixture change selects nothing on its own. It travels back with the
 #     test that reads it, but a regenerated golden laid over the old tree fails by
 #     construction, which would manufacture a bite rather than verify one. A fuzz
@@ -84,6 +87,11 @@ set -uo pipefail
 die() { printf '::error::go-bite: %s\n' "$*" >&2; exit 2; }
 note() { printf '::notice::go-bite: %s\n' "$*"; }
 warn() { printf '::warning::go-bite: %s\n' "$*"; }
+
+# How to add or correct the trailer in commits that are already pushed. Every message
+# about the trailer ends with one of these: "every commit" alone reads as a force-push.
+if_pushed='If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it.'
+if_pushed_reason='If the commit is already pushed, do not force-push: make the commits again with the reason on a new branch, and open a new pull request from it.'
 
 [ -n "${BASE_SHA:-}" ] || die "BASE_SHA is required"
 [ -n "${HEAD_SHA:-}" ] || die "HEAD_SHA is required"
@@ -242,9 +250,9 @@ if [ -n "$commits" ]; then
       break
     fi
     waiver="$(printf '%s' "${line#Bite-exempt:}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    [ -n "$waiver" ] || die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") states no reason"
+    [ -n "$waiver" ] || die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") states no reason. $if_pushed_reason"
     case "$waiver" in
-      '<'*'>') die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") is still the placeholder — state the real reason" ;;
+      '<'*'>') die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") is still the placeholder — state the real reason. $if_pushed_reason" ;;
     esac
   done
 fi
@@ -447,6 +455,31 @@ record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$work/rows.tsv"; }
 # setup-go is silent.
 printf '::remove-matcher owner=go::\n'
 
+# `-v=test2json` makes the test binary write this character (^V) before each line of its
+# own: `=== RUN`, `--- PASS:`, `PASS`. A test whose output does not end in a newline
+# pushes such a line away from column 0 (`progress...^V--- PASS: TestX`), so the searches
+# below look for the character and not for the start of the line. Needs Go 1.20.
+mark=$'\026'
+
+# running <file> — the top-level tests, examples and fuzz targets that were running when
+# the output stopped. A test that waits in t.Parallel() was not. The `running tests:` list
+# of a timeout panic would not do: it leaves out examples and fuzz targets.
+running() {
+  LC_ALL=C awk -v mark="$mark" '
+    (at = index($0, mark)) {
+      split(substr($0, at + 1), word, " ")
+      if (word[1] == "===" && (word[2] == "RUN" || word[2] == "CONT")) on[word[3]] = 1
+      else if (word[1] == "---" || word[2] == "PAUSE") delete on[word[3]]
+    }
+    END { for (name in on) if (name !~ /\//) print name }' "$1"
+}
+
+# Each run that hangs lasts for the whole `-timeout`, and go-bite.yml stops the job after
+# 20 minutes. After this many of them, in all packages together, the tests that still have
+# no result are reported as not judged. The verdict does not need them: a hang is a bite.
+max_hangs=3
+hangs=0
+
 : >"$work/rows.tsv"
 while IFS= read -r dir; do
   names="$(awk -F'\t' -v d="$dir" '$1 == d { print $2 }' "$work/run.tsv")"
@@ -457,24 +490,29 @@ while IFS= read -r dir; do
   rel="${rel#/}"
   [ -n "$rel" ] || rel="."
 
-  # A panic, a fatal error or an os.Exit ends the whole test binary, so the tests after
-  # it have no result. Each round runs only the tests that still have none. A round
-  # that settles no test stops the gate, so the loop always ends.
+  # A panic, a timeout, a fatal error or an os.Exit ends the whole test binary, so the
+  # tests after it have no result. Each round runs only the tests that still have none.
+  # A round that settles no test stops the gate, so the loop always ends.
   bit_here=0
   ran=0
   failed=0
   pending="$names"
   while [ -n "$pending" ]; do
+    if [ "$hangs" -ge "$max_hangs" ]; then
+      while IFS= read -r name; do
+        record "$dir" "$name" "not judged — go-bite stops after $max_hangs runs that hang"
+      done <<<"$pending"
+      continue 2
+    fi
     pattern="$(printf '%s' "$pending" | paste -sd'|' -)"
 
     printf '::group::go test ./%s -run ^(%s)$ against %s\n' "$dir" "$pattern" "$short"
     # -vet=off: vet's checks grow with the toolchain, so old source can fail a NEW
-    # vet — a build failure that says nothing about the tests. -v so each test can be
-    # judged by name instead of by the package's overloaded exit code.
+    # vet — a build failure that says nothing about the tests. -v=test2json so each test
+    # can be judged by name instead of by the package's overloaded exit code.
     # shellcheck disable=SC2086  # TEST_ARGS is a deliberate flag list
-    out="$(cd "$tree/$root" && go test $TEST_ARGS -vet=off -v -run "^($pattern)\$" "./$rel" 2>&1)"
+    out="$(cd "$tree/$root" && go test $TEST_ARGS -vet=off -v=test2json -run "^($pattern)\$" "./$rel" 2>&1)"
     rc=$?
-    printf '%s\n::endgroup::\n' "$out"
     # Every search below reads this FILE, never `printf "$out" | grep`. Under
     # `set -o pipefail` that idiom reports the pipeline as FAILED whenever grep -q
     # finds its match early: grep exits at the first hit, printf takes SIGPIPE
@@ -486,10 +524,14 @@ while IFS= read -r dir; do
     # "never ran against the pre-change tree", with a stray "printf: write error:
     # Broken pipe" beside it (akira-toriyama/glyph#66).
     printf '%s\n' "$out" >"$work/out.txt"
+    # The log gets the output without the characters that test2json adds: ^V, and the ^O
+    # and ^N around the text of a t.Error.
+    LC_ALL=C tr -d '\016\017\026' <"$work/out.txt"
+    printf '::endgroup::\n'
 
     case "$out" in
       *'[setup failed]'*)
-        die "the pre-change tree does not resolve (\`$dir\` reports [setup failed]) — go-bite cannot judge this pull request. If the change legitimately reshapes the module graph, waive it with a \`Bite-exempt: <reason>\` trailer on every commit." ;;
+        die "the pre-change tree does not resolve (\`$dir\` reports [setup failed]) — go-bite cannot judge this pull request. If the change legitimately reshapes the module graph, waive it with a \`Bite-exempt: <reason>\` trailer on every commit. $if_pushed" ;;
     esac
 
     # A test that cannot be compiled against the old source could not have passed
@@ -505,31 +547,37 @@ while IFS= read -r dir; do
       printf '::group::go build ./... against %s\n' "$short"
       cat "$work/build.log"
       printf '::endgroup::\n'
-      die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the module graph or moves a package, waive it with a \`Bite-exempt: <reason>\` trailer on every commit."
-    fi
-
-    # A hang prints `panic: test timed out` and NO `--- FAIL:` line, so this arm has to
-    # come before judging tests by name. It is a bite: the old source did not finish.
-    if grep -q '^panic: test timed out' "$work/out.txt"; then
-      while IFS= read -r name; do record "$dir" "$name" 'bites — hangs without the change'; done <<<"$pending"
-      continue 2
+      die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the module graph or moves a package, waive it with a \`Bite-exempt: <reason>\` trailer on every commit. $if_pushed"
     fi
 
     [ "$rc" -eq 0 ] || failed=1
 
-    # Top-level results sit in column 0; subtest results are indented, and a failing
+    # A hang prints `panic: test timed out` and NO `--- FAIL:` line. It is a bite for the
+    # tests that were running: the old source did not finish them. The tests that ended
+    # before it have a result, and the others go to the next round.
+    : >"$work/hung"
+    if [ "$rc" -ne 0 ] && grep -q 'panic: test timed out after [0-9a-z.]*$' "$work/out.txt"; then
+      running "$work/out.txt" >"$work/hung"
+      [ ! -s "$work/hung" ] || hangs=$((hangs + 1))
+    fi
+
+    # A subtest prints a result line of its own, with a `/` in the name, and a failing
     # subtest already marks its parent.
     : >"$work/left"
     while IFS= read -r name; do
-      if grep -q "^--- FAIL: ${name} " "$work/out.txt"; then
+      if grep -q "${mark}--- FAIL: ${name} " "$work/out.txt"; then
         record "$dir" "$name" 'bites — fails without the change'
         bit_here=1
         ran=1
-      elif grep -q "^--- PASS: ${name} " "$work/out.txt"; then
+      elif grep -q "${mark}--- PASS: ${name} " "$work/out.txt"; then
         record "$dir" "$name" 'passes without the change — pins nothing'
         ran=1
-      elif grep -q "^--- SKIP: ${name} " "$work/out.txt"; then
+      elif grep -q "${mark}--- SKIP: ${name} " "$work/out.txt"; then
         record "$dir" "$name" 'skipped itself against the pre-change tree'
+      elif grep -qxF -- "$name" "$work/hung"; then
+        record "$dir" "$name" 'bites — hangs without the change'
+        bit_here=1
+        ran=1
       else
         printf '%s\n' "$name" >>"$work/left"
       fi
@@ -544,13 +592,13 @@ while IFS= read -r dir; do
     # that the tests ran to the end, so nothing died. The output does not say which of
     # several tests in progress ended the binary, so they are judged together: each may pass
     # on its own, as with two tests that write one map.
-    if [ "$left" = "$pending" ] && [ "$rc" -ne 0 ] && ! grep -qx 'PASS' "$work/out.txt"; then
+    if [ "$left" = "$pending" ] && [ "$rc" -ne 0 ] && ! grep -q "${mark}PASS\$" "$work/out.txt"; then
       verdict='bites — ends the test binary without the change'
-      [ "$(grep -c '^=== RUN   [^/]*$' "$work/out.txt")" -le 1 ] \
+      [ "$(grep -c "${mark}=== RUN   [^/]*\$" "$work/out.txt")" -le 1 ] \
         || verdict='bites — one of the tests in progress ends the test binary without the change (judged collectively)'
       : >"$work/left"
       while IFS= read -r name; do
-        if grep -qx "=== RUN   ${name}" "$work/out.txt"; then
+        if grep -q "${mark}=== RUN   ${name}\$" "$work/out.txt"; then
           record "$dir" "$name" "$verdict"
           bit_here=1
           ran=1
@@ -563,7 +611,7 @@ while IFS= read -r dir; do
 
     if [ "$left" = "$pending" ]; then
       name="$(sed -n '1p' "$work/left")"
-      if [ "$rc" -eq 0 ] && ! grep -qx "=== RUN   ${name}" "$work/out.txt"; then
+      if [ "$rc" -eq 0 ] && ! grep -q "${mark}=== RUN   ${name}\$" "$work/out.txt"; then
         die "$name never ran against the pre-change tree, so the gate cannot judge it (a build constraint excluding it on $(go env GOOS) is the usual cause)"
       fi
       die "the run against the pre-change tree ended without a result for $name, so the gate cannot judge it — the \`go test\` output above shows how it ended"
@@ -596,6 +644,6 @@ fi
 
 # shellcheck disable=SC2016  # single-quoted on purpose: %s is printf's, and the
 # backticks are literal text in the message.
-printf '::error::go-bite: every test this pull request adds or changes still passes against %s, the source before it. Those tests pin nothing, so the change they accompany is unproven. Make one of them fail without the change; or annotate a test that deliberately pins current behaviour with `bite-exempt: <reason>` in its doc comment; or, for a refactor that changes no behaviour at all, add a `Bite-exempt: <reason>` trailer to every commit.\n' \
-  "$short" >&2
+printf '::error::go-bite: every test this pull request adds or changes still passes against %s, the source before it. Those tests pin nothing, so the change they accompany is unproven. Make one of them fail without the change; or annotate a test that deliberately pins current behaviour with `bite-exempt: <reason>` in its doc comment; or, for a refactor that changes no behaviour at all, add a `Bite-exempt: <reason>` trailer to every commit. %s\n' \
+  "$short" "$if_pushed" >&2
 exit 1

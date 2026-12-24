@@ -29,11 +29,16 @@ On every pull request that touches shipping source, `go-bite`:
 The exit codes are the contract: `0` at least one test bit (or the gate stood
 down), `1` the tests pin nothing, `2` the gate could not judge.
 
-**Every test is judged by name**, in `go test -v`'s own stream — never by the
+**Every test is judged by name**, in the stream of `go test -v=test2json` — never by the
 package's exit code. A package can exit non-zero while every selected test passes: a
 `TestMain` that exits after `m.Run`, a race report from a goroutine outliving a
 test, a flake. Crediting that as a bite is precisely the false green this exists to
 stop, so it is exit 2 instead.
+
+`-v=test2json`, which needs Go 1.20 or later, makes the test binary put a control
+character before each of its own lines. The gate finds a result by that character, so a
+test whose output does not end in a newline (`progress...--- PASS: TestX`) is judged
+like any other. The job log gets the output without the character.
 
 **What the gate selects** is wider than the test functions a diff literally touches,
 because the cheapest way past a span-based gate is to put the assertion somewhere
@@ -49,7 +54,12 @@ else:
 ## What counts as a bite
 
 - **A failing assertion.** The obvious case.
-- **A hang.** The old source did not finish; hence the `-timeout` in the defaults.
+- **A hang.** The old source did not finish; hence the `-timeout` in the defaults. Only
+  the tests that were running when the timeout ended the test binary count as hanging.
+  A test that ended before it keeps its own result, and the gate runs the others again,
+  as it does after a crash. Each run that hangs lasts for the whole `-timeout`, so the
+  gate stops after three of them: the table then says `not judged` for a test that still
+  has no result.
 - **A crash.** A test that panics on the old source ends the test binary, and
   `go test` does not run the tests after it. The gate runs those tests again without
   the one that panicked, until each selected test has a result of its own. A panic on
@@ -105,7 +115,9 @@ otherwise demand an annotation per function.
 
 It has to be a real trailer — parsed with `git interpret-trailers`, so a line that
 merely starts a paragraph waives nothing — and **every** non-merge commit in the
-range has to carry it, because the claim is about the whole pull request.
+range has to carry it, because the claim is about the whole pull request. If commits
+without the trailer are already pushed, do not force-push: make them again with the
+trailer on a new branch, and open a new pull request from it.
 
 Both demand a reason, and both are echoed into the job summary and (for the trailer)
 into the permanent history. That is the whole enforcement mechanism: the opt-out is
@@ -129,6 +141,7 @@ test, not an annotation.
   counts as a bite — the safe direction.
 - A test that only bites under a flag absent from `test-args` (a data-race fix
   without `-race`) reads as non-biting. Hence `-race` in the default.
+- A test that is only slow counts as a hang if it is running when `-timeout` ends.
 - One biting test carries a pull request that also adds a vacuous one. The per-test
   table names the vacuous one and warns; it does not fail.
 - A test relocation combined with a shipping change goes red: a moved file is wholly

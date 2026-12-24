@@ -112,8 +112,9 @@ func TestGreetVacuous(t *testing.T) {
 }
 EOF
 run_gate
-expect 1 "a new test that passes on the old source fails the gate" \
-  'passes against' 'TestGreetVacuous'
+expect 1 "a new test that passes on the old source fails the gate, and a pushed branch needs no force-push" \
+  'passes against' 'TestGreetVacuous' \
+  '^::error::.*trailer to every commit\. If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it\.$'
 
 # The same shape, but the test asserts the fixed behaviour: it fails on the old
 # source, so the pull request has shown what it claims.
@@ -347,6 +348,24 @@ RC=$?
 expect 0 "a Bite-exempt trailer on every commit waives the gate" \
   'waived by a Bite-exempt trailer' 'behaviour unchanged'
 
+# A trailer whose reason is still the placeholder waives nothing. The commit is pushed by
+# the time the gate reads it, so the message says how to correct it without a force-push.
+repo_new
+cat >>"$REPO/pkg/pkg.go" <<'EOF'
+
+// Unrelated is the shipping change.
+func Unrelated() int { return 1 }
+EOF
+git -C "$REPO" add -A
+git -C "$REPO" commit --quiet -m "refactor
+
+Bite-exempt: <reason>"
+HEAD_SHA="$(git -C "$REPO" rev-parse HEAD)"
+OUT="$(cd "$REPO" && BASE_SHA="$BEFORE" HEAD_SHA="$HEAD_SHA" bash "$script" 2>&1)"
+RC=$?
+expect 2 "a Bite-exempt trailer that is still the placeholder is an error that says how to correct it" \
+  'still the placeholder' 'do not force-push: make the commits again with the reason on a new branch'
+
 # A golden file updated to the fixed output is half the assertion, so testdata has
 # to travel back onto the old tree with the test. Without the fixture travelling,
 # the old source and the OLD golden agree and the gate would call this vacuous.
@@ -507,7 +526,7 @@ func TestGreetVacuousBesideALanguageDowngrade(t *testing.T) {
 EOF
 run_gate
 expect 2 "a pre-change tree that does not compile on its own is not a bite" \
-  'does not compile on its own'
+  'does not compile on its own' 'trailer on every commit\. If commits .* do not force-push'
 
 # A committed fuzz crasher IS the regression test, and it arrives with no `_test.go`
 # change at all — the gate has to follow the seed to its target.
@@ -870,6 +889,198 @@ run_gate
 grep -q 'build constraint' <<<"$OUT" && RC=99
 expect 2 "a panic before the first test is an error that does not blame a build constraint" \
   'ended without a result for TestGreetAfterAnInitPanic'
+
+# A test that hangs ends the test binary at `-timeout`, like a panic. Only the test that
+# is running at that moment hangs. One that ended before it, one that waits in t.Parallel()
+# and one that had not started pin nothing here, and the table has to say so. The hanging
+# test leaves its line open, so the timeout panic does not start at column 0 either.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	if name == "" {
+		select {}
+	}
+	return "hi " + name
+}
+EOF
+commit "before that hangs on empty"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hi " + name
+}
+EOF
+cat >"$REPO/pkg/hang_test.go" <<'EOF'
+package pkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestVacuousBeforeAHang(t *testing.T) {}
+
+func TestVacuousInParallel(t *testing.T) { t.Parallel() }
+
+func TestGreetHangs(t *testing.T) {
+	fmt.Print("greeting...")
+	if Greet("") != "hi " {
+		t.Fatal("wrong")
+	}
+}
+
+func TestVacuousAfterAHang(t *testing.T) {}
+
+func ExampleGreet() {
+	fmt.Println(Greet(""))
+	// Output: hi
+}
+EOF
+TEST_ARGS="-count=1 -timeout=3s" run_gate
+expect 0 "only the test that is running hangs, and the tests around it are judged one by one" \
+  'TestVacuousBeforeAHang — passes without the change' \
+  'TestVacuousInParallel — passes without the change' \
+  'TestGreetHangs — bites — hangs without the change' \
+  'TestVacuousAfterAHang — passes without the change' \
+  'ExampleGreet — bites — hangs without the change'
+
+# Each hang costs a whole `-timeout`, and the job has 20 minutes. The gate stops after
+# the third one, with the bites it has, and it does not guess about the rest, which
+# includes the packages that it has not run yet.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	select {}
+}
+EOF
+cat >"$REPO/pkg/pkg_test.go" <<'EOF'
+package pkg
+EOF
+commit "before that always hangs"
+BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hi " + name
+}
+EOF
+cat >"$REPO/pkg/hang_test.go" <<'EOF'
+package pkg
+
+import "testing"
+
+func TestHang1(t *testing.T) { Greet("a") }
+func TestHang2(t *testing.T) { Greet("a") }
+func TestHang3(t *testing.T) { Greet("a") }
+func TestHang4(t *testing.T) { Greet("a") }
+EOF
+mkdir "$REPO/pkgz"
+cat >"$REPO/pkgz/hang_test.go" <<'EOF'
+package pkgz
+
+import (
+	"testing"
+
+	"example.invalid/bite/pkg"
+)
+
+func TestHangElsewhere(t *testing.T) { pkg.Greet("a") }
+EOF
+TEST_ARGS="-count=1 -timeout=2s" run_gate
+expect 0 "the gate stops after three runs that hang, and says which test it did not judge" \
+  'TestHang1 — bites — hangs' 'TestHang2 — bites — hangs' 'TestHang3 — bites — hangs' \
+  'TestHang4 — not judged — go-bite stops after 3 runs that hang' \
+  'pkgz TestHangElsewhere — not judged'
+
+# Output that does not end in a newline pushes the result line away from column 0
+# (`progress...--- PASS: TestX`). The gate must still find it, in a test that passes and
+# in one that fails, and the log must not get the control characters that it searches for.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello " + name
+}
+EOF
+cat >"$REPO/pkg/progress_test.go" <<'EOF'
+package pkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestGreetVacuousWithProgress(t *testing.T) {
+	fmt.Print("progress...")
+	if Greet("a") == "" {
+		t.Fatal("empty")
+	}
+}
+
+func TestGreetFixedWithProgress(t *testing.T) {
+	got := Greet("a")
+	defer fmt.Print("progress...")
+	if got != "hello a" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestGreetSkippedWithProgress(t *testing.T) {
+	defer fmt.Print("progress...")
+	t.Skip("not here")
+}
+EOF
+run_gate
+grep -q $'[\016\017\026]' <<<"$OUT" && RC=99
+expect 0 "a test whose output does not end in a newline is judged by its result" \
+  'TestGreetVacuousWithProgress — passes without the change' \
+  'TestGreetFixedWithProgress — bites — fails without the change' \
+  'TestGreetSkippedWithProgress — skipped itself'
+
+# The same output before a panic on another goroutine, which leaves no result line.
+repo_new
+cat >"$REPO/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Greet is the shipping behaviour under test.
+func Greet(name string) string {
+	return "hello: " + name
+}
+EOF
+cat >"$REPO/pkg/progress_test.go" <<'EOF'
+package pkg
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestGreetPanicsWithProgress(t *testing.T) {
+	fmt.Print("progress...")
+	got := make(chan string)
+	go func() { got <- strings.Split(Greet("a"), ": ")[1] }()
+	if <-got != "a" {
+		t.Fatal("wrong")
+	}
+}
+EOF
+run_gate
+expect 0 "a test that ends the binary after an open line still bites" \
+  'TestGreetPanicsWithProgress — bites — ends the test binary without the change'
 
 # A build constraint that leaves the test out is still named as the usual cause.
 repo_new

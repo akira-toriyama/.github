@@ -72,6 +72,11 @@ die() { printf '::error::swift-bite: %s\n' "$*" >&2; exit 2; }
 note() { printf '::notice::swift-bite: %s\n' "$*"; }
 warn() { printf '::warning::swift-bite: %s\n' "$*"; }
 
+# How to add or correct the trailer in commits that are already pushed. Every message
+# about the trailer ends with one of these: "every commit" alone reads as a force-push.
+if_pushed='If commits without the trailer are already pushed, do not force-push: make them again with the trailer on a new branch, and open a new pull request from it.'
+if_pushed_reason='If the commit is already pushed, do not force-push: make the commits again with the reason on a new branch, and open a new pull request from it.'
+
 [ -n "${BASE_SHA:-}" ] || die "BASE_SHA is required"
 [ -n "${HEAD_SHA:-}" ] || die "HEAD_SHA is required"
 TEST_ARGS="${TEST_ARGS:-}"
@@ -196,9 +201,9 @@ if [ -n "$commits" ]; then
       break
     fi
     waiver="$(printf '%s' "${line#Bite-exempt:}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    [ -n "$waiver" ] || die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") states no reason"
+    [ -n "$waiver" ] || die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") states no reason. $if_pushed_reason"
     case "$waiver" in
-      '<'*'>') die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") is still the placeholder — state the real reason" ;;
+      '<'*'>') die "the \`Bite-exempt:\` trailer on $(git rev-parse --short "$commit") is still the placeholder — state the real reason. $if_pushed_reason" ;;
     esac
   done
 fi
@@ -385,8 +390,8 @@ finish() {
 
   # shellcheck disable=SC2016  # single-quoted on purpose: the backticks are
   # literal text in the message.
-  printf '::error::swift-bite: every test this pull request adds or changes still passes against %s, the source before it. Those tests pin nothing, so the change they accompany is unproven. Make one of them fail without the change; or annotate a test that deliberately pins current behaviour with `bite-exempt: <reason>` in the comment above it; or, for a refactor that changes no behaviour at all, add a `Bite-exempt: <reason>` trailer to every commit.\n' \
-    "$short" >&2
+  printf '::error::swift-bite: every test this pull request adds or changes still passes against %s, the source before it. Those tests pin nothing, so the change they accompany is unproven. Make one of them fail without the change; or annotate a test that deliberately pins current behaviour with `bite-exempt: <reason>` in the comment above it; or, for a refactor that changes no behaviour at all, add a `Bite-exempt: <reason>` trailer to every commit. %s\n' \
+    "$short" "$if_pushed" >&2
   exit 1
 }
 
@@ -410,7 +415,7 @@ if [ "$buildrc" -ne 0 ]; then
   printf '::group::swift build against %s\n' "$short"
   cat "$work/srcbuild.log"
   printf '::endgroup::\n'
-  die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the package or its dependencies, waive it with a \`Bite-exempt: <reason>\` trailer on every commit."
+  die "the pre-change tree does not compile on its own, so its test failures say nothing about this pull request. If the change legitimately reshapes the package or its dependencies, waive it with a \`Bite-exempt: <reason>\` trailer on every commit. $if_pushed"
 fi
 
 # `swift test list` binds each scanner id to the module-qualified id the runner
@@ -530,6 +535,10 @@ esc() { printf '%s' "$1" | sed 's/[][\\.^$()|*+?{}]/\\&/g'; }
 run_started=0
 grep -qE "^Test Suite 'Selected tests' started|^◇ Test run started\." "$work/out.txt" && run_started=1
 
+# The searches do not anchor a result line to column 0. A test that writes to standard
+# error without a newline at the end pushes the line along: `progress...Test Case '-[…]'
+# passed`, `progress...✔ Test name() passed` (measured, Xcode 27.2). The symbol, or the
+# module and the class, before the name keeps the match exact.
 bit=0
 ran=0
 : >"$work/pending.tsv"
@@ -538,11 +547,11 @@ while IFS=$'\t' read -r kind full suffix display; do
     # `Mod.Class/testFoo` prints as `-[Mod.Class testFoo]`.
     obj="-[$(printf '%s' "$full" | sed 's|/| |')]"
     e="$(esc "$obj")"
-    if grep -qE "^Test Case '${e}' failed" "$work/out.txt"; then
+    if grep -qE "Test Case '${e}' failed" "$work/out.txt"; then
       record "$kind" "$full" 'bites — fails without the change'; bit=1; ran=1
-    elif grep -qE "^Test Case '${e}' passed" "$work/out.txt"; then
+    elif grep -qE "Test Case '${e}' passed" "$work/out.txt"; then
       record "$kind" "$full" 'passes without the change — pins nothing'; ran=1
-    elif grep -qE "^Test Case '${e}' skipped" "$work/out.txt"; then
+    elif grep -qE "Test Case '${e}' skipped" "$work/out.txt"; then
       record "$kind" "$full" 'skipped itself against the pre-change tree'
     else
       printf '%s\t%s\n' "$kind" "$full" >>"$work/pending.tsv"
@@ -559,11 +568,11 @@ while IFS=$'\t' read -r kind full suffix display; do
       e="(${e}|\"$(esc "$display")\")"
     fi
     caseclause=' (with [0-9]+ test cases? )?'
-    if grep -qE "^✘ Test ${e}${caseclause}failed after " "$work/out.txt"; then
+    if grep -qE "✘ Test ${e}${caseclause}failed after " "$work/out.txt"; then
       record "$kind" "$full" 'bites — fails without the change'; bit=1; ran=1
-    elif grep -qE "^✔ Test ${e}${caseclause}passed after " "$work/out.txt"; then
+    elif grep -qE "✔ Test ${e}${caseclause}passed after " "$work/out.txt"; then
       record "$kind" "$full" 'passes without the change — pins nothing'; ran=1
-    elif grep -qE "^➜ Test ${e} skipped" "$work/out.txt"; then
+    elif grep -qE "➜ Test ${e} skipped" "$work/out.txt"; then
       record "$kind" "$full" 'skipped itself against the pre-change tree'
     else
       printf '%s\t%s\n' "$kind" "$full" >>"$work/pending.tsv"
