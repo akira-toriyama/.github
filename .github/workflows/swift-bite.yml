@@ -19,18 +19,20 @@ name: swift-bite
 #   bite:
 #     uses: akira-toriyama/.github/.github/workflows/swift-bite.yml@v2
 #
-# Only pull_request events carry the two commits the gate compares, so the job
-# skip-passes on push. A pull request pays one extra checkout plus one debug
-# build and one filtered `swift test` of the pre-change tree.
+# Only pull_request events carry the two commits the gate compares, so both jobs
+# skip-pass on push. On a pull request, `scope` asks on ubuntu whether there is
+# anything to judge. Only when there is does `bite` start on macOS, and it pays
+# one debug build and one filtered `swift test` of the pre-change tree.
 
 on:
   workflow_call:
     inputs:
       runner:
         description: >-
-          Runner label. macos-26 matches the app family's platform floor
-          (`swift test` executes the built binaries, and a macos-15 host cannot
-          load minos-26 images); a lower-floor package may pass macos-15.
+          Runner label of the `bite` job. macos-26 matches the app family's
+          platform floor (`swift test` executes the built binaries, and a
+          macos-15 host cannot load minos-26 images); a lower-floor package may
+          pass macos-15.
         type: string
         default: 'macos-26'
       test-args:
@@ -47,10 +49,39 @@ permissions:
   contents: read
 
 jobs:
-  bite:
+  # The same script as `bite`, stopped before its first step that needs Swift. The
+  # repositories of the account share a few macOS runners, and many pull requests
+  # stand the gate down on the diff or the trailers alone, which any runner can read.
+  scope:
     # Only a pull request has a base and a head to compare; on push there is no
     # claim under review.
     if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      judge: ${{ steps.scope.outputs.judge }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          # As in `bite`: the merge base needs the history.
+          fetch-depth: 0
+          persist-credentials: false
+      # `bite` below says why the composite is reached through `$/` and why these
+      # are the two commits.
+      - id: scope
+        uses: $/actions/swift-bite
+        with:
+          base-sha: ${{ github.sha }}^1
+          head-sha: ${{ github.sha }}
+          scope-only: 'true'
+
+  bite:
+    needs: scope
+    # `false` is the only answer that skips the verdict. A scope job that fails
+    # leaves the output empty, and `!cancelled()` lets this job start all the same:
+    # with `needs:` alone, that failure would skip a required check, and a skipped
+    # required check does not stop a merge.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.judge != 'false' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:

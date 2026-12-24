@@ -161,6 +161,29 @@ expect() {
   rm -rf "$REPO"
 }
 
+# A PATH with git and the text tools the scope run uses, and no Swift.
+no_swift="$(mktemp -d "${TMPDIR:-/tmp}/swift-bite-test.XXXXXX")" || exit 1
+trap 'rm -rf "$no_swift"' EXIT
+for tool in dirname git grep mktemp rm sed; do
+  ln -s "$(command -v "$tool")" "$no_swift/$tool"
+done
+
+# run_scope <base> <head> — make the scope run, with no Swift on PATH. Sets RC and OUT:
+# stdout+stderr, the job summary, and `GITHUB_OUTPUT=[…]` with what the run wrote there.
+run_scope() {
+  local files
+  files="$(mktemp -d "${TMPDIR:-/tmp}/swift-bite-test.XXXXXX")" || exit 1
+  : >"$files/output"
+  : >"$files/summary"
+  OUT="$(cd "$REPO" && PATH="$no_swift" BASE_SHA="$1" HEAD_SHA="$2" SWIFT_BITE_SCOPE_ONLY=true \
+    GITHUB_OUTPUT="$files/output" GITHUB_STEP_SUMMARY="$files/summary" "$BASH" "$script" 2>&1)"
+  RC=$?
+  OUT="$OUT
+$(cat "$files/summary")
+GITHUB_OUTPUT=[$(cat "$files/output")]"
+  rm -rf "$files"
+}
+
 # skip_verdict <name> — scan-only mode's loud placeholder.
 skip_verdict() {
   echo "SKIP - $1 (scan-only mode: this toolchain cannot run the verdict stage)"
@@ -336,6 +359,68 @@ OUT="$(cd "$REPO" && BASE_SHA=0000000000000000000000000000000000000000 HEAD_SHA=
 RC=$?
 expect 2 "an unreachable base commit is an environment error" \
   'not in this checkout'
+
+# cases: the scope run
+# It answers the caller's question, "does a verdict run have to follow?", with git alone.
+# `false` is what makes the workflow skip the macOS job, so each way to it is pinned here,
+# and so are the two answers that must not skip it.
+
+repo_new
+cat >>"$REPO/Tests/MiniTests/GreetTests.swift" <<'EOF'
+
+@Test func anotherPin() {
+    #expect(greet("b") == "hi b")
+}
+EOF
+commit "after"
+run_scope "$BEFORE" HEAD
+expect 0 "the scope run stands down on a test-only pull request" \
+  '^Stood down: .*claims nothing about behaviour' '^GITHUB_OUTPUT=\[judge=false\]$'
+
+repo_new
+fix_greet
+commit "after"
+run_scope "$BEFORE" HEAD
+expect 0 "the scope run stands down on a fix with no test change" \
+  '^Stood down: no Swift test file was added or changed' '^GITHUB_OUTPUT=\[judge=false\]$'
+
+repo_new
+fix_greet
+cat >>"$REPO/Tests/MiniTests/GreetTests.swift" <<'EOF'
+
+@Test func greetVacuous() {
+    #expect(greet("a").hasPrefix("h"))
+}
+EOF
+commit "$(printf 'refactor\n\nBite-exempt: pure rename, no behaviour change')"
+run_scope "$BEFORE" HEAD
+expect 0 "the scope run stands down on a Bite-exempt trailer on every commit" \
+  '^Waived by .* pure rename' '^GITHUB_OUTPUT=\[judge=false\]$'
+
+# The same change, and one commit does not carry the trailer.
+repo_new
+fix_greet
+cat >>"$REPO/Tests/MiniTests/GreetTests.swift" <<'EOF'
+
+@Test func greetVacuous() {
+    #expect(greet("a").hasPrefix("h"))
+}
+EOF
+commit "$(printf 'half one\n\nBite-exempt: only this commit says so')"
+echo "// nudge" >>"$REPO/Sources/Mini/Mini.swift"
+commit "half two, no trailer"
+run_scope "$BEFORE" HEAD
+expect 0 "the scope run asks for a verdict when a test file changed beside the source" \
+  '^Not decided here: ' '^GITHUB_OUTPUT=\[judge=true\]$'
+
+# What the workflow hands over when `github.sha` is empty. `git diff` between two empty
+# names exits 0 and lists nothing, which would read as "changes only tests".
+repo_new
+fix_greet
+commit "after"
+run_scope "^1" ""
+expect 2 "the scope run answers nothing when the commits are empty" \
+  'HEAD_SHA is required' '^GITHUB_OUTPUT=\[\]$'
 
 # cases: the verdict
 if [ "$scan_only" -eq 1 ]; then

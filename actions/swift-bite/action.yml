@@ -18,22 +18,40 @@ inputs:
     description: 'Seconds before the verdict run is read as a hang (the runner ships no `timeout` binary; the watchdog is built in).'
     required: false
     default: '600'
+  scope-only:
+    description: >-
+      `true` answers only what git can answer, on any runner and with no Swift
+      toolchain: whether there is anything to judge. The answer is the `judge`
+      output.
+    required: false
+    default: 'false'
+
+outputs:
+  judge:
+    description: >-
+      Set by a `scope-only` run: `false` when the gate stood down, `true` when a
+      run without `scope-only` has to give the verdict. Empty when the scope run
+      failed, so skip the verdict run on `false` alone.
+    value: ${{ steps.gate.outputs.judge }}
 
 runs:
   using: composite
   steps:
     # The macOS runner images turn Reduce Motion on, and the gate exits 2 when every selected test skips itself.
     - name: Turn Reduce Motion off
+      if: runner.os == 'macOS'
       shell: bash
       run: defaults write com.apple.universalaccess reduceMotion -bool false
 
     # The whole gate is the script, so the table test in tests/swift-bite.test.sh
     # runs exactly what CI runs. Inputs travel as env, never interpolated into
     # the shell (zizmor template-injection).
-    - shell: bash
+    - id: gate
+      shell: bash
       env:
         BASE_SHA: ${{ inputs.base-sha }}
         HEAD_SHA: ${{ inputs.head-sha }}
         TEST_ARGS: ${{ inputs.test-args }}
         SWIFT_BITE_TIMEOUT: ${{ inputs.timeout-seconds }}
+        SWIFT_BITE_SCOPE_ONLY: ${{ inputs.scope-only }}
       run: ${{ github.action_path }}/swift-bite.sh
