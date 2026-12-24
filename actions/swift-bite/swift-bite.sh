@@ -48,6 +48,12 @@
 #   SWIFT_BITE_TIMEOUT  optional — seconds before the verdict run is killed and
 #              read as a hang (default 600). The runner has no `timeout` binary,
 #              so the watchdog is built in.
+#   SWIFT_BITE_SCOPE_ONLY  optional — `true` stops the run at the last question
+#              that git alone can answer, so it needs no Swift toolchain and no
+#              macOS. It writes `judge=false` to GITHUB_OUTPUT when the gate
+#              stood down by then, and `judge=true` when a run without this
+#              setting has to give the verdict. A run that dies writes neither:
+#              skip the verdict run on `judge=false` alone.
 #
 # Deliberately accepted limitations:
 #   - Coverage is not judged; a fix with no test at all stands the gate down.
@@ -81,11 +87,14 @@ if_pushed_reason='If the commit is already pushed, do not force-push: make the c
 [ -n "${HEAD_SHA:-}" ] || die "HEAD_SHA is required"
 TEST_ARGS="${TEST_ARGS:-}"
 SWIFT_BITE_TIMEOUT="${SWIFT_BITE_TIMEOUT:-600}"
+SWIFT_BITE_SCOPE_ONLY="${SWIFT_BITE_SCOPE_ONLY:-false}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 
-command -v swift >/dev/null || die "swift is not on PATH"
-command -v swiftc >/dev/null || die "swiftc is not on PATH"
+if [ "$SWIFT_BITE_SCOPE_ONLY" != true ]; then
+  command -v swift >/dev/null || die "swift is not on PATH"
+  command -v swiftc >/dev/null || die "swiftc is not on PATH"
+fi
 repo="$(git rev-parse --show-toplevel)" || die "not inside a git repository"
 cd "$repo" || die "cannot enter $repo"
 
@@ -123,9 +132,17 @@ summary() {
 summary "### swift-bite — do the new tests bite?"
 summary ""
 
+# judge <true|false> — a scope run's answer: does a verdict run have to follow?
+judge() {
+  [ "$SWIFT_BITE_SCOPE_ONLY" = true ] || return 0
+  [ -n "${GITHUB_OUTPUT:-}" ] || return 0
+  printf 'judge=%s\n' "$1" >>"$GITHUB_OUTPUT"
+}
+
 stand_down() {
   note "$1"
   summary "Stood down: $1"
+  judge false
   exit 0
 }
 
@@ -210,11 +227,20 @@ fi
 if [ "$waived" -eq 1 ]; then
   warn "waived by a Bite-exempt trailer on every commit — $waiver"
   summary "Waived by a \`Bite-exempt:\` trailer on every commit — $waiver"
+  judge false
   exit 0
 fi
 
 if [ ! -s "$work/added" ] && [ ! -s "$work/modified" ]; then
   stand_down "no Swift test file was added or changed"
+fi
+
+# Everything below reads Swift. Whatever can be decided without it belongs above.
+if [ "$SWIFT_BITE_SCOPE_ONLY" = true ]; then
+  note "a Swift test file was added or changed, so a run with the Swift toolchain has to judge it"
+  summary "Not decided here: a Swift test file was added or changed, so a run with the Swift toolchain has to judge it."
+  judge true
+  exit 0
 fi
 
 # bitescan parses with the toolchain's own parser (sourcekitdInProc): names,

@@ -81,6 +81,33 @@ What travels back onto the pre-change tree: `Tests/**`, `Package.swift`,
 `Package.resolved`. A test needing a new `Sources/` helper fails to build
 there, which is a bite — the safe direction.
 
+## Which runner decides what
+
+The reusable has two jobs, and both run the same script. `scope` runs it on
+`ubuntu-latest` with `scope-only: true`, which stops it before the first step that
+needs Swift. By then the script has asked the three questions that git alone can
+answer, in this order:
+
+| Question | If yes |
+|---|---|
+| Are all the changed files under `Tests/`? | stood down |
+| Does every commit carry a `Bite-exempt: <reason>` trailer? | waived |
+| Is there no Swift test file that was added or changed? | stood down |
+
+After a yes, the summary of `bite / scope` gives the reason, and `bite / bite` is
+skipped, so the pull request takes no macOS runner. After three noes, `bite` starts on
+macOS and gives the verdict. It also decides everything that needs the scanner: a
+`bite-exempt:` comment above a test, and an edit that changes only comments.
+
+Only a yes skips `bite`. When the scope job fails, `bite` runs the whole script and
+shows the same error in the required check, `bite / bite`. When the run is cancelled
+before `scope` ends, `bite / bite` is cancelled too, not skipped. Measured on
+2026-12-24 in swift-toml-edit: #80 (skipped, and cancelled in its second attempt), #81
+and #82 (a verdict on macOS, green and red), #83 (a scope job that fails).
+The same day, stand-in jobs with this `needs` and `!cancelled()` showed two more cases:
+`bite` starts after a scope job that ran out of time (run 51508383938), and is cancelled
+when the run is stopped while `scope` works (run 51508383948).
+
 ## Accepted limitations
 
 - `XCTestCase` subclassing is recognised by name, one level (the fleet's only
