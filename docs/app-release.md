@@ -78,7 +78,7 @@ Ask the human to approve the version together with the list of pull requests tha
 it releases. In an agent team, the lead asks. One approval covers one version of
 one app.
 
-This command prints the commits since the last release. The title of a merged
+This command prints the commits since the last release. The line of a merged
 pull request ends with its number. A commit pushed without a pull request, such
 as one from fleet-sync, has no number, so list it by its hash.
 
