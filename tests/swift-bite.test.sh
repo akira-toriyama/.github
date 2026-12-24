@@ -338,6 +338,7 @@ if [ "$scan_only" -eq 1 ]; then
     "a pre-change tree that does not compile on its own is not a bite" \
     "a vacuous test beside a biting one is reported, not hidden" \
     "a sloppy filter cannot leak a trap test into the verdict" \
+    "a test whose standard error does not end in a newline is judged by its result" \
     "a parameterized swift-testing test is judged, parens and all" \
     "a display-named swift-testing test is judged by its display line" \
     "a fixture-table edit outside every test puts the target suite on trial" \
@@ -513,6 +514,53 @@ EOF
 run_gate
 expect 1 "a sloppy filter cannot leak a trap test into the verdict" \
   'testGreet.*pins nothing' 'greetPins().*pins nothing'
+
+# Standard error that does not end in a newline pushes the result line away from column 0
+# (`progress...Test Case '-[…]' passed`). The gate must still find it, in both frameworks,
+# in a test that passes and in one that fails.
+repo_new
+fix_greet
+cat >"$REPO/Tests/MiniTests/ProgressTests.swift" <<'EOF'
+import Foundation
+import Testing
+import XCTest
+@testable import Mini
+
+func progress() { FileHandle.standardError.write(Data("progress...".utf8)) }
+
+final class ProgressTests: XCTestCase {
+    func testVacuousWithProgress() {
+        XCTAssertTrue(Mini.greet("a").hasPrefix("h"))
+        progress()
+    }
+    func testFixedWithProgress() {
+        XCTAssertEqual(Mini.greet("a"), "hello a")
+        progress()
+    }
+    func testSkippedWithProgress() throws {
+        defer { progress() }
+        throw XCTSkip("not here")
+    }
+}
+
+@Suite(.serialized) struct ProgressSuite {
+    @Test func vacuousWithProgress() {
+        #expect(greet("a").hasPrefix("h"))
+        progress()
+    }
+    @Test func fixedWithProgress() {
+        #expect(greet("a") == "hello a")
+        progress()
+    }
+}
+EOF
+run_gate
+expect 0 "a test whose standard error does not end in a newline is judged by its result" \
+  'testVacuousWithProgress — passes without the change' \
+  'testFixedWithProgress — bites — fails without the change' \
+  'testSkippedWithProgress — skipped itself' \
+  'vacuousWithProgress() — passes without the change' \
+  'fixedWithProgress() — bites — fails without the change'
 
 # Parameterized swift-testing: the id carries labelled parens — the shape that
 # breaks a naively escaped or naively anchored filter.

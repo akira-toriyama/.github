@@ -530,6 +530,10 @@ esc() { printf '%s' "$1" | sed 's/[][\\.^$()|*+?{}]/\\&/g'; }
 run_started=0
 grep -qE "^Test Suite 'Selected tests' started|^◇ Test run started\." "$work/out.txt" && run_started=1
 
+# The searches do not anchor a result line to column 0. A test that writes to standard
+# error without a newline at the end pushes the line along: `progress...Test Case '-[…]'
+# passed`, `progress...✔ Test name() passed` (measured, Xcode 27.2). The symbol, or the
+# module and the class, before the name keeps the match exact.
 bit=0
 ran=0
 : >"$work/pending.tsv"
@@ -538,11 +542,11 @@ while IFS=$'\t' read -r kind full suffix display; do
     # `Mod.Class/testFoo` prints as `-[Mod.Class testFoo]`.
     obj="-[$(printf '%s' "$full" | sed 's|/| |')]"
     e="$(esc "$obj")"
-    if grep -qE "^Test Case '${e}' failed" "$work/out.txt"; then
+    if grep -qE "Test Case '${e}' failed" "$work/out.txt"; then
       record "$kind" "$full" 'bites — fails without the change'; bit=1; ran=1
-    elif grep -qE "^Test Case '${e}' passed" "$work/out.txt"; then
+    elif grep -qE "Test Case '${e}' passed" "$work/out.txt"; then
       record "$kind" "$full" 'passes without the change — pins nothing'; ran=1
-    elif grep -qE "^Test Case '${e}' skipped" "$work/out.txt"; then
+    elif grep -qE "Test Case '${e}' skipped" "$work/out.txt"; then
       record "$kind" "$full" 'skipped itself against the pre-change tree'
     else
       printf '%s\t%s\n' "$kind" "$full" >>"$work/pending.tsv"
@@ -559,11 +563,11 @@ while IFS=$'\t' read -r kind full suffix display; do
       e="(${e}|\"$(esc "$display")\")"
     fi
     caseclause=' (with [0-9]+ test cases? )?'
-    if grep -qE "^✘ Test ${e}${caseclause}failed after " "$work/out.txt"; then
+    if grep -qE "✘ Test ${e}${caseclause}failed after " "$work/out.txt"; then
       record "$kind" "$full" 'bites — fails without the change'; bit=1; ran=1
-    elif grep -qE "^✔ Test ${e}${caseclause}passed after " "$work/out.txt"; then
+    elif grep -qE "✔ Test ${e}${caseclause}passed after " "$work/out.txt"; then
       record "$kind" "$full" 'passes without the change — pins nothing'; ran=1
-    elif grep -qE "^➜ Test ${e} skipped" "$work/out.txt"; then
+    elif grep -qE "➜ Test ${e} skipped" "$work/out.txt"; then
       record "$kind" "$full" 'skipped itself against the pre-change tree'
     else
       printf '%s\t%s\n' "$kind" "$full" >>"$work/pending.tsv"

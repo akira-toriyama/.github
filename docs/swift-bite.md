@@ -32,7 +32,10 @@ All measured on the gate's real runner (macos-15 / Xcode 26.3 / Swift 6.2.4,
 - **`--xunit-output` writes the swift-testing half only** (`*-swift-testing.xml`);
   no XCTest XML appears in a serial run. Verdicts are read from the console
   stream instead: `Test Case '-[Mod.Class testFoo]' passed/failed/skipped` for
-  XCTest, `✔/✘/➜ Test name() passed/failed/skipped` for swift-testing.
+  XCTest, `✔/✘/➜ Test name() passed/failed/skipped` for swift-testing. The gate finds
+  such a line anywhere in a line of output, because a test that writes to standard error
+  without a newline at the end pushes it along: `progress...Test Case '-[…]' passed`
+  (measured with Xcode 27.2, 2026-12-24).
 - **`swift build` does not compile test targets**, which makes it the
   discriminator go-bite gets from `go build ./...`: test build fails + source
   build stands → the tests call an API the pull request introduces → a bite;
