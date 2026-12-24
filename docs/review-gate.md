@@ -370,7 +370,11 @@ path of a deleted file, and the base branch was merged in between on 656 of
 the pairs.
 
 - No count was higher than the one of `v2.21.0`, with rename pairing or
-  without it.
+  without it. A second run the same day, on 2,400 pairs built by another
+  script that was not kept, found 2 pairs where the count with rename pairing
+  is higher, by 2 and by 4 lines. On each, the path that a file was renamed to
+  at one commit names another file at the other commit, and both files lost
+  lines that read the same. `v2.21.0` shared those lines.
 - On each of the 944 pairs whose merge base did not move, the count without
   rename pairing was the number of lines by which the two commits differ,
   file by file, where a line that moved within its file differs by none. The

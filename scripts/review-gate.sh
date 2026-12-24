@@ -66,7 +66,8 @@
 # would pass for a line that reads the same and that another file lost there at
 # the other commit, and lines changed since the review would go uncounted. A
 # path names two files like that when the base branch deletes or adds a file
-# between the two merge bases.
+# between the two merge bases, and when the pull request renames another file
+# onto the path after the review.
 #
 # THE VERDICTS, first match:
 #   exempt         HEAD_REF starts with an EXEMPT prefix                   PASS
