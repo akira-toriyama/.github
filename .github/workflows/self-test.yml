@@ -87,6 +87,7 @@ on:
       # smoke-taplo lints the WHOLE repo (taplo.yml has no path input), so any
       # *.toml change should re-run it — an unclean file then fails on ITS OWN PR
       # rather than being admitted silently and reddening a later unrelated one.
+      # The pattern covers repos.toml in the root, which fleet-repos-test reads.
       - '**/*.toml'
 
 permissions:
@@ -106,9 +107,10 @@ jobs:
   # without a word. A change to this file runs all four.
   #
   # posix-portability is matched by directory, not by table: a list of the
-  # tables would have to follow every table that is added. Some tables also read
-  # files under .github/workflows/; a change to those alone is left to the ubuntu
-  # jobs, which run the same tables.
+  # tables would have to follow every table that is added. repos.toml is in it for
+  # fleet-repos.test.sh, which reads it. Some tables also read files under
+  # .github/workflows/; a change to those alone is left to the ubuntu jobs, which
+  # run the same tables.
   macos-scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -143,7 +145,7 @@ jobs:
           }
           scope swift-bite actions/swift-bite tests/swift-bite.test.sh
           scope swift-format .github/workflows/swift-format.yml tests/fixtures/swift
-          scope posix actions fleet scripts tests
+          scope posix actions fleet scripts tests repos.toml
 
   # Every self-call below is `uses: $/<path>`: GitHub's self-repository
   # reference, the path in the repository this workflow file lives in at the
@@ -665,6 +667,26 @@ jobs:
       - name: Table-test fleet-held
         run: bash tests/fleet-held.test.sh
 
+  # RUN the reader of repos.toml over a case table (the real .sh), and hold
+  # repos.toml to the lists that the fleet loops still read. An error the
+  # reader misses is a repository left out of something without a reason, or one
+  # that nobody decided about.
+  fleet-repos-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Reads tracked files and inputs it writes itself; never pushes. t-2nh8
+          persist-credentials: false
+      - name: Show the readers under test
+        run: |
+          set -euo pipefail
+          yq --version
+          jq --version
+      - name: Table-test fleet-repos
+        run: bash tests/fleet-repos.test.sh
+
   # RUN the bot-branch writer over a case table (the real .sh, stubbed gh).
   # glyph-pin-rewrite lands every repo's pin move through this script, and the
   # two properties it exists for are invisible to a live run that merely
@@ -875,6 +897,8 @@ jobs:
           bash --version | head -1
           sed --version 2>/dev/null | head -1 || echo "sed: BSD (no --version)"
           awk --version 2>/dev/null | head -1 || awk -W version 2>&1 | head -1 || true
+          yq --version
+          jq --version
       - name: The shell tables must pass on a BSD userland too
         run: |
           set -euo pipefail
@@ -905,6 +929,7 @@ jobs:
           bash tests/commit-identity-check.test.sh
           bash tests/commit-identity-audit.test.sh
           bash tests/swift-scope.test.sh
+          bash tests/fleet-repos.test.sh
 
   # RUN the go-bite gate over a case table (the real .sh) so a break fails HERE, not
   # in a fleet caller after @v2 moves. Each case builds a throwaway Go repo under

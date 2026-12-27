@@ -1,0 +1,158 @@
+# repos.toml — what differs from one repository of the account to the next, in
+# one place. scripts/fleet-repos.sh is its only reader.
+#
+# No fleet loop asks that script yet. fleet-sync.yml and
+# scripts/apply-repo-settings.sh read lists of their own, and
+# tests/fleet-repos.test.sh fails when one of them and this file differ. Change
+# both until the loop reads this file.
+#
+# WHAT IS LISTED: every repository that is neither archived nor a fork, each in
+# a table of its own. An empty table says that nothing differs. A repository
+# without a table is an error, and so is a table without a repository.
+#
+#   [repos.<name>]   a public repository, and the task board. A name that holds
+#                    a dot is quoted: [repos.".github"].
+#   [private.<id>]   any other private repository, by its GitHub id. This file
+#                    is public, so never write the name: not in a comment, and
+#                    not in a reason. The command below says which one an id is.
+#
+# TO ADD A REPOSITORY, add its table. One that fleet-sync must leave alone gets it
+# before its first push. TO RETIRE ONE, take its table out.
+#
+# WHAT A TABLE HOLDS: only what differs from the default. To leave a repository
+# out of something, write the reason as the value. There is no way to leave it
+# out without one.
+#
+#   skip-fleet-sync    = "<reason>"  fleet-sync writes no file and no secret to
+#                                    it. A file at a dest of MANIFEST is then the
+#                                    repository's own, and glyph-pin-rewrite moves
+#                                    the glyph pins in it.
+#   skip-settings      = "<reason>"  apply-repo-settings.sh leaves it alone.
+#   skip-token-flip    = "<reason>"  WITH_TOKEN_FLIP=1 leaves it alone: a job in
+#                                    it relies on the write default of the token.
+#   skip-protection    = "<reason>"  WITH_PROTECTION=1 leaves it alone.
+#   hold               = [{ src = "<src-glob>", reason = "<reason>", task = "<task id>" }]
+#                                    fleet-sync does not write these canonicals to
+#                                    it YET. The task is the one that makes the
+#                                    repository ready and takes the entry out
+#                                    (fleet/README.md, "Holding a canonical back").
+#   codeql-go          = true        WITH_CODEQL_GO=1 adds CodeQL's go analysis. It
+#                                    costs a build on every pull request, so each
+#                                    Go repository is a decision.
+#   immutable-releases = true        WITH_IMMUTABLE=1 makes its releases immutable
+#                                    (docs/repo-settings.md).
+#
+# To check this file against the account, and to see which repository an id is
+# (on a workstation, because it prints the names of private repositories):
+#
+#   gh repo list akira-toriyama --no-archived --source --limit 200 \
+#     --json id,name,visibility > <file>
+#   bash scripts/fleet-repos.sh compare < <file>
+#   NAME_PRIVATE=1 bash scripts/fleet-repos.sh show < <file>
+
+[repos.".github"]
+skip-fleet-sync = "the hub holds the canonicals: a sync would overwrite each source with a copy of itself"
+
+[repos.akira-toriyama]
+skip-protection = "the user's decision of 2026-12-20: main stays without required checks (docs/repo-settings.md, \"Where the review gate and repo-policy are required\")"
+
+[repos.canon]
+
+[repos.capsule]
+
+[repos.chord]
+immutable-releases = true
+
+[repos.cifail]
+codeql-go = true
+
+[repos.dotfiles]
+skip-protection = "main requires ci-gate in place of lint / lint, which the script would add: its required checks are kept by hand (docs/repo-settings.md)"
+
+[repos.facet]
+immutable-releases = true
+
+[repos.furrow]
+codeql-go = true
+
+[repos.furrow-usage-example]
+# A worked example that fleet-sync does write to, on purpose. It shows a furrow
+# board, which is its `.furrow/` directory, and no dest writes there. It has no
+# workflow of its own for a dest to overwrite, and its README says which of its
+# files are the fleet's standard files.
+skip-protection = "the user's decision of 2026-12-20: main stays without required checks (docs/repo-settings.md, \"Where the review gate and repo-policy are required\")"
+
+[repos.glance]
+
+[repos.glossary-site]
+
+[repos.glyph]
+codeql-go = true
+
+[repos.glyph-livefire]
+# Fleet-sync does write to it, on purpose: a live-fire harness pinned differently
+# from the fleet stops rehearsing it (#201).
+
+[repos.glyph-monorepo-livefire]
+# Fleet-sync does write to it, on purpose, for the reason glyph-livefire gives.
+skip-protection = "the user's decision of 2026-12-20: main stays without required checks (docs/repo-settings.md, \"Where the review gate and repo-policy are required\")"
+
+[repos.glyph-monorepo-usage-example]
+skip-fleet-sync = "a worked example, which shows one tool adopted as its README says, and nothing else: a standard file is a workflow the reader cannot tell from the adoption, and the commit-lint and version-preview dests would overwrite the callers glyph's README has the reader write"
+skip-protection = "the user's decision of 2026-12-21: a check is required only where main already had required checks, and this main had none"
+
+[repos.glyph-usage-example]
+skip-fleet-sync = "a worked example, which shows one tool adopted as its README says, and nothing else: a standard file is a workflow the reader cannot tell from the adoption, and the commit-lint and version-preview dests would overwrite the callers glyph's README has the reader write"
+skip-protection = "the user's decision of 2026-12-21: a check is required only where main already had required checks, and this main had none"
+
+[repos.halo]
+immutable-releases = true
+
+[repos.homebrew-tap]
+
+[repos.pare]
+codeql-go = true
+
+[repos.perch]
+immutable-releases = true
+
+# The task board: private, and the one that public files may name
+# (CONTRIBUTING.md, "Measured claims in committed documents").
+[repos.projects]
+
+[repos.prospector-sprite-template]
+skip-fleet-sync = "a GitHub template repository for other people: a repository made from it copies every file, so the fleet's workflows would fail in strangers' copies without the PATs they call for, and a commit-lint caller without a glyph.toml would redden glyph-pin-audit here"
+
+[repos.prq]
+
+[repos.quern]
+codeql-go = true
+
+[repos.ridge]
+
+[repos.sill]
+
+[repos.swift-template]
+
+[repos.swift-toml-edit]
+
+[repos.wand]
+immutable-releases = true
+
+[repos.zmk-vfx-beacon]
+
+[repos.zmk-vfx-lantern]
+
+[private.R_kgDOS9a-yQ]
+
+[private.R_kgDOT3D_6g]
+
+[private.R_kgDOTcJL7w]
+
+[private.R_kgDOTd6AxA]
+
+[private.R_kgDOUM1rxQ]
+
+[private.R_kgDOUbiJyA]
+
+[private.R_kgDOV5zf6w]
