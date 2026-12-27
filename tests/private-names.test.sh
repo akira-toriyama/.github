@@ -317,7 +317,7 @@ got="$(for f in .github/workflows/{fleet-sync,glyph-pin-rewrite,glyph-pin-audit,
   grep -nE '(^|[^[:alnum:]_])(echo|fail|skip|unreadable) ' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' \
     | sed -E 's/\$\((unless_private "\$label"|oneline) "(\$\(([^()]|\([^()]*\))*\)|[^"])*"( [0-9]+)?\)//g
               s/\$\(head -c 200 "\$ref_err"\)//' \
-    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|HELD|UNLISTED|NO_SETTINGS|NO_TOKEN_FLIP|NO_PROTECTION|CODEQL_GO|IMMUTABLE|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
+    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|HELD|UNLISTED|NO_SETTINGS|NO_TOKEN_FLIP|NO_PROTECTION|CODEQL_GO|NO_CODEQL_GO|IMMUTABLE|NO_IMMUTABLE|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
 done)"
 hasnt "no line of a loop prints a name or unfiltered text" '.'
 
