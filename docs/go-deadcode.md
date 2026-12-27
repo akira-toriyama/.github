@@ -64,6 +64,9 @@ of its own.
 - A whole package that no binary imports. The gate cannot tell a helper package for
   tests from one that lost its last user.
 - A call that never runs, such as one behind a condition that is always false.
+- An exported method that nothing calls, when a binary converts its type to an interface,
+  for example to print a value. `deadcode` counts the method as reachable, because
+  reflection could call it (measured with v0.54.0 on 2026-12-27).
 - Types, constants, variables and struct fields.
 
 ## Turning it on

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fail on a function that no binary of the module reaches: only tests call it, or
-# nothing does. golangci-lint's `unused` skips exported functions, so it reports
-# none of these. docs/go-deadcode.md has the reasoning and what the gate misses.
+# nothing does. golangci-lint's `unused` misses most of these: it skips exported functions
+# and counts a test as a use. docs/go-deadcode.md has the reasoning and what the gate misses.
 #
 # Run from the root of the module. deadcode gets the main packages by name, so it reads
 # only what they import, directly or not. With `./...` it would also read a package
