@@ -4,8 +4,10 @@
 # House-policy gate, no external tool: (1) translation files are banned — docs
 # live in English only (doc-consistency-policy; which file names count is
 # scripts/repo-policy-check.sh's to say); (2) an available(macOS …) gate at or
-# below the repo's own Package.swift floor is dead code. The logic + its table
-# test live in the hub (scripts/repo-policy-check.sh);
+# below the repo's own Package.swift floor is dead code; (3) no commit of the
+# pull request has an email address that scripts/commit-identity-check.sh
+# refuses. The logic + its table tests live in the hub (that script, and
+# scripts/repo-policy-check.sh for 1 and 2);
 # repos without a Package.swift skip check 2 automatically, so this caller is
 # fleet-safe on non-Swift repos too.
 name: repo-policy
