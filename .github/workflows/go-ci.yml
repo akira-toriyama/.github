@@ -67,6 +67,10 @@ on:
         description: 'Fail on a function that no binary of the module reaches (docs/go-deadcode.md). For a module with a main package.'
         type: boolean
         default: false
+      timeout-minutes:
+        description: 'Limit of each test job, above 5. `go test` stops a test binary 5 minutes earlier. Raise it when a package needs more than 10 minutes.'
+        type: number
+        default: 15
 
 # Least privilege: this reusable only reads the caller's repo. A reusable's
 # permissions further scope DOWN the caller's granted token; they never widen it.
@@ -80,7 +84,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.runners) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     # The fleet lint FLOOR (t-5xyp, ratified 2026-07-26): linters that run in every
     # caller whether or not its .golangci.yml lists them. One definition, read by
     # the lint step's `--enable` and by the floor check after it.
@@ -147,14 +151,21 @@ jobs:
       - run: go vet ./...
 
       # Data-race detector on every run (F5). Coverage is an opt-in summary (no gate).
+      # `-timeout` follows the job limit, so that `go test` ends a hung test, and
+      # prints its stacks, before the job limit does. The 5 minutes between them
+      # cover the steps above and the build of the tests, and keep the default at
+      # 10m, which is go's own.
       - name: test (-race)
         shell: bash
+        env:
+          JOB_MINUTES: ${{ inputs.timeout-minutes }}
         run: |
+          timeout="$((JOB_MINUTES - 5))m"
           if [ "${{ inputs.coverage }}" = "true" ]; then
-            go test -race -covermode=atomic -coverprofile=coverage.out ./...
+            go test -race -timeout="$timeout" -covermode=atomic -coverprofile=coverage.out ./...
             go tool cover -func=coverage.out | tail -1
           else
-            go test -race ./...
+            go test -race -timeout="$timeout" ./...
           fi
 
       # v9 installs golangci-lint v2 (repo .golangci.yml is v2 format). Lint once,
