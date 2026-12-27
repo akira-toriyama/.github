@@ -355,7 +355,8 @@ return of `git push` to the return of the call that added the label.
   got one `unlabeled` event and no `labeled` one. So the comment names two
   commands.
 
-**A push of 12 lines after a review, and a new body 6 seconds later.**
+**A push of 12 lines after a review, and a new body 6 seconds later.** In
+#304 a push of 9 lines had gone before it.
 
 | Gate | The push's run | The run of the `edited` event | The comment after |
 |---|---|---|---|
