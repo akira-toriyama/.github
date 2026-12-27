@@ -9,6 +9,8 @@
 #   env:    REPO         owner/repo of the pull request
 #           PR           its number
 #           BASE_REF     its base branch; read as origin/<BASE_REF> in REPO_DIR
+#           BASE_WAS     the base branch before the event, when the event is
+#                        the one that changed it, else empty
 #           HEAD_SHA     its head commit
 #           HEAD_REF     its head branch
 #           ACTION       the event's action (opened, synchronize, labeled, …)
@@ -52,6 +54,18 @@
 #   --no-renames  when a file is renamed after the review
 # `--no-renames` compares a path with the same base text at both commits, so
 # where it is the smaller it has left out no changed line but a moved one.
+#
+# A BASE BRANCH THAT CHANGES AFTER A REVIEW. `gh pr edit --base` gives a pull
+# request another base branch, and GitHub does when the base branch is merged
+# and deleted. The head is then measured against the new base branch. The
+# reviewed commit is measured from the merge base that the review saw, which
+# THE RECORD keeps. So each line that enters or leaves the pull request's diff
+# with the new base branch counts as changed since the review.
+# While the base branch is the one that the review saw, the reviewed commit is
+# measured against that branch as it is now, and the recorded merge base is
+# not read. The two differ when the base branch takes in commits of the pull
+# request: both merge bases then move, and those commits' lines leave both
+# sets.
 #
 # A RENAME THAT THE OTHER COMMIT CONTRADICTS. `-M` prints a renamed file's
 # lines against the file it was renamed from, and no line for what the two
@@ -105,22 +119,30 @@
 #
 # THE RECORD. GitHub does not keep the commit a label was put on. The run of
 # the `labeled` event that names LABEL knows it (HEAD_SHA), and writes it into
-# the first line of the gate's own comment:
-#   <!-- review-gate reviewed-at=<sha> -->
-# Every later run reads it back from there. Only a comment that
-# github-actions[bot] wrote is read. A pull request without LABEL has no
-# reviewed commit, so the line is rewritten without one. The same comment
-# carries what to do, in Japanese: it is an instruction to the agent that
-# merges, and this fleet writes those in Japanese.
+# the first line of the gate's own comment, with the base branch of the pull
+# request at that event and the merge base of the two:
+#   <!-- review-gate reviewed-at=<sha> base=<branch> merge-base=<sha> -->
+# Every later run reads it back from there, and writes it again as it read
+# it. Only a comment that github-actions[bot] wrote is read. A pull request
+# without LABEL has no reviewed commit, so the line is rewritten without one.
+# The same comment carries what to do, in Japanese: it is an instruction to
+# the agent that merges, and this fleet writes those in Japanese.
+# A record that holds the commit alone is one that the gate wrote before it
+# recorded the base branch. Its review is read as one of the pull request
+# against the base branch as it is. The event that changes the base branch
+# (BASE_WAS) cannot say what such a review saw, so every line of the pull
+# request counts as changed since: the record becomes one whose merge base is
+# the reviewed commit.
 #
 # RE-RUNS. The run that fails for want of a review and the run that the label
 # starts are two runs on one commit, and GitHub keeps both: the first stays
 # red beside the green one, and a tool that takes the worst run of a commit
 # still reads the commit as red. So the run of the `labeled` event that names
 # LABEL, once it passes, re-runs this workflow's failed runs on its commit.
-# A re-run replays the event of its first attempt, whose labels are old by
-# then. It reads the pull request as it is now instead, and judges nothing
-# and writes nothing when the pull request is closed or its head has moved.
+# A re-run replays the event of its first attempt, whose labels and base
+# branch are old by then. It reads the pull request as it is now instead, and
+# judges nothing and writes nothing when the pull request is closed or its
+# head has moved.
 set -uo pipefail
 
 die() {
@@ -148,6 +170,7 @@ done
 set +f
 
 current="$LABELS"
+base_branch="$BASE_REF"
 if [ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]; then
   pull="$(gh api "repos/$REPO/pulls/$PR")" || die "cannot read $REPO#$PR — nothing was judged and nothing was written; re-run the job"
   now="$(jq -r '"\(.state) \(.head.sha)"' <<<"$pull")"
@@ -156,12 +179,13 @@ if [ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]; then
     exit 0
   fi
   current="$(jq -c '[.labels[].name]' <<<"$pull")"
+  base_branch="$(jq -r '.base.ref' <<<"$pull")"
 fi
 
 labelled="$(printf '%s' "$current" | jq -r --arg l "$LABEL" 'if type == "array" then any(.[]; . == $l) else error("not an array") end' 2>/dev/null)" \
   || die "LABELS is not a JSON array of label names"
 
-base="origin/$BASE_REF"
+base="origin/$base_branch"
 git -C "$dir" rev-parse -q --verify "$base^{commit}" >/dev/null \
   || die "$base is not in the checkout at $dir — the gate needs the base branch and the full history (fetch-depth: 0)"
 git -C "$dir" rev-parse -q --verify "$HEAD_SHA^{commit}" >/dev/null \
@@ -171,17 +195,20 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-gate.XXXXXX")" \
   || die "cannot create a work directory — nothing was judged and nothing was written"
 trap 'rm -rf "$tmp"' EXIT
 
-# pr_diff <commit> <git diff option>… — `git diff` of the pull request at
-# <commit>: from the merge base of <commit> and the base branch to <commit>
+# merge_base <branch> <commit> — the merge base of the two, where the pull
+# request's diff at <commit> starts while <branch> is its base branch
+merge_base() { git -C "$dir" merge-base "$1" "$2"; }
+
+# pr_diff <from> <commit> <git diff option>… — `git diff` of the pull request
+# at <commit>, which starts at <from>
 pr_diff() {
-  local commit="$1" mb
-  shift
-  mb="$(git -C "$dir" merge-base "$base" "$commit")" || return 1
-  git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$@" "$mb" "$commit" --
+  local from="$1" commit="$2"
+  shift 2
+  git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$@" "$from" "$commit" --
 }
 
-# pr_lines <commit> <-M | --no-renames> — the pull request's changed lines at
-# <commit>, one "<path>\t<+ or -><text>" each, and
+# pr_lines <from> <commit> <-M | --no-renames> — the pull request's changed
+# lines at <commit>, one "<path>\t<+ or -><text>" each, and
 # "<old path>\t<new path>\t-<text>" for a line that a renamed file lost (see
 # THE PATH OF A LINE). A file header is read only before the file's first hunk
 # and content only after it, so a removed `-- x` (printed `--- x`) is content
@@ -190,7 +217,7 @@ pr_diff() {
 # ends a path that holds a space with a tab, which is dropped: no path here
 # holds a tab, and each reads as pr_files prints it.
 pr_lines() {
-  pr_diff "$1" "$2" -U0 --src-prefix=b/ --dst-prefix=b/ \
+  pr_diff "$1" "$2" "$3" -U0 --src-prefix=b/ --dst-prefix=b/ \
     | LC_ALL=C awk '
         /^diff --git / { hunk = 0; old = new = ""; next }
         !hunk && /^--- / { old = substr($0, 5); sub(/\t$/, "", old); next }
@@ -202,26 +229,27 @@ pr_lines() {
         hunk && /^\+/ { print new "\t" $0 }'
 }
 
-# pr_files <commit> — the files that the pull request's diff holds at <commit>
-# with renames paired, one "<old path>\t<path>" each: a file that is renamed
-# with the path it was renamed from, any other with its own path twice, and a
-# deleted file not at all. The paths are those of pr_lines: git quotes a path
-# here as it does in a patch, where the prefix goes inside the quotes.
+# pr_files <from> <commit> — the files that the pull request's diff holds at
+# <commit> with renames paired, one "<old path>\t<path>" each: a file that is
+# renamed with the path it was renamed from, any other with its own path
+# twice, and a deleted file not at all. The paths are those of pr_lines: git
+# quotes a path here as it does in a patch, where the prefix goes inside the
+# quotes.
 pr_files() {
-  pr_diff "$1" -M --name-status \
+  pr_diff "$1" "$2" -M --name-status \
     | LC_ALL=C awk -F '\t' '
         function path(p) { return p ~ /^"/ ? "\"b/" substr(p, 2) : "b/" p }
         /^R/ { print path($2) "\t" path($3); next }
         !/^D/ { print path($2) "\t" path($2) }'
 }
 
-# measure <name> <commit> — the pull request at <commit>, in three files under
-# $tmp: <name>.paired and <name>.split hold its lines with `-M` and with
-# `--no-renames`, and <name>.files its files
+# measure <name> <from> <commit> — the pull request at <commit>, which starts
+# at <from>, in three files under $tmp: <name>.paired and <name>.split hold
+# its lines with `-M` and with `--no-renames`, and <name>.files its files
 measure() {
-  pr_lines "$2" -M >"$tmp/$1.paired" \
-    && pr_lines "$2" --no-renames >"$tmp/$1.split" \
-    && pr_files "$2" >"$tmp/$1.files"
+  pr_lines "$2" "$3" -M >"$tmp/$1.paired" \
+    && pr_lines "$2" "$3" --no-renames >"$tmp/$1.split" \
+    && pr_files "$2" "$3" >"$tmp/$1.files"
 }
 
 # take_apart <name> <other name> — writes $tmp/<name>.apart: the `-M` lines of
@@ -252,40 +280,54 @@ unshared() {
   ' side=1 "$1" side=-1 "$2"
 }
 
-# since_counts — sets $paired, $apart and $split: the lines changed since the
-# reviewed commit with every rename paired, with the contradicted ones taken
-# apart, and with none paired
+# since_counts <from> — sets $paired, $apart and $split: the lines changed
+# since the reviewed commit, whose diff starts at <from>, with every rename
+# paired, with the contradicted ones taken apart, and with none paired
 since_counts() {
-  measure reviewed "$reviewed" && take_apart head reviewed && take_apart reviewed head \
+  measure reviewed "$1" "$reviewed" && take_apart head reviewed && take_apart reviewed head \
     && paired="$(unshared "$tmp/head.paired" "$tmp/reviewed.paired")" \
     && apart="$(unshared "$tmp/head.apart" "$tmp/reviewed.apart")" \
     && split="$(unshared "$tmp/head.split" "$tmp/reviewed.split")"
 }
 
-measure head "$HEAD_SHA" \
+head_from="$(merge_base "$base" "$HEAD_SHA")" \
+  || die "$HEAD_SHA and $base have no merge base"
+measure head "$head_from" "$HEAD_SHA" \
   || die "git cannot diff $HEAD_SHA against its merge base with $base"
 whole="$(wc -l <"$tmp/head.paired" | tr -d ' ')"
 
-# The gate's own comment: its id, and the commit its first line records.
+# The gate's own comment: its id, and what its first line records.
 found="$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
   --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- review-gate"))) | "\(.id) \(.body | split("\n")[0])"')" \
   || die "cannot read the comments of $REPO#$PR — nothing was judged and nothing was written; re-run the job"
 found="$(printf '%s\n' "$found" | tail -n 1)"
 cid="${found%% *}"
-recorded="$(printf '%s\n' "$found" | sed -n 's/^[0-9]* <!-- review-gate reviewed-at=\([0-9a-f]\{40\}\) -->.*$/\1/p')"
+record_shape='^[0-9]+ <!-- review-gate reviewed-at=([0-9a-f]{40})( base=([^ ]+) merge-base=([0-9a-f]{40}))? -->'
 
-reviewed=""
+# What the review saw: the commit, the base branch of the pull request then,
+# and the merge base of the two (THE RECORD).
+reviewed="" reviewed_base="" reviewed_from=""
 if [ "$labelled" = "true" ]; then
   if [ "$ACTION" = "labeled" ] && [ "${EVENT_LABEL:-}" = "$LABEL" ]; then
-    reviewed="$HEAD_SHA"
-  else
-    reviewed="$recorded"
+    # The base branch of the event: the label was put on while that branch
+    # was the base. A re-run reads another one from the pull request once the
+    # base branch has changed, and can find this one deleted.
+    reviewed="$HEAD_SHA" reviewed_base="$BASE_REF"
+    reviewed_from="$(merge_base "origin/$BASE_REF" "$HEAD_SHA" 2>/dev/null)" \
+      || die "origin/$BASE_REF, the base branch when the label was added, is not in the checkout at $dir — nothing was judged and nothing was written; take the label off and add it again"
+  elif [[ "$found" =~ $record_shape ]]; then
+    reviewed="${BASH_REMATCH[1]}" reviewed_base="${BASH_REMATCH[3]}" reviewed_from="${BASH_REMATCH[4]}"
+    if [ -z "$reviewed_base" ] && [ -n "${BASE_WAS:-}" ] && [ "$BASE_WAS" != "$base_branch" ]; then
+      reviewed_base="$BASE_WAS" reviewed_from="$reviewed"
+    fi
   fi
 fi
 
 echo "review-gate: $REPO#$PR at ${HEAD_SHA:0:7} ($HEAD_REF): $whole changed lines (additions + deletions), threshold $limit, label \"$LABEL\" $([ "$labelled" = "true" ] && echo present || echo absent)"
 
-since=""
+# $was is the base branch that the review saw, when the pull request has
+# another one now.
+since="" was=""
 if [ "$whole" -le "$limit" ]; then
   verdict=small
 elif [ "$labelled" != "true" ]; then
@@ -295,7 +337,14 @@ elif [ -z "$reviewed" ]; then
 elif ! git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; then
   verdict="reviewed-commit-gone"
 else
-  since_counts || die "cannot count the lines changed since the reviewed commit $reviewed"
+  if [ -n "$reviewed_base" ] && [ "$reviewed_base" != "$base_branch" ]; then
+    was="$reviewed_base" from="$reviewed_from"
+    echo "review-gate: the review at ${reviewed:0:7} saw the pull request against $was, from ${from:0:7}, and the base branch is now $base_branch"
+  else
+    from="$(merge_base "$base" "$reviewed")" \
+      || die "cannot count the lines changed since the reviewed commit $reviewed: it has no merge base with $base"
+  fi
+  since_counts "$from" || die "cannot count the lines changed since the reviewed commit $reviewed"
   since=$((paired > apart ? paired : apart))
   since=$((since < split ? since : split))
   echo "review-gate: reviewed at ${reviewed:0:7}; $since lines changed since ($paired with every rename paired, $apart with the contradicted ones taken apart, $split with none paired)"
@@ -333,20 +382,29 @@ merge の前に、次のとおりにする。
 EOF
 }
 
+# A PASS on a pull request that has a reviewed commit writes the record again.
 marker="<!-- review-gate -->"
+record="<!-- review-gate reviewed-at=$reviewed${reviewed_base:+ base=$reviewed_base merge-base=$reviewed_from} -->"
 case "$verdict" in
   small)
-    [ -z "$reviewed" ] || marker="<!-- review-gate reviewed-at=$reviewed -->"
+    [ -z "$reviewed" ] || marker="$record"
     reason="$whole changed lines, threshold $limit: no review is needed"
     body="### review-gate: review は要らない
 
 この pull request の変更は $whole 行（追加と削除の合計）で、閾値の $limit 行以下。" ;;
   reviewed)
-    marker="<!-- review-gate reviewed-at=$reviewed -->"
-    reason="reviewed at ${reviewed:0:7}, and $since lines changed since (threshold $limit)"
-    body="### review-gate: review 済み
+    marker="$record"
+    if [ -z "$was" ]; then
+      reason="reviewed at ${reviewed:0:7}, and $since lines changed since (threshold $limit)"
+      body="### review-gate: review 済み
 
-\`${reviewed:0:7}\` の時点で review 済み（label \`$LABEL\`）。その後の変更は $since 行で、閾値の $limit 行以下。追加の review は要らない。" ;;
+\`${reviewed:0:7}\` の時点で review 済み（label \`$LABEL\`）。その後の変更は $since 行で、閾値の $limit 行以下。追加の review は要らない。"
+    else
+      reason="reviewed at ${reviewed:0:7}, and $since lines changed since, with the base branch changed from $was to $base_branch (threshold $limit)"
+      body="### review-gate: review 済み
+
+\`${reviewed:0:7}\` の時点で review 済み（label \`$LABEL\`）。その後に、base が \`$was\` から \`$base_branch\` に替わった。review が見た差分と今の差分とで違う行は $since 行で、閾値の $limit 行以下。追加の review は要らない。"
+    fi ;;
   review-needed)
     reason="$whole changed lines exceed the threshold $limit and the label \"$LABEL\" is absent — an agent other than the author reviews the diff, then runs: $add_label"
     body="### review-gate: review が要る
@@ -373,12 +431,25 @@ review した commit \`${reviewed:0:7}\` が、この branch の履歴に無い�
 
 $(steps "この pull request の差分")" ;;
   re-review)
-    reason="$since lines changed since the review at ${reviewed:0:7}, over the threshold $limit — an agent other than their author reviews them, then runs: $add_label"
-    body="### review-gate: もう一度 review が要る
+    if [ -z "$was" ]; then
+      reason="$since lines changed since the review at ${reviewed:0:7}, over the threshold $limit — an agent other than their author reviews them, then runs: $add_label"
+      body="### review-gate: もう一度 review が要る
 
 review（\`${reviewed:0:7}\` の時点）の後に変わった行が **$since 行**で、閾値の $limit 行を超えた。$removed
 
-$(steps "review の後の差分（\`git diff ${reviewed:0:7} ${HEAD_SHA:0:7}\`）")" ;;
+$(steps "review の後の差分（\`git diff ${reviewed:0:7} ${HEAD_SHA:0:7}\`）")"
+    else
+      # `git diff <reviewed> <head>` does not hold the lines that the new base
+      # branch brought in, so the reviewer reads the whole diff.
+      reason="$since lines changed since the review at ${reviewed:0:7}, with the base branch changed from $was to $base_branch, over the threshold $limit — an agent other than the author reviews the diff, then runs: $add_label"
+      body="### review-gate: もう一度 review が要る
+
+review（\`${reviewed:0:7}\` の時点）の後に、base が \`$was\` から \`$base_branch\` に替わった。review が見た差分と今の差分とで違う行が **$since 行**で、閾値の $limit 行を超えた。$removed
+
+\`$was\` の変更がすでに \`$base_branch\` に入っているなら、先に \`$base_branch\` を merge する。その変更の行は、この pull request の差分から消える。
+
+$(steps "この pull request の今の差分")"
+    fi ;;
 esac
 
 # A small pull request that the gate never spoke on, and that has no reviewed

@@ -28,13 +28,24 @@
 #     lines count as changed, as the comm of ubuntu-26.04 did;
 #   - a record is read only from github-actions[bot]'s comment, and a label
 #     without a record fails;
+#   - a pull request whose base branch changes after a review is measured
+#     against the new one, and the review from the merge base that the gate
+#     recorded: the lines that the new base branch brings in count, at the
+#     event that changes it and at the first run after it, with the old base
+#     branch deleted too, and they stop counting once the new base branch holds
+#     them and is merged in. A base branch that only takes in commits of the
+#     pull request brings in none;
+#   - a record that holds the reviewed commit alone still reads, and counts
+#     every line at the event that changes the base branch;
+#   - the callers list the `edited` activity type, the one event of a changed
+#     base branch;
 #   - every FAIL on a labelled pull request takes the label off, and a FAIL
 #     that could not says so in the comment;
 #   - an unreadable comment list is exit 2 with nothing written;
 #   - the labeled run that passes re-runs this workflow's failed runs on its
 #     commit, and no other workflow's and not itself;
-#   - a re-run reads the pull request as it is now, and judges nothing once
-#     the head has moved or the pull request is closed.
+#   - a re-run reads the pull request as it is now, its base branch too, and
+#     judges nothing once the head has moved or the pull request is closed.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -145,14 +156,29 @@ comment() {
     >"$STUB_HOME/comments.json"
 }
 
-# pull <state> <head-sha> <labels-json> — the pull request as a re-run reads it
+# record <commit> [<base branch>] — the first line of the gate's comment for a
+# review at <commit> while the pull request's base branch is <base branch>
+# (default: main), as that branch is now
+record() {
+  echo "<!-- review-gate reviewed-at=$1 base=${2:-main} merge-base=$(g merge-base "origin/${2:-main}" "$1") -->"
+}
+
+# written — the pull request's one comment is the one the gate wrote last
+written() {
+  jq -n --rawfile b "$STUB_HOME/body" '[{id: 55, user: {login: "github-actions[bot]"}, body: $b}]' \
+    >"$STUB_HOME/comments.json"
+}
+
+# pull <state> <head-sha> <labels-json> [<base branch>] — the pull request as a
+# re-run reads it
 pull() {
-  jq -n --arg s "$1" --arg h "$2" --argjson l "$3" '{state: $s, head: {sha: $h}, labels: ($l | map({name: .}))}' \
-    >"$STUB_HOME/pull.json"
+  jq -n --arg s "$1" --arg h "$2" --argjson l "$3" --arg b "${4:-main}" \
+    '{state: $s, head: {sha: $h}, base: {ref: $b}, labels: ($l | map({name: .}))}' >"$STUB_HOME/pull.json"
 }
 
 # gate <action> <event-label> <labels-json> [VAR=value …] — run the script on
-# the branch's HEAD with an empty write log; sets $out and $rc
+# the branch's HEAD, as a pull request into main, with an empty write log;
+# sets $out and $rc
 gate() {
   local action="$1" event_label="$2" labels="$3"
   shift 3
@@ -257,7 +283,7 @@ fi
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
 gate labeled reviewed '["reviewed"]'
 expect "the labeled event passes and records its head" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since" "$POST_COMMENT"
-body_first "the record is the comment's first line" "<!-- review-gate reviewed-at=$reviewed_at -->"
+body_first "the record is the comment's first line, with the base branch and the merge base" "$(record "$reviewed_at")"
 
 gate labeled hold '["hold"]'
 expect "another label's event does not mark a review" 1 "FAIL review-needed" "POST repos/o/r/labels|$POST_COMMENT"
@@ -266,17 +292,17 @@ gate opened "" '["reviewed"]'
 expect "a label with no record fails, and the label is removed" 1 "FAIL no-record" "$DELETE_LABEL|$POST_COMMENT"
 body_has "the comment says the label was removed" "label \`reviewed\` は外した。"
 
-comment "someone-else" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "someone-else" "$(record "$reviewed_at")"
 gate synchronize "" '["reviewed"]'
 expect "a record in a comment github-actions[bot] did not write is not read" 1 "FAIL no-record" "$DELETE_LABEL|$POST_COMMENT"
 
 # two pushes after the review, 6 lines each: each is under the threshold, and
 # together they are over it
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 lines b.txt 1 6; commit "fix 1" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "6 lines after the review pass, and the record is kept" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 6 lines changed since" "$PATCH_COMMENT"
-body_first "the kept record still names the reviewed commit" "<!-- review-gate reviewed-at=$reviewed_at -->"
+body_first "the kept record is the one that was read" "$(record "$reviewed_at")"
 
 lines c.txt 1 6; commit "fix 2" >/dev/null
 gate synchronize "" '["reviewed"]'
@@ -292,14 +318,14 @@ body_has "the comment then says to remove it by hand" "外してから付け直�
 
 # removing what the review saw counts too
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 lines a.txt 1 18; commit "drop 12 of the reviewed lines" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "dropping 12 reviewed lines is 12 lines changed since" 1 "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
 
 # the threshold is inclusive after a review too
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 lines b.txt 1 10; commit "ten more" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "exactly 10 lines after the review pass" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 10 lines changed since" "$PATCH_COMMENT"
@@ -314,7 +340,7 @@ go_funcs() { # go_funcs <file> <count> — <count> functions, a blank line after
   for ((n = 1; n <= $2; n++)); do printf 'func f%d() int {\n\treturn %d\n}\n\n' "$n" "$n"; done >"$repo/$1"
 }
 go_funcs a.go 12; reviewed_at="$(commit "twelve functions")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 go_funcs a.go 13; commit "one more function" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "one more function in a reviewed file is 4 lines changed since, whatever the lines it shares start with" 0 \
@@ -326,21 +352,21 @@ expect "and three more functions are 12, which fail" 1 "FAIL re-review — 12 li
 # a line counts as often as it repeats
 fresh
 printf 'same\nsame\nsame\n' >"$repo/a.txt"; lines b.txt 1 20; reviewed_at="$(commit "three copies")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 printf 'same\n' >"$repo/a.txt"; commit "one copy" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "dropping two of three equal lines is 2 lines changed since" 0 "and 2 lines changed since" "$PATCH_COMMENT"
 
 # the label taken off by hand withdraws the review
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"; touch "$STUB_HOME/label-exists"
+comment "github-actions[bot]" "$(record "$reviewed_at")"; touch "$STUB_HOME/label-exists"
 gate unlabeled reviewed '[]'
 expect "taking the label off fails the gate again" 1 "FAIL review-needed" "$PATCH_COMMENT"
 body_first "and drops the record" "<!-- review-gate -->"
 
 # --- merging the base branch in after a review --------------------------------
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 main_moves elsewhere.txt 50
 g merge -q --no-edit main
 lines b.txt 1 4; commit "fix after the merge" >/dev/null
@@ -366,7 +392,7 @@ renames() { g diff --summary -M origin/main "$1" | grep -c '^ rename '; }
 
 fresh; lines old.txt 1 40; commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD
 g rm -q old.txt; mix 21; reviewed_at="$(commit "old.txt becomes new.txt")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 mix 19; commit "replace two lines" >/dev/null
 gate synchronize "" '["reviewed"]'
 if [ "$(renames "$reviewed_at") $(renames HEAD)" = "1 0" ]; then
@@ -382,7 +408,7 @@ expect "and with 11 added lines they are 15, which fail" 1 "FAIL re-review — 1
 
 # The line that the review saw added to base.txt counts under both names.
 fresh; lines a.txt 1 30; echo "changed" >>"$repo/base.txt"; reviewed_at="$(commit "thirty and one")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g mv base.txt moved.txt; commit "rename only" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "a rename alone counts the file's changed line under both names, not the whole file" 0 \
@@ -421,14 +447,14 @@ main_deletes() {
 apart() { echo "$1 lines changed since \\($2 with every rename paired, $1 with the contradicted ones taken apart"; }
 
 olds; lines a.txt 1 30; g mv old1.txt new.txt; reviewed_at="$(commit "old1.txt becomes new.txt")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g mv new.txt old1.txt; g mv old2.txt new.txt; commit "old2.txt becomes new.txt instead" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "another file renamed to the path that the review saw a rename to counts both files, though neither rename changes a line" 1 \
   "$(apart 160 0)" "$DELETE_LABEL|$PATCH_COMMENT"
 
 olds; lines a.txt 1 30; g mv old1.txt new.txt; extra new.txt 2; reviewed_at="$(commit "old1.txt becomes new.txt, with two lines")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g mv new.txt old1.txt; lines old1.txt 1 40; g mv old2.txt new.txt; extra new.txt 2
 commit "old2.txt becomes new.txt instead, with the same two lines" >/dev/null
 gate synchronize "" '["reviewed"]'
@@ -436,7 +462,7 @@ expect "and so it does when both renames add the same two lines" 1 \
   "$(apart 160 0)" "$DELETE_LABEL|$PATCH_COMMENT"
 
 olds; lines a.txt 1 30; g mv old1.txt new.txt; extra new.txt 12; reviewed_at="$(commit "old1.txt becomes new.txt, with twelve lines")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 lines old1.txt 1 40; : >"$repo/new.txt"; extra new.txt 12; commit "undo the rename, and leave the twelve lines" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "a rename undone, with the lines it added left at the new path, counts the file under both names" 1 \
@@ -445,7 +471,7 @@ expect "a rename undone, with the lines it added left at the new path, counts th
 # The other way round: the review saw twelve lines added at new.txt, and the
 # head renames old1.txt onto them.
 olds; lines a.txt 1 30; extra new.txt 12; reviewed_at="$(commit "twelve lines at new.txt")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g mv -f old1.txt new.txt; extra new.txt 12; commit "old1.txt becomes new.txt, and keeps the twelve lines" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "a file renamed onto lines that the review saw added at the path counts under both names too" 1 \
@@ -453,7 +479,7 @@ expect "a file renamed onto lines that the review saw added at the path counts u
 
 # No file at the new path contradicts nothing.
 olds; lines a.txt 1 30; g mv old1.txt new.txt; extra new.txt 2; reviewed_at="$(commit "old1.txt becomes new.txt, with two lines")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g mv new.txt old1.txt; lines old1.txt 1 40; commit "undo the rename" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "a rename undone with nothing left at the new path stays paired: the two lines it had added are what changed" 0 \
@@ -464,7 +490,7 @@ expect "a rename undone with nothing left at the new path stays paired: the two 
 # lines of gone.txt count then (Limits in docs/review-gate.md), and a count that
 # leaves them out must still fail these two.
 olds; lines a.txt 1 30; g rm -q gone.txt; g mv old1.txt new.txt; reviewed_at="$(commit "old1.txt becomes new.txt, gone.txt goes")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 main_deletes gone.txt
 g mv new.txt old1.txt; g mv old2.txt new.txt; commit "old2.txt becomes new.txt instead" >/dev/null
 gate synchronize "" '["reviewed"]'
@@ -473,7 +499,7 @@ expect "another file renamed to the path still counts after the base branch is m
 
 olds; lines a.txt 1 30; g rm -q gone.txt; g mv old1.txt new.txt; extra new.txt 12
 reviewed_at="$(commit "old1.txt becomes new.txt, with twelve lines, gone.txt goes")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 main_deletes gone.txt
 lines old1.txt 1 40; : >"$repo/new.txt"; extra new.txt 12; commit "undo the rename, and leave the twelve lines" >/dev/null
 gate synchronize "" '["reviewed"]'
@@ -486,7 +512,7 @@ expect "and so does a rename undone with its added lines left at the new path" 1
 fresh; lines "old one.txt" 1 40; lines 'old "two".txt' 1 40
 commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD
 lines a.txt 1 30; g mv "old one.txt" "new name.txt"; reviewed_at="$(commit "the first becomes new name.txt")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g mv "new name.txt" "old one.txt"; g mv 'old "two".txt' "new name.txt"; commit "the second becomes new name.txt instead" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "a rename is taken apart whatever its paths hold: a space, which git ends with a tab in a patch, and a quote, which it quotes" 1 \
@@ -497,7 +523,7 @@ expect "a rename is taken apart whatever its paths hold: a space, which git ends
 # what changed since: the line that is new, and each of its own lines that is
 # back.
 fresh; g rm -q base.txt; reviewed_at="$(commit "delete base.txt")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 echo "one line" >"$repo/base.txt"; commit "put one line at the path" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "one line put at the path of a file whose deletion was reviewed is 1 line changed since, not the 40 deleted lines twice" 0 \
@@ -508,13 +534,13 @@ expect "and with ten of the file's own lines back they are 11, which fail" 1 "FA
 
 # The other way round: the review saw the file cut down, and then it goes.
 fresh; lines base.txt 1 5; reviewed_at="$(commit "keep five lines")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g rm -q base.txt; commit "delete the file" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "deleting a file that the review saw cut to 5 lines is 5 lines changed since" 0 \
   "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 5 lines changed since" "$PATCH_COMMENT"
 fresh; lines base.txt 1 11; reviewed_at="$(commit "keep eleven lines")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g rm -q base.txt; commit "delete the file" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "and deleting one cut to 11 lines is 11, which fail" 1 "FAIL re-review — 11 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
@@ -529,7 +555,7 @@ lines gone.txt 1 30
 { cat "$repo/gone.txt"; for ((i = 1; i <= 60; i++)); do echo "kept.txt line $i"; done; } >"$repo/kept.txt"
 commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD; g branch -q -f main HEAD
 g rm -q gone.txt; reviewed_at="$(commit "delete gone.txt")"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 g switch -q main; g rm -q gone.txt; commit "main deletes gone.txt too" >/dev/null
 g update-ref refs/remotes/origin/main HEAD; g switch -q wo/topic
 g merge -q --no-edit main
@@ -546,7 +572,7 @@ fi
 
 # --- a history rewritten after the review -------------------------------------
 fresh; lines a.txt 1 30; commit thirty >/dev/null
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=0123456789abcdef0123456789abcdef01234567 -->"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=0123456789abcdef0123456789abcdef01234567 base=main merge-base=$(g rev-parse origin/main) -->"
 gate synchronize "" '["reviewed"]'
 expect "a reviewed commit the checkout lacks fails, and the label is removed" 1 "FAIL reviewed-commit-gone" "$DELETE_LABEL|$PATCH_COMMENT"
 
@@ -554,14 +580,14 @@ expect "a reviewed commit the checkout lacks fails, and the label is removed" 1 
 fresh; lines a.txt 1 5; reviewed_at="$(commit five)"
 gate labeled reviewed '["reviewed"]'
 expect "a label on a small pull request passes as small, and its head is recorded" 0 "PASS small" "$POST_COMMENT"
-body_first "the small pull request's record" "<!-- review-gate reviewed-at=$reviewed_at -->"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+body_first "the small pull request's record" "$(record "$reviewed_at")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 lines b.txt 1 9; commit "grow past the threshold" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "grown to 14 lines, 9 of them since the review, it passes as reviewed" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 9 lines changed since" "$PATCH_COMMENT"
 
 fresh; lines a.txt 1 5; reviewed_at="$(commit five)"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 gate unlabeled reviewed '[]'
 expect "a small pull request whose label is taken off still passes" 0 "PASS small" "$PATCH_COMMENT"
 body_first "and its record is dropped" "<!-- review-gate -->"
@@ -582,7 +608,7 @@ touch "$STUB_HOME/runs-fail"
 gate labeled reviewed '["reviewed"]'
 expect "failed runs that cannot be listed are a warning, and the verdict stands" 0 "could not list this workflow's failed runs" "$POST_COMMENT"
 # with the list unreadable, a run that asks for it says so
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 pull open "$reviewed_at" '["reviewed"]'
 gate labeled hold '["hold", "reviewed"]'
 if [ "$rc" = 0 ] && ! grep -q "could not list" <<<"$out"; then ok "another label's event that passes lists no runs"; else bad "another label's event that passes lists no runs"; fi
@@ -591,7 +617,7 @@ if [ "$rc" = 0 ] && ! grep -q "could not list" <<<"$out"; then ok "a re-run of t
 
 # --- a re-run reads the pull request as it is now -------------------------------
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
 pull open "$reviewed_at" '["reviewed"]'
 gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
 expect "a re-run of the run that failed before the label passes: it reads today's labels, not its event's" 0 \
@@ -609,6 +635,154 @@ rm "$STUB_HOME/pull.json"
 gate synchronize "" '[]' GITHUB_RUN_ATTEMPT=2
 expect "a re-run that cannot read the pull request is exit 2" 2 "cannot read o/r#7"
 
+# --- a base branch that changes after a review ----------------------------------
+# stacked <count> — fresh, with origin/parent one commit of <count> lines ahead
+# of origin/main, and the feature branch on top of it: a pull request into
+# parent that `gh pr edit --base main` turns into one into main
+stacked() {
+  fresh
+  g switch -q -c parent; lines parent.txt 1 "$1"; commit "parent" >/dev/null
+  g update-ref refs/remotes/origin/parent HEAD
+  g switch -q -C wo/topic
+}
+# lands — parent is squash-merged into main and deleted, as GitHub does it
+# before it gives the pull requests into parent the base branch main
+lands() {
+  g switch -q main; g checkout -q parent -- parent.txt; commit "parent (squashed)" >/dev/null
+  g update-ref refs/remotes/origin/main HEAD; g update-ref -d refs/remotes/origin/parent
+  g switch -q wo/topic
+}
+# moved <count> — the gate's line for a count taken across a change of the base branch
+moved() { echo "$1 lines changed since the review at ${reviewed_at:0:7}, with the base branch changed from parent to main"; }
+
+# Without a label the whole pull request is counted against the base branch of
+# the event, so the event that changes the base branch is all it takes.
+stacked 40; lines a.txt 1 2; commit "two lines" >/dev/null
+gate opened "" '[]' BASE_REF=parent
+expect "2 lines on a parent branch of 40 pass while the parent is the base branch" 0 "PASS small — 2 changed lines"
+gate edited "" '[]' BASE_WAS=parent
+expect "and fail at the event that makes main the base branch: 42 lines" 1 "FAIL review-needed — 42 changed lines" \
+  "POST repos/o/r/labels|$POST_COMMENT"
+
+# The review saw 30 lines against parent. Against main the pull request holds
+# parent's 40 lines too, at the same commit.
+stacked 40; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+gate labeled reviewed '["reviewed"]' BASE_REF=parent
+expect "a label on a pull request into another branch than main passes" 0 "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since" "$POST_COMMENT"
+body_first "and its record names that branch and the merge base with it" "$(record "$reviewed_at" parent)"
+written
+gate edited "" '["reviewed"]' BASE_WAS=parent
+expect "the event that changes the base branch counts the 40 lines that the review did not see" 1 \
+  "FAIL re-review — $(moved 40)" "$DELETE_LABEL|$PATCH_COMMENT"
+body_first "the failed re-review drops the record" "<!-- review-gate -->"
+body_has "the comment names both base branches" "base が \`parent\` から \`main\` に替わった"
+body_has "and sends the reviewer to the whole diff, not to git diff <reviewed> <head>" "この pull request の今の差分を review する"
+
+# The record is what finds the change, not the event: here the first run after
+# it is a push's.
+stacked 40; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "$(record "$reviewed_at" parent)"
+lines b.txt 1 3; commit "fix" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "a push after the base branch changed counts them too, with its own 3 lines" 1 \
+  "FAIL re-review — $(moved 43)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# Under the threshold the record stays as it was read, so the lines that the
+# new base branch brought in keep counting.
+stacked 6; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "$(record "$reviewed_at" parent)"; kept="$(record "$reviewed_at" parent)"
+gate edited "" '["reviewed"]' BASE_WAS=parent
+expect "6 lines that a new base branch brings in pass" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 6 lines changed since, with the base branch changed from parent to main" "$PATCH_COMMENT"
+body_first "and the record still names the base branch that the review saw" "$kept"
+written
+lines b.txt 1 5; commit "five more" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "5 more lines after that are 11 since the review, which fail" 1 "FAIL re-review — $(moved 11)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# GitHub changes the base branch itself when parent is merged and deleted. The
+# checkout then has no origin/parent, and the recorded merge base is all that
+# says what the review saw.
+stacked 40; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "$(record "$reviewed_at" parent)"
+lands
+gate edited "" '["reviewed"]' BASE_WAS=parent
+expect "a parent that is squash-merged and deleted leaves its 40 lines in the pull request's diff, and they count" 1 \
+  "FAIL re-review — $(moved 40)" "$DELETE_LABEL|$PATCH_COMMENT"
+body_has "the comment says that merging the new base branch in takes such lines out" "先に \`main\` を merge する"
+g merge -q --no-edit main
+gate synchronize "" '["reviewed"]'
+expect "with main merged in, the diff is the one that the review saw: 0 lines changed since" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since, with the base branch changed from parent to main" "$PATCH_COMMENT"
+
+# The other way round: the review saw parent's 40 lines in a pull request into
+# main, and parent, the new base branch, holds them.
+stacked 40; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+gate edited "" '["reviewed"]' BASE_REF=parent BASE_WAS=main
+expect "the lines that leave the pull request's diff with the new base branch count as well" 1 \
+  "FAIL re-review — 40 lines changed since the review at ${reviewed_at:0:7}, with the base branch changed from main to parent" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# While the base branch is the one that the review saw, the reviewed commit is
+# measured against it as it is, and the recorded merge base is not read. Here
+# main takes in the pull request's first commit as it is: both merge bases
+# move, and its 20 lines leave both diffs. Measured from the recorded merge
+# base they would count as 20 lines that left the pull request.
+fresh; lines a.txt 1 20; first="$(commit twenty)"; lines b.txt 1 30; reviewed_at="$(commit "thirty more")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+g update-ref refs/remotes/origin/main "$first"
+lines c.txt 1 3; commit "fix" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "a base branch that takes in a commit of the pull request brings in no line: 3 lines changed since" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 3 lines changed since \(threshold 10\)" "$PATCH_COMMENT"
+
+# An `edited` event that leaves the base branch alone is a new title or body.
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "$(record "$reviewed_at")"; touch "$STUB_HOME/label-exists"
+gate edited "" '["reviewed"]'
+expect "a new title on a reviewed pull request is judged as a push is: it passes" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since \(threshold 10\)" "$PATCH_COMMENT"
+gate edited "" '[]'
+expect "and a new title on a pull request that needs a review does not pass it" 1 "FAIL review-needed — 30 changed lines" "$PATCH_COMMENT"
+
+# A record that holds the commit alone: the gate wrote those before it
+# recorded the base branch.
+stacked 40; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+gate edited "" '["reviewed"]' BASE_REF=parent
+expect "a record without a base branch reads as a review against the base branch as it is" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since \(threshold 10\)" "$PATCH_COMMENT"
+body_first "and is written back as it was read" "<!-- review-gate reviewed-at=$reviewed_at -->"
+gate edited "" '["reviewed"]' BASE_WAS=parent
+expect "at the event that changes the base branch, all 70 lines of the pull request count" 1 \
+  "FAIL re-review — $(moved 70)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+stacked 4; lines a.txt 1 5; reviewed_at="$(commit five)"
+comment "github-actions[bot]" "<!-- review-gate reviewed-at=$reviewed_at -->"
+gate edited "" '["reviewed"]' BASE_WAS=parent
+expect "a small pull request with such a record still passes at that event" 0 "PASS small — 9 changed lines" "$PATCH_COMMENT"
+body_first "and its record becomes one of a review that saw no line" "<!-- review-gate reviewed-at=$reviewed_at base=parent merge-base=$reviewed_at -->"
+written
+lines b.txt 1 2; commit "two more" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "so every line counts once it grows past the threshold" 1 "FAIL re-review — $(moved 11)" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# A re-run replays the base branch of its event.
+stacked 40; lines a.txt 1 2; commit "two lines" >/dev/null
+pull open "$(g rev-parse HEAD)" '[]' main
+gate opened "" '[]' BASE_REF=parent GITHUB_RUN_ATTEMPT=2
+expect "a re-run of a run that passed 2 lines against parent fails the 42 against main, the base branch now" 1 \
+  "FAIL review-needed — 42 changed lines" "POST repos/o/r/labels|$POST_COMMENT"
+
+stacked 40; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+pull open "$reviewed_at" '["reviewed"]' main
+gate labeled reviewed '["reviewed"]' BASE_REF=parent GITHUB_RUN_ATTEMPT=2
+expect "a re-run of the labeled run records the base branch of its event, and counts the 40 lines that main brings in" 1 \
+  "FAIL re-review — $(moved 40)" "$DELETE_LABEL|$POST_COMMENT"
+g update-ref -d refs/remotes/origin/parent
+gate labeled reviewed '["reviewed"]' BASE_REF=parent GITHUB_RUN_ATTEMPT=2
+expect "and is exit 2 with nothing written once that branch is deleted" 2 "origin/parent, the base branch when the label was added, is not in the checkout"
+
 # --- exempt head branches -----------------------------------------------------
 fresh; lines a.txt 1 30; commit thirty >/dev/null
 touch "$STUB_HOME/comments-fail"
@@ -618,6 +792,24 @@ gate opened "" '[]' HEAD_REF=wo/fleet-sync/x
 expect "the prefix is matched at the start of the branch name only" 2 "cannot read the comments"
 gate opened "" '[]' HEAD_REF=fleet-sync/commit-lint EXEMPT=
 expect "an empty exempt list exempts nothing" 2 "cannot read the comments"
+
+# --- the callers ----------------------------------------------------------------
+# A pull request whose base branch changes gets no other event than `edited`,
+# and a caller that does not list it leaves the verdict of the old base branch
+# standing. The reusable hands the script the base branch before the event.
+out=""; rc=0; : >"$STUB_HOME/calls.log"
+for caller in fleet/review-gate.yml .github/workflows/self-review-gate.yml; do
+  if grep -Eq '^    types: \[([a-z_]+, )*edited(, [a-z_]+)*\]$' "$root/$caller"; then
+    ok "$caller runs on the edited activity type"
+  else
+    bad "$caller runs on the edited activity type"
+  fi
+done
+if grep -Fq 'BASE_WAS: ${{ github.event.changes.base.ref.from }}' "$root/.github/workflows/review-gate.yml"; then
+  ok "the reusable passes the base branch before the event as BASE_WAS"
+else
+  bad "the reusable passes the base branch before the event as BASE_WAS"
+fi
 
 [ "$fails" -eq 0 ] || { echo "$fails review-gate case(s) failed"; exit 1; }
 echo "all review-gate cases passed"

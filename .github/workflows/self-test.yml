@@ -497,9 +497,10 @@ jobs:
   # show is every direction it must NOT take: a count that reads a removed
   # `-- x` line as a file header, a threshold that is off by one, lines counted
   # from the last push when they must be counted from the review, the base
-  # branch's merged-in lines counted as the pull request's, a record read from
-  # a comment the gate did not write. The table builds real git histories and
-  # checks the count against `git diff --numstat`.
+  # branch's merged-in lines counted as the pull request's, the lines that a
+  # new base branch brings in passed as reviewed, a record read from a comment
+  # the gate did not write. The table builds real git histories and checks the
+  # count against `git diff --numstat`.
   review-gate-test:
     runs-on: ubuntu-latest
     timeout-minutes: 5
