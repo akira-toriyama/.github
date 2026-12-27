@@ -3,8 +3,7 @@
 **Decision (2026-12-15, t-d6hq; the user chose each point below): Vale checks
 the committed English Markdown of every repo.** fleet-sync gives each repo the
 configuration described under [The configuration](#the-configuration), and the
-hub lints itself with its own copies (`self-vale.yml`). A few repos wait for it
-(see [Distribution](#distribution)).
+hub lints itself with its own copies (`self-vale.yml`).
 Japanese has [its own section](#japanese-textlint) below: textlint checks the
 documents written for Claude, and the Markdown of one private repository.
 
@@ -72,12 +71,6 @@ fleet-sync writes the four configuration files and the caller
 the daily run lists it like any other. A repo's own word list is not among
 them, so a new repo starts with none and adds one when Vale first flags a word
 there.
-
-Three repos wait: zmk-vfx-lantern (t-g0fv), canon (t-e4cp) and
-zmk-vfx-beacon (t-3rdj). Their Markdown still has findings, and the `HOLD` list
-in [`fleet-sync.yml`](../.github/workflows/fleet-sync.yml) keeps the set out of
-them until each repo's task fixes them and removes its entry
-([`fleet/README.md`](../fleet/README.md), "Holding a canonical back").
 
 The caller is not a required check, so a red Vale run does not stop a merge by
 itself.
@@ -193,8 +186,7 @@ textlint to one private repository.
 | [`fleet/textlint-config.yml`](../fleet/textlint-config.yml) | The rules, which fleet-sync writes to `.github/textlint.yml`. The hub keeps its own copy, and `tests/fleet-manifest.test.sh` fails when the two differ |
 
 fleet-sync writes both files into every repo whose root has a `CLAUDE.md`, and
-the daily run adds a repo that gains one. The three repos that wait for Vale
-have them, because their English `CLAUDE.md` has no finding.
+the daily run adds a repo that gains one.
 
 The private repository of t-6ag3 has no root `CLAUDE.md`, so it keeps both files
 by hand. Its caller passes `files: '*.md'`, which is all of its committed
