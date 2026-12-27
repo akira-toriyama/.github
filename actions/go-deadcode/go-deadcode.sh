@@ -60,6 +60,8 @@ if [ -f "$allow" ]; then cp "$allow" "$work/allow"; else : >"$work/allow"; fi
 
 echo "go-deadcode: judged from ${mains[*]}"
 awk -v allow="$allow" '
+  # The job log leaves out the file and the line of an annotation, so each text
+  # names them too.
   function finding(path, at, text) {
     printf "::error file=%s,line=%s,title=go-deadcode::%s\n", path, at, text
     bad = 1
@@ -83,15 +85,15 @@ awk -v allow="$allow" '
     key = key " " substr(entry, at)
     allowed[key] = 1
     if (at == 1 || reason == "")
-      finding(allow, FNR, "`" entry "` is not a whole entry. Write `<file> <function>  # <reason>`.")
+      finding(allow, FNR, "line " FNR " of " allow ", `" entry "`, is not a whole entry. Write `<file> <function>  # <reason>`.")
     else if (!(key in line))
-      finding(allow, FNR, "`" key "` is not dead: a binary reaches it, or that file does not declare it. Remove this line.")
+      finding(allow, FNR, "line " FNR " of " allow " lists `" key "`, which is not dead: a binary reaches it, or that file does not declare it. Remove the line.")
   }
   END {
     for (i = 1; i <= dead; i++) {
       key = order[i]
       if (!(key in allowed))
-        finding(file[key], line[key], "no binary reaches " name[key] ": at most tests and other dead functions call it. Delete it, move it to a _test.go file, or add `" key "  # <reason>` to " allow ".")
+        finding(file[key], line[key], "no binary reaches " name[key] " (" file[key] ":" line[key] "): at most tests and other dead functions call it. Delete it, move it to a _test.go file, or add `" key "  # <reason>` to " allow ".")
     }
     printf "go-deadcode: %d dead function(s), %d line(s) in %s\n", dead, entries, allow
     exit bad

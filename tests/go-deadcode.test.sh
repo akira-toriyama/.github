@@ -122,7 +122,7 @@ expect 0 0 "a module without a dead function passes" \
 module; dead
 judge
 expect 1 1 "a function that only a test calls is a finding on its line, with the three ways out" \
-  "::error file=lib/dead.go,line=3,title=go-deadcode::no binary reaches Dead:" \
+  "::error file=lib/dead.go,line=3,title=go-deadcode::no binary reaches Dead (lib/dead.go:3):" \
   "Delete it, move it to a _test.go file, or add \`lib/dead.go Dead  # <reason>\` to $allow."
 
 module
@@ -137,7 +137,7 @@ func inner() {}
 GO
 judge
 expect 1 3 "a method is named with its type, and a function that only dead code calls is dead too" \
-  "no binary reaches Counter.Reset:" "no binary reaches outer:" "no binary reaches inner:"
+  "no binary reaches Counter.Reset (" "no binary reaches outer (" "no binary reaches inner ("
 
 # A helper package for tests is reached by no binary as a whole. Judging it would
 # report every function in it.
@@ -185,7 +185,7 @@ func init() { println(Dead()) }
 GO
 judge
 expect 1 1 "the platform is Linux on every host, so a function that only a darwin file calls is a finding" \
-  "no binary reaches Dead:"
+  "no binary reaches Dead ("
 
 # The list of functions that stay
 
@@ -210,7 +210,7 @@ put "$allow" <<'TXT'
 lib/dead.go Dead  # three packages' tests call it
 TXT
 judge
-expect 1 1 "a listed function does not excuse another one in its file" "no binary reaches Other:"
+expect 1 1 "a listed function does not excuse another one in its file" "no binary reaches Other ("
 
 module
 put "$allow" <<'TXT'
@@ -219,14 +219,14 @@ lib/lib.go Live  # was dead once
 TXT
 judge
 expect 1 1 "a line whose function a binary reaches is a finding on that line" \
-  "::error file=$allow,line=2,title=go-deadcode::\`lib/lib.go Live\` is not dead:"
+  "::error file=$allow,line=2,title=go-deadcode::line 2 of $allow lists \`lib/lib.go Live\`, which is not dead:"
 
 module
 put "$allow" <<'TXT'
 lib/gone.go Gone  # was dead once
 TXT
 judge
-expect 1 1 "a line whose function is gone is a finding" "\`lib/gone.go Gone\` is not dead:"
+expect 1 1 "a line whose function is gone is a finding" "\`lib/gone.go Gone\`, which is not dead:"
 
 module; dead
 put lib/moved.go <<'GO'
@@ -240,7 +240,7 @@ lib/dead.go Moved  # it was in dead.go
 TXT
 judge
 expect 1 2 "a dead function that moved to another file needs its line moved" \
-  "\`lib/dead.go Moved\` is not dead:" "no binary reaches Moved:"
+  "\`lib/dead.go Moved\`, which is not dead:" "no binary reaches Moved ("
 
 module; dead
 put "$allow" <<'TXT'
@@ -248,7 +248,7 @@ lib/dead.go Dead
 TXT
 judge
 expect 1 1 "a line without a reason is a finding, and the function is not reported a second time" \
-  "\`lib/dead.go Dead\` is not a whole entry. Write \`<file> <function>  # <reason>\`."
+  "line 1 of $allow, \`lib/dead.go Dead\`, is not a whole entry. Write \`<file> <function>  # <reason>\`."
 
 module; dead
 put "$allow" <<'TXT'
@@ -257,8 +257,8 @@ Dead  # no file
 TXT
 judge
 expect 1 2 "a line with an empty reason or without a file is a finding" \
-  "line=1,title=go-deadcode::\`lib/dead.go Dead\` is not a whole entry" \
-  "line=2,title=go-deadcode::\`Dead\` is not a whole entry"
+  "line=1,title=go-deadcode::line 1 of $allow, \`lib/dead.go Dead\`, is not a whole entry" \
+  "line=2,title=go-deadcode::line 2 of $allow, \`Dead\`, is not a whole entry"
 
 # What cannot be judged. A pass here would look like a module without dead code.
 
