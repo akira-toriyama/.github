@@ -5,8 +5,8 @@ repo's shipping code holds a function that none of its binaries can reach: only 
 call it, only other dead functions call it, or nothing does.
 
 Such a function keeps its tests green and gets maintained, and no user ever runs it.
-golangci-lint's `unused` misses it, because it counts a test as a use and leaves
-exported functions alone. Three repos had some. The gate finds these on the commits
+golangci-lint's `unused` misses most of them, because it counts a test as a use and leaves
+exported functions alone (measured with v2.14.0 on 2026-12-27). Three repos had some. The gate finds these on the commits
 named here (replayed on 2026-12-27):
 
 | Repo and commit | Dead functions |
@@ -85,6 +85,26 @@ main package is exit 2, because a pass there would say nothing.
 
 The gate is the last step of the `ci / test` job, on the Linux runner only. Where that
 check is required, a finding blocks the merge.
+
+## Fired at GitHub
+
+Stage 2 of the [fleet-change policy](fleet-change-policy.md), on 2026-12-27, in
+[glyph-livefire#301](https://github.com/akira-toriyama/glyph-livefire/pull/301), which was
+closed without merging. `main` there imports a package and calls one of its five
+functions. The caller pinned `go-ci.yml` to two commits of
+[.github#402](https://github.com/akira-toriyama/.github/pull/402): `cda1acb` for the first
+two rows, `dbdd9a0` for the rest. A second job called the same `go-ci.yml` without the
+input.
+
+| Case | Run | The step |
+|---|---|---|
+| Four dead functions, no list | [52078226874](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52078226874) | red, one annotation on each function |
+| The four are listed | [52078274767](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52078274767) | green, `4 dead function(s), 4 line(s)` |
+| `main` calls `Title` in place of `Greet` | [52079325230](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52079325230) | red twice: the line of `Title` is stale, and `Greet` is dead |
+| `Greet` listed in place of `Title` | [52079369291](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52079369291) | green |
+
+In each of the four runs the job without the input skipped the step and was green, and
+golangci-lint, with `unused` on, passed in both jobs. The step took 9 to 11 seconds.
 
 ## The version of `deadcode`
 
