@@ -93,8 +93,8 @@ one) counts that copy stale.
   stub for the shared [`review-gate`](../.github/workflows/review-gate.yml)
   reusable: a pull request that changes more than 10 lines fails until an
   agent other than its author has reviewed it and put the `reviewed` label on
-  it. The caller lists the `labeled` and `unlabeled` activity types and
-  grants `pull-requests: write` and `actions: write`; its own comments say
+  it. The caller lists the `labeled`, `unlabeled` and `edited` activity types
+  and grants `pull-requests: write` and `actions: write`; its own comments say
   what each is for. The gate passes the pull requests that fleet-sync opens,
   by their `fleet-sync/` branch. What a red gate stops and what it does not:
   [`docs/review-gate.md`](../docs/review-gate.md)).

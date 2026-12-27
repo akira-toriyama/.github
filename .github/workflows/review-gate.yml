@@ -14,11 +14,14 @@ name: review-gate
 # (the self-checkout repo-policy.yml uses). The caller's repository is checked
 # out with its full history and only diffed, never run.
 #
-# The caller lists `labeled` and `unlabeled` beside the default activity types:
-# putting the label on is what starts the run that passes. It grants
+# The caller lists `labeled`, `unlabeled` and `edited` beside the default
+# activity types. Putting the label on is what starts the run that passes.
+# `edited` is the one event of a pull request whose base branch changes, and
+# of one that gets a new title or body: the job judges both, with no `if:`
+# that tells them apart (docs/review-gate.md, decision 11). The caller grants
 # `pull-requests: write`, which the comment and the label need, and
-# `actions: write`, with which that run re-runs the run that failed on the
-# same commit before the label (GitHub keeps both, the red one too).
+# `actions: write`, with which the label's run re-runs the run that failed on
+# the same commit before the label (GitHub keeps both, the red one too).
 #
 # The caller is fleet/review-gate.yml, which fleet-sync writes into each repo;
 # a repo does not write its own. The hub's own caller is self-review-gate.yml.
@@ -100,6 +103,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_WAS: ${{ github.event.changes.base.ref.from }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           ACTION: ${{ github.event.action }}

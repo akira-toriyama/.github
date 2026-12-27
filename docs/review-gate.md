@@ -90,7 +90,9 @@ classic protection (read on 2026-12-23).
    glyph-livefire#230 all carry `commit_id: null` (the issue events API,
    2026-12-20). The run of the `labeled` event knows the commit, and writes
    it into the first line of the gate's comment. Later runs read it there,
-   and only from a comment that `github-actions[bot]` wrote.
+   and only from a comment that `github-actions[bot]` wrote. The line also
+   holds the pull request's base branch at that event and the merge base of
+   the two, for decision 11.
 3. **Lines changed after a review are counted from the reviewed commit, by
    comparing the pull request's own diff at the two commits.** A fix of a few
    lines after a review needs no second review; more than `threshold` lines
@@ -146,6 +148,29 @@ classic protection (read on 2026-12-23).
     ([measured](#the-comm-of-ubuntu-2604)). The awk program counts the copies of
     each line in the two files, so it needs no sorted input and no agreement
     between two tools on an order.
+11. **A new base branch starts a run, and a review counts for the diff that
+    it saw.** A pull request holds other lines once it has another base
+    branch. `gh pr edit --base` gives it one, and GitHub does when the base
+    branch is merged and deleted. Both arrive as an `edited` event, so the
+    callers list it
+    ([measured](#a-base-branch-that-changes-after-a-review)). A new title or
+    body is `edited` too, and the gate judges it like any other event. A job
+    `if:` that skipped those runs would pass the required check on a pull
+    request that the gate fails, because a skipped job reports `Success`
+    ([GitHub's docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions)).
+    While the pull request has another base branch than the recorded one,
+    the reviewed commit is measured from the recorded merge base, and the
+    head from its merge base with the new branch. So each line that the new
+    base branch brings into the diff, or takes out of it, counts as changed
+    since the review. The merge base is recorded because the old branch can
+    be gone by then: the checkout of the run that followed GitHub's own
+    change had none. The record finds the change, and not the event, so a
+    run of any later event counts the same lines. While the base branch is
+    the recorded one, the reviewed commit is measured against that branch as
+    it is now, and the recorded merge base is not read. The two differ when
+    the base branch takes in commits of the pull request: their lines leave
+    the diff at both commits, and from the recorded merge base they would
+    count as lines that left it after the review.
 
 ## Fired at GitHub
 
@@ -522,6 +547,127 @@ script of the last row is `78f6fba` with the option added.
 This does not show that no safe fix exists. Try again when the extra count makes
 the gate ask for a review on a real pull request.
 
+## A base branch that changes after a review
+
+All of this section was measured on 2026-12-27 in `glyph-livefire`, in pull
+requests that were closed without merging. The branches are named
+`wo/t-05e1-<name>`, and the tables give the name alone.
+
+**What GitHub sends.** A workflow on the pull requests printed each `edited`
+event:
+
+- `gh pr edit --base` sent one, and its `changes.base.ref.from` named the
+  branch that the base had been
+  ([#285](https://github.com/akira-toriyama/glyph-livefire/pull/285)).
+  It started one run of a caller that lists all six activity types
+  ([#289](https://github.com/akira-toriyama/glyph-livefire/pull/289)).
+- A new title sent one that holds `changes.title` and no `changes.base`.
+- GitHub changes the base branch itself when the pull request of the base
+  branch is merged and the repository deletes merged branches
+  (`delete_branch_on_merge`). That event came 8 seconds after the merge,
+  with `changes.base` as well, and the checkout of its run had no branch of
+  the old base
+  ([#287](https://github.com/akira-toriyama/glyph-livefire/pull/287)).
+- `gh pr merge --delete-branch` (gh 2.96.0) deletes the branch itself.
+  GitHub then changed the base branch of the pull request on top and closed
+  it in the same second, and no run started
+  ([#292](https://github.com/akira-toriyama/glyph-livefire/pull/292)).
+
+[GitHub's page on webhook payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads?actionType=edited#pull_request)
+says that `edited` covers the title, the body and the base branch. It does
+not list the fields of `changes`.
+
+**The gate before it recorded the base branch.** The script of `v2.21.1`,
+with a caller that lists `edited`. The base branch of each pull request held
+88 lines more than `main`.
+
+| Case | Run | Job log |
+|---|---|---|
+| [#285](https://github.com/akira-toriyama/glyph-livefire/pull/285): 2 lines | [52031115205](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52031115205) | `PASS small — 2 changed lines` |
+| `gh pr edit --base main` on it | [52031340971](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52031340971) | `FAIL review-needed — 90 changed lines` |
+| A new title on it | [52031575957](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52031575957) | `FAIL review-needed — 90 changed lines` |
+| [#286](https://github.com/akira-toriyama/glyph-livefire/pull/286): 15 lines, with the label | [52031701087](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52031701087) | `PASS reviewed — reviewed at 828b236, and 0 lines changed since` |
+| `gh pr edit --base main` on it | [52031930944](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52031930944) | `103 changed lines`, then `PASS reviewed — reviewed at 828b236, and 0 lines changed since` |
+| A new title on it | [52032123167](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52032123167) | the same two lines |
+| [#287](https://github.com/akira-toriyama/glyph-livefire/pull/287): 15 lines, with the label | [52032207162](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52032207162) | `PASS reviewed — reviewed at cf4ed79, and 0 lines changed since` |
+| Its base branch is squash-merged, and GitHub deletes the branch | [52032321063](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52032321063) | `103 changed lines`, then `PASS reviewed — reviewed at cf4ed79, and 0 lines changed since` |
+
+So the caller alone fails a pull request without the label, and passes one
+that has it.
+
+**The gate that records it.** Stage 2 of the
+[fleet-change policy](fleet-change-policy.md). The caller was
+`fleet/review-gate.yml` with the gate pinned to `2717fbc` of
+[.github#397](https://github.com/akira-toriyama/.github/pull/397). `parent2`
+held 52 lines more than `root2`, `parent3` 6 more than `parent2`, and
+`parent4` 40 more than `root2`.
+
+| Case | Run | Job log |
+|---|---|---|
+| [#289](https://github.com/akira-toriyama/glyph-livefire/pull/289): 2 lines into `parent2` | [52040057006](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040057006) | `PASS small — 2 changed lines` |
+| A new title | [52040285384](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040285384) | `PASS small — 2 changed lines` |
+| `gh pr edit --base` to `root2` | [52040397482](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040397482) | `FAIL review-needed — 54 changed lines` |
+| A new title | [52040491842](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040491842) | `FAIL review-needed — 54 changed lines` |
+| [#290](https://github.com/akira-toriyama/glyph-livefire/pull/290): 15 lines into `parent2`, and the label | [52040287714](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040287714) | `PASS reviewed — reviewed at 53786cc, and 0 lines changed since` |
+| A new title | [52040401624](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040401624) | `PASS reviewed — reviewed at 53786cc, and 0 lines changed since` |
+| `gh pr edit --base` to `root2` | [52040494780](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040494780) | `FAIL re-review — 52 lines changed since the review at 53786cc, with the base branch changed from wo/t-05e1-parent2 to wo/t-05e1-root2` |
+| A new title | [52040610219](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040610219) | `FAIL review-needed — 67 changed lines` |
+| [#291](https://github.com/akira-toriyama/glyph-livefire/pull/291): 15 lines into `parent3`, and the label | [52040613732](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040613732) | `PASS reviewed — reviewed at 7eaf156, and 0 lines changed since` |
+| `gh pr edit --base` to `parent2` | [52040878120](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040878120) | `PASS reviewed — reviewed at 7eaf156, and 6 lines changed since, with the base branch changed from wo/t-05e1-parent3 to wo/t-05e1-parent2` |
+| A push of 5 lines | [52040961823](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040961823) | `FAIL re-review — 11 lines changed since the review at 7eaf156, with the base branch changed` |
+| [#294](https://github.com/akira-toriyama/glyph-livefire/pull/294): 15 lines into `parent4`, and the label | [52041723698](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52041723698) | `PASS reviewed — reviewed at 49612d4, and 0 lines changed since` |
+| `parent4` is squash-merged into `root2`, and GitHub deletes it | [52041835104](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52041835104) | `FAIL re-review — 40 lines changed since the review at 49612d4, with the base branch changed from wo/t-05e1-parent4 to wo/t-05e1-root2` |
+| `root2` merged into the pull request | [52041929364](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52041929364) | `FAIL review-needed — 15 changed lines` |
+| [#292](https://github.com/akira-toriyama/glyph-livefire/pull/292): 15 lines into `parent2`, and the label | [52040617434](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52040617434) | `PASS reviewed — reviewed at 99fe1cc, and 0 lines changed since` |
+| `parent2` is squash-merged with `--delete-branch`; the pull request is closed, then reopened | [52041285640](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52041285640) | `FAIL re-review — 52 lines changed since the review at 99fe1cc, with the base branch changed from wo/t-05e1-parent2 to wo/t-05e1-root2` |
+| `root2` merged into the pull request | [52041553152](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52041553152), first attempt | `FAIL review-needed — 15 changed lines` |
+| The label added again | [52041720283](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52041720283) | `PASS reviewed — reviewed at 10dae98, and 0 lines changed since` |
+| [#286](https://github.com/akira-toriyama/glyph-livefire/pull/286), whose record holds the commit alone: a push of 2 lines | [52042042665](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52042042665) | `105 changed lines`, then `PASS reviewed — reviewed at 828b236, and 2 lines changed since` |
+| `gh pr edit --base` from `main` to another branch | [52042424014](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52042424014) | `FAIL re-review — 105 lines changed since the review at 828b236, with the base branch changed from main to wo/t-05e1-root` |
+
+- **The record.** After the label, the first line of the comment on #290 was
+  `<!-- review-gate reviewed-at=53786cc… base=wo/t-05e1-parent2
+  merge-base=280a7e7… -->`, with both commits in full. The run that passed
+  the 6 lines of #291 left the record as it was.
+- **The label.** Each `FAIL re-review` run took the label off. The comment
+  on #290 names both branches, and says to merge the new base branch first.
+- **A pull request that GitHub closed.** The event that changed the base
+  branch of #292 started no run. The event of the `reopened` run names no
+  earlier base branch, and the run counted the 52 lines from the record.
+- **A record that holds the commit alone.** The script of `v2.21.1` wrote
+  the record of #286 while its base branch held 88 lines more than `main`,
+  and the base branch became `main` before the gate recorded base branches.
+  The gate reads that review as one against `main`, so it does not count
+  the 88 lines, and the push passed. At the next change of the base branch,
+  all 105 lines counted.
+
+**The caller that fleet-sync writes.** Stage 3. fleet-sync wrote the caller
+into `glyph-livefire` from the branch of .github#397, with `only-repo` and
+the dry run off
+([run 52042570328](https://github.com/akira-toriyama/.github/actions/runs/52042570328)):
+one push (`fd223fb`), read-back `17 ok, 0 stale`, and the blob on `main` is
+that of `fleet/review-gate.yml` (`278eb4f`). `v2` was at `v2.21.1`. On
+[#295](https://github.com/akira-toriyama/glyph-livefire/pull/295),
+2 lines into a branch that held 40 lines more than `main` passed as `small`
+([52042715751](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52042715751)).
+`gh pr edit --base main` then failed them with
+`FAIL review-needed — 42 changed lines`
+([52042788776](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52042788776)),
+and a new title got the same line
+([52042880050](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52042880050)).
+
+**Beside the script before it.** A local run with git 2.54.0 built 1,725
+random pull requests whose base branch stays `main`: commits up to a review,
+then commits on `main`, merges of `main`, and more commits. Each was judged
+four times: at a push and at an `edited` event with the label and its
+record, at a push without the label, and at a push with the label and no
+record. That is 6,900 runs of the script of `9c9ac4c`, each beside two runs
+of this one, with the record in the old form and in the new one. No exit
+code, log line or API call differs, and no comment below the record's line.
+On 543 of the pull requests the merge base had moved since the review, and
+on 79 `main` had taken in commits of the pull request. A variant that always
+measures from the recorded merge base differs on 4 of 236 runs.
+
 ## The pull requests of dependabot
 
 The gate passes a pull request of dependabot as `exempt`, and the pull request
@@ -607,6 +753,24 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   when the merge keeps the pull request's name: at the head it is renamed from
   the base's name. Measured on 2026-12-25 with a file of 40 lines: the gate
   counts 80, `6c9e6d4` counted 0, and `git diff <reviewed> <head>` is 0.
+- A pull request whose base branch is squash-merged and deleted asks for
+  the review again. GitHub gives it the next base branch, and the squashed
+  lines are in its diff until that branch is merged into it. The gate takes
+  the label off when it fails, so the label has to be added again after that
+  merge, even when the merge leaves the diff that the review saw
+  ([measured](#a-base-branch-that-changes-after-a-review)).
+- A review that was recorded without its base branch counts for nothing once
+  the base branch changes: every line of the pull request then counts as
+  changed since. The gate wrote such records until it began to record the
+  base branch, and the header of the script holds the rule. A base branch
+  that changed before that is not seen: the review reads as one against the
+  base branch as it is
+  ([measured](#a-base-branch-that-changes-after-a-review)).
+- A base branch that is rewritten under its own name starts no run, and a
+  later run does not count the lines that the rewrite moved into the pull
+  request's diff. Measured on 2026-12-27 in a local run: the review saw 30
+  lines on a base branch of 40, the base branch then dropped its 40 lines, and
+  the gate printed `70 changed lines` and `0 lines changed since`.
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
