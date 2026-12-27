@@ -2,10 +2,11 @@ name: fleet-sync
 
 # Repo standardizer (fleet file-sync). Ensures a set of STANDARD files exists in
 # every owned, non-fork, non-archived repo, and distributes the per-repo secrets
-# the fleet's workflows need. New repos are picked up automatically (the repo list
-# is fetched at run time), so there is never a "this repo has it / that one
-# doesn't" gap. `task-lane` is the first managed file, but this is deliberately
-# GENERAL — add more (src:dest) pairs to MANIFEST to standardize more files.
+# the fleet's workflows need. repos.toml says which repos and which files it leaves
+# out, and why. A repo without a table there gets nothing and turns the run red, so
+# there is never a silent "this repo has it / that one doesn't" gap. `task-lane` is
+# the first managed file, but this is deliberately GENERAL — add more (src:dest)
+# pairs to MANIFEST to standardize more files.
 #
 # Secrets to set on THIS repo (.github) — fleet-sync is DORMANT until FLEET_SYNC_PAT exists:
 #   FLEET_SYNC_PAT      classic PAT, scopes `repo` + `workflow`
@@ -59,7 +60,7 @@ on:
     branches: [main]
     paths: ['fleet/**']
   schedule:
-    - cron: '0 6 * * *' # daily — onboards a new repo and repairs drift, whenever GitHub starts the run
+    - cron: '0 6 * * *' # daily — onboards a repo whose table is new and repairs drift, whenever GitHub starts the run
 
 concurrency:
   group: fleet-sync
@@ -152,7 +153,7 @@ jobs:
           # The five fleet/vale* entries are the prose lint (docs/prose-lint.md):
           # the caller, the .vale.ini it reads, the Fleet style's two rules and
           # the shared word list. They go to every repo, as one set, except
-          # where HOLD below holds them back. Each repo's own word list
+          # where a `hold` in repos.toml holds them back. Each repo's own word list
           # (.github/vale/config/vocabularies/Repo/accept.txt) is not a dest:
           # it is that repo's file, and this job never writes it.
           # review-gate.yml is the caller of the review gate
@@ -189,62 +190,16 @@ jobs:
           # mechanism).
           PRUNE=""
 
-          # EXCLUDE: repos this job writes nothing to, neither file nor secret
-          # (space-separated). In a repo named here a MANIFEST dest is the
-          # repo's own file, and glyph-pin-rewrite.yml moves the glyph pins in
-          # it by pull request instead.
-          #
-          # .github: the hub holds the canonicals, so syncing them onto it would
-          # overwrite each source with a copy of itself; its own lint caller is
-          # hand-maintained as a consequence — docs/glyph-rollout-runbook.md says
-          # who moves that pin.
-          # prospector-sprite-template is a GitHub template repository for
-          # other people (zmk-vfx-beacon's README, canon t-hkc6): a repository made
-          # from it copies every file, so the fleet's workflows would land in
-          # strangers' copies without the PATs they call for and fail there,
-          # and a commit-lint caller without a glyph.toml would redden
-          # glyph-pin-audit here. It carries one workflow and a README only.
-          # glyph-usage-example and glyph-monorepo-usage-example are worked
-          # examples (glyph t-aj0r): each shows one tool adopted as its README
-          # says, and nothing else. A standard file there is a workflow the
-          # reader cannot tell from the adoption, and the commit-lint and
-          # version-preview dests would overwrite the callers glyph's README
-          # has the reader write at those paths.
-          #
-          # A new worked example joins this list BEFORE its first push. Nothing
-          # detects a missing entry: the next scheduled run onboards the repo
-          # like any other and commits the standard files into the history the
-          # example exists to show. An archived repo needs no entry — the
-          # --no-archived listing below never returns it. The live-fire
-          # harnesses (glyph-livefire, glyph-monorepo-livefire) stay off the
-          # list: a harness pinned differently from the fleet stops rehearsing
-          # it, which is why glyph-livefire, then named glyph-test, left the
-          # list at the v3.0.0 canonical bump (#201).
-          # furrow-usage-example is a worked example that stays off the list
-          # too (furrow t-eqv9). It shows a furrow board, which is its
-          # `.furrow/` directory, and no dest writes there. It has no workflow
-          # of its own for a dest to overwrite: its README says which of its
-          # files are the fleet's standard files.
-          EXCLUDE=".github prospector-sprite-template glyph-usage-example glyph-monorepo-usage-example"
+          # The repos this job writes nothing to (`skip-fleet-sync`), and the
+          # canonicals it does not yet write to one repo (`hold`), are in
+          # repos.toml with the reason for each.
 
-          # HOLD: canonicals this job does not yet write to one repo
-          # (space-separated `repo:src-glob`; scripts/fleet-held.sh decides).
-          # EXCLUDE takes a repo out for good; HOLD keeps a NEW canonical out
-          # of a repo that is not ready for it yet, and every entry is owed a
-          # removal. The repo's own task names the change that makes it ready,
-          # and its last step is the hub PR that deletes the entry (fleet/README.md,
-          # "Holding a canonical back", has the dispatch that follows it). A
-          # held pair is neither written nor read back as missing: the
-          # read-back counts it as held. tests/fleet-manifest.test.sh fails an entry
-          # whose glob matches no MANIFEST src.
-          HOLD=""
-
-          # The read-back step re-checks these same lists; hand it the ONE
+          # The read-back step re-checks MANIFEST and PRUNE; hand it the ONE
           # definition rather than keeping a second copy to drift
           # (tests/fleet-manifest.test.sh and glyph-pin-rewrite.yml read the
           # assignments above out of this file, which is why they stay shell
           # assignments here and not step or job env).
-          { echo "MANIFEST=$MANIFEST"; echo "PRUNE=$PRUNE"; echo "EXCLUDE=$EXCLUDE"; echo "HOLD=$HOLD"; } >> "$GITHUB_ENV"
+          { echo "MANIFEST=$MANIFEST"; echo "PRUNE=$PRUNE"; } >> "$GITHUB_ENV"
 
           # REUSABLE-COLLISION GUARD. glyph is inside this fleet, and the workflows it
           # ships as reusable DEFINITIONS live at the same kind of path a caller syncs
@@ -271,8 +226,9 @@ jobs:
             esac
           done
 
-          mapfile -t REPOS < <(gh repo list "$OWNER" --no-archived --source --limit 200 \
-            --json name,isFork,visibility -q '.[] | select(.isFork==false) | .name + "\t" + .visibility' | sort)
+          listing="$(gh repo list "$OWNER" --no-archived --source --limit 200 \
+            --json id,name,isFork,visibility -q 'map(select(.isFork==false))')" || listing=""
+          mapfile -t REPOS < <(jq -r '.[] | .name + "\t" + .visibility' <<<"$listing" | sort)
           echo "candidate repos: ${#REPOS[@]}"
           # shellcheck source=/dev/null
           . scripts/private-names.sh
@@ -285,6 +241,24 @@ jobs:
           # t-dk1e tracks: verify what landed instead of trusting what was sent.
           [ "${#REPOS[@]}" -ge 1 ] || { echo "::error::empty repo list from gh repo list — aborting (transient API failure?)."; exit 1; }
 
+          # What repos.toml says about them. SKIPPED, HELD and UNLISTED hold the
+          # names of private repos too: test against them, never print them, and
+          # never hand them to GITHUB_ENV, which the log of the next step shows
+          # (scripts/fleet-repos.sh). A file with a finding of its own answers
+          # nothing, and then the run ends here: an empty SKIPPED would write the
+          # canonicals over the files that the skipped repos own.
+          if ! SKIPPED="$(bash scripts/fleet-repos.sh list skip-fleet-sync <<<"$listing")" \
+            || ! HELD="$(bash scripts/fleet-repos.sh list hold <<<"$listing")" \
+            || ! UNLISTED="$(bash scripts/fleet-repos.sh unlisted <<<"$listing")"; then
+            echo "::error::could not read repos.toml — refusing to write without knowing which repos and which canonicals to leave out"
+            exit 1
+          fi
+          # Its findings, one ::error:: line each with the table to write, are on
+          # stderr, so they are in the log here and the run turns red at its end.
+          # Not named `differs`: the loop keeps what differs in a file there.
+          mismatch=0
+          bash scripts/fleet-repos.sh compare <<<"$listing" || mismatch=1
+
           # Four counters, and only ONE of them is a promise. `queued` counts
           # intent (a diff was seen — it increments BEFORE the dry-run gate,
           # so it is the number a dry run reports); `applied` counts writes
@@ -294,7 +268,8 @@ jobs:
           # a ::warning:: on a green run. Run 29084025682 (2026-07-10) failed
           # to write a file and still returned success — that is the precise
           # lie this split exists to end: failed > 0 now fails the job.
-          queued=0 applied=0 pending=0 failed=0 secrets_set=0
+          # `unlisted` counts the repos without a table, which this run left alone.
+          queued=0 applied=0 pending=0 failed=0 secrets_set=0 unlisted=0
           mkdir -p "$RUNNER_TEMP/assembled"
           for line in "${REPOS[@]}"; do
             repo="${line%%$'\t'*}"
@@ -303,8 +278,16 @@ jobs:
             # about it through unless_private (scripts/private-names.sh).
             label="$(repo_label "$full" "${line##*$'\t'}")"
             stderr_for "$label"
-            case " $EXCLUDE " in *" $repo "*) echo "skip(excluded): $label"; continue;; esac
             if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
+            case " $UNLISTED " in *" $repo "*)
+              echo "no-table: $label — NOT synced, no file and no secret"
+              unlisted=$((unlisted + 1))
+              continue ;;
+            esac
+            case " $SKIPPED " in *" $repo "*)
+              echo "skip(excluded): $label"
+              continue ;;
+            esac
 
             # dependabot.yml is ASSEMBLED per repo: the base (github-actions only)
             # plus one fleet/dependabot.d/ block per package ecosystem whose ROOT
@@ -363,7 +346,7 @@ jobs:
             changed_pairs=()
             for pair in $MANIFEST $dep_pair; do
               IFS=: read -r src dest probe <<<"$pair"
-              if bash scripts/fleet-held.sh "$HOLD" "$repo" "$src"; then
+              if bash scripts/fleet-held.sh "$HELD" "$repo" "$src"; then
                 echo "hold: $label $dest"; continue
               fi
               # A probed entry ships only where EVERY probe path exists at the
@@ -650,7 +633,7 @@ jobs:
 
           stderr_for ""
 
-          echo "done: queued=$queued applied=$applied pending(pr)=$pending failed=$failed secrets-set=$secrets_set; dry-run=$DRY across ${#REPOS[@]} repo(s)"
+          echo "done: queued=$queued applied=$applied pending(pr)=$pending failed=$failed secrets-set=$secrets_set unlisted=$unlisted; dry-run=$DRY across ${#REPOS[@]} repo(s)"
 
           # The summary a human actually reads. A dry run's green USED to read
           # exactly like "already up to date" — "green run, zero effect" is how
@@ -672,6 +655,9 @@ jobs:
               echo "| $queued | $applied | $pending | $failed | $secrets_set |"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ "$mismatch" -ne 0 ]; then
+            { echo; echo "\`repos.toml\` does not match the account: $unlisted repo(s) without a table got no file and no secret."; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           # Green must mean "the fleet is in the intended state", not "the loop
           # finished". Every failure above already warned per repo and moved on
@@ -679,8 +665,11 @@ jobs:
           # other 34); this is where the run stops pretending those were fine.
           if [ "$failed" -gt 0 ]; then
             echo "::error::fleet-sync: $failed write(s)/read(s) failed — the fleet is NOT in the state this run intended. See the warnings above; the read-back step below shows what actually landed."
-            exit 1
           fi
+          if [ "$mismatch" -ne 0 ]; then
+            echo "::error::repos.toml does not match the account — the ::error:: lines about it, above the first repo in this log, say what to write. $unlisted repo(s) without a table got no file and no secret"
+          fi
+          if [ "$failed" -gt 0 ] || [ "$mismatch" -ne 0 ]; then exit 1; fi
 
       # A workflow that claims "applied" verifies its own claim before it ends
       # (t-dk1e). Everything above counts what this run SENT; this step reads
@@ -702,7 +691,6 @@ jobs:
           GH_TOKEN: ${{ secrets.FLEET_SYNC_PAT }}
           OWNER: ${{ github.repository_owner }}
           ONLY_REPO: ${{ inputs.only-repo }}
-          # EXCLUDE arrives via GITHUB_ENV from the sync step, like MANIFEST.
         run: |
           set -euo pipefail
 
@@ -715,9 +703,6 @@ jobs:
           # PRUNE may be EMPTY (nothing is being retired); what must not happen
           # is the sync step dying before it defined the list at all.
           [ -n "${PRUNE+defined}" ] || { echo "::error::read-back: PRUNE not inherited from the sync step — refusing a vacuous pass."; exit 1; }
-          [ -n "${EXCLUDE:-}" ] || { echo "::error::read-back: EXCLUDE not inherited from the sync step — the hub would be misread as a stale fleet repo."; exit 1; }
-          # HOLD empties as the repos it names get ready, like PRUNE.
-          [ -n "${HOLD+defined}" ] || { echo "::error::read-back: HOLD not inherited from the sync step — a held repo would be misread as stale."; exit 1; }
 
           # Every per-file verdict is also recorded as one JSON line, so the
           # canary-evidence recorder below can quote what was actually READ
@@ -726,16 +711,26 @@ jobs:
           : > "$RESULTS"
           record() { jq -cn --arg repo "$1" --arg dest "$2" --arg state "$3" '{repo: $repo, dest: $dest, state: $state}' >> "$RESULTS"; }
 
-          mapfile -t REPOS < <(gh repo list "$OWNER" --no-archived --source --limit 200 \
-            --json name,isFork,visibility -q '.[] | select(.isFork==false) | .name + "\t" + .visibility' | sort)
+          listing="$(gh repo list "$OWNER" --no-archived --source --limit 200 \
+            --json id,name,isFork,visibility -q 'map(select(.isFork==false))')" || listing=""
+          mapfile -t REPOS < <(jq -r '.[] | .name + "\t" + .visibility' <<<"$listing" | sort)
           [ "${#REPOS[@]}" -ge 1 ] || { echo "::error::read-back: empty repo list from gh repo list — cannot verify anything."; exit 1; }
+          # Asked again and not handed over: GITHUB_ENV would show these names in
+          # this step's log (the sync step has the rest of it).
+          if ! SKIPPED="$(bash scripts/fleet-repos.sh list skip-fleet-sync <<<"$listing")" \
+            || ! HELD="$(bash scripts/fleet-repos.sh list hold <<<"$listing")" \
+            || ! UNLISTED="$(bash scripts/fleet-repos.sh unlisted <<<"$listing")"; then
+            echo "::error::read-back: could not read repos.toml — cannot tell what each repo should hold."
+            exit 1
+          fi
 
           ok=0; pending=0; stale=0; unreadable=0; na=0; held=0; audited=0
           # shellcheck source=/dev/null
           . scripts/private-names.sh
           for line in "${REPOS[@]}"; do
             repo="${line%%$'\t'*}"
-            case " $EXCLUDE " in *" $repo "*) continue;; esac
+            # Neither was written to. The sync step names an unlisted repo and is red.
+            case " $SKIPPED $UNLISTED " in *" $repo "*) continue ;; esac
             if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
             full="$OWNER/$repo"
             label="$(repo_label "$full" "${line##*$'\t'}")"
@@ -761,7 +756,7 @@ jobs:
 
             for pair in $MANIFEST $dep_pair; do
               IFS=: read -r src dest probe <<<"$pair"
-              if bash scripts/fleet-held.sh "$HOLD" "$repo" "$src"; then
+              if bash scripts/fleet-held.sh "$HELD" "$repo" "$src"; then
                 record "$full" "$dest" "held"
                 held=$((held + 1)); continue
               fi
@@ -860,7 +855,7 @@ jobs:
 
           echo "read-back: $audited repo(s) verified / ${#REPOS[@]} listed; $ok ok, $pending pending(pr), $stale stale, $unreadable unreadable, $na not-applicable, $held held"
           {
-            echo "## read-back: $audited repo(s) — $ok ok, $pending pending (PR), $stale stale, $unreadable unreadable, $na not applicable (probe absent), $held held (HOLD)"
+            echo "## read-back: $audited repo(s) — $ok ok, $pending pending (PR), $stale stale, $unreadable unreadable, $na not applicable (probe absent), $held held (\`hold\` in repos.toml)"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$stale" -gt 0 ] || [ "$unreadable" -gt 0 ]; then
             echo "::error::read-back: the fleet does NOT hold what this apply run claims ($stale stale, $unreadable unreadable). Success above was a claim; this is the measurement."

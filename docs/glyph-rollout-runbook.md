@@ -53,7 +53,7 @@ and lost sill silently. Search by content (`akira-toriyama/glyph`), which is wha
 both the audit and the rewriter do.
 
 `.github` also pins `lint.yml` in its own `self-commit-lint.yml`. fleet-sync
-EXCLUDEs the hub, so that one is hand-maintained; glyph-pin-rewrite does **not**
+skips the hub, so that one is hand-maintained; glyph-pin-rewrite does **not**
 exclude it, and `tests/fleet-manifest.test.sh` fails at PR time if it drifts.
 
 In a repository that fleet-sync skips, glyph-pin-rewrite moves the first two rows'

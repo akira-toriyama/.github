@@ -652,7 +652,7 @@ jobs:
       - name: Table-test fleet-file-mode
         run: bash tests/fleet-file-mode.test.sh
 
-  # RUN the HOLD matcher over a case table (the real .sh). fleet-sync's sync
+  # RUN the `hold` matcher over a case table (the real .sh). fleet-sync's sync
   # step and its read-back both ask it whether a canonical is held back from a
   # repo, so a wrong answer either withholds a file or writes a lint into a
   # repo that is not ready for it.
@@ -667,10 +667,9 @@ jobs:
       - name: Table-test fleet-held
         run: bash tests/fleet-held.test.sh
 
-  # RUN the reader of repos.toml over a case table (the real .sh), and hold
-  # repos.toml to the lists that the fleet loops still read. An error the
-  # reader misses is a repository left out of something without a reason, or one
-  # that nobody decided about.
+  # RUN the reader of repos.toml over a case table (the real .sh), and over
+  # repos.toml itself. An error the reader misses is a repository left out of
+  # something without a reason, or one that nobody decided about.
   fleet-repos-test:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -841,7 +840,7 @@ jobs:
   # that every canonical is both distributed AND documented, that dependabot.d
   # blocks and their probe pairs agree, and that the hand-maintained
   # .github/workflows/task-lane.yml still matches fleet/task-lane.yml below
-  # the provenance header. fleet-sync EXCLUDEs `.github`, so nothing will ever
+  # the provenance header. fleet-sync skips `.github`, so nothing will ever
   # reconcile that last pair on its own — CLAUDE.md said "nothing in CI guards
   # this", and this job is that guard.
   fleet-manifest-test:

@@ -90,11 +90,10 @@ uses: akira-toriyama/.github/actions/swift-build@v2
 
 [`fleet-sync.yml`](.github/workflows/fleet-sync.yml) keeps a set of **standard
 files** (and the secrets they need) present in every owned, non-fork, non-archived
-repo that its `EXCLUDE` does not name; new repos are onboarded automatically (the
-repo list is fetched at run time). `EXCLUDE` names the hub itself, a template that
-strangers copy and each worked example of one tool, and its comment says why each
-one is there. A new repo that fleet-sync must leave alone goes on that list before
-its first push.
+repo that has a table in [`repos.toml`](repos.toml) without `skip-fleet-sync`. That
+key marks the hub itself, a template that strangers copy and each worked example of
+one tool, and its value says why. A new repo gets the files on the first run after
+its table is on `main`. Until then the repo gets nothing and every run ends red.
 Edit the canonical copy in [`fleet/`](fleet/) — never a per-repo copy, which the
 next run overwrites. Mechanism, secrets, and PAT rotation: [`fleet/README.md`](fleet/README.md).
 
@@ -104,11 +103,9 @@ next run overwrites. Mechanism, secrets, and PAT rotation: [`fleet/README.md`](f
 neither archived nor a fork: what the repository is left out of and why, and what
 it opts into. Its header is the contract, with how to add a repository.
 [`scripts/fleet-repos.sh`](scripts/fleet-repos.sh) reads it, and reports a
-repository without a table and an exclusion without a reason. glyph-pin-rewrite
-and `apply-repo-settings.sh` ask it, leave a repository without a table alone, and
-end red. fleet-sync still holds lists of its own, and
-[`tests/fleet-repos.test.sh`](tests/fleet-repos.test.sh) fails when one of them
-and the file differ.
+repository without a table and an exclusion without a reason. fleet-sync,
+glyph-pin-rewrite and `apply-repo-settings.sh` ask it, leave a repository without a
+table alone, and end red.
 
 ## glyph-pin-rewrite — the other fleet writer
 

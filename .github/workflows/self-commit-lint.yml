@@ -1,7 +1,7 @@
 name: self commit-lint
 
 # The hub lints its OWN commits too — with glyph, the same engine the fleet
-# runs. This caller is MAINTAINED BY HAND: fleet-sync EXCLUDEs this repo (it is
+# runs. This caller is MAINTAINED BY HAND: fleet-sync skips this repo (it is
 # the hub), so the canonical caller `fleet/commit-lint.yml` never syncs onto it.
 # Keep the glyph pin below AND the `on:` block in LOCKSTEP with
 # fleet/commit-lint.yml — when you change the canonical, change this one in the

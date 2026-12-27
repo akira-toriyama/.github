@@ -6,7 +6,6 @@ canonical's
 coreutils
 cron's
 dests
-EXCLUDEs
 executable's
 fakeHash
 jafix
