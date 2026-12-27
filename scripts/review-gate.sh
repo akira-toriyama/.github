@@ -441,7 +441,7 @@ case "$verdict" in
 
 $(steps "この pull request の差分")" ;;
   no-record)
-    reason="the label \"$LABEL\" is on the pull request, and no record says which commit it was put on — the run that the label started writes the record and re-runs this one; when every run of the gate on this pull request has finished and this one is still red, the agent that reviewed ${HEAD_SHA:0:7} takes the label off and adds it again: $relabel"
+    reason="the label \"$LABEL\" is on the pull request, and no record says which commit it was put on — the run that the label started writes the record and re-runs this one; when every run of the gate on this pull request has finished and this one is still red, the agent that reviewed ${head_now:0:7} takes the label off and adds it again: $relabel"
     body="### review-gate: label の記録が無い
 
 label \`$LABEL\` は付いているが、どの commit に付けたかの記録が無い。この pull request の変更は **$whole 行**で、閾値の $limit 行を超えている。label は外していない。
@@ -450,7 +450,7 @@ label \`$LABEL\` は付いているが、どの commit に付けたかの記録�
 
 この pull request の review-gate の run がすべて終わっても赤いままなら、記録を書く run は来ない。merge の前に、次のとおりにする。
 
-1. この変更を実装した agent とは別の agent（review 役）が、\`${HEAD_SHA:0:7}\` の時点の差分を review する。review 済みなら、やり直さない。実装した agent は、自分で label を付けない。
+1. この変更を実装した agent とは別の agent（review 役）が、\`${head_now:0:7}\` の時点の差分を review する。review 済みなら、やり直さない。実装した agent は、自分で label を付けない。
 2. review 役が label を外して、付け直す: \`$relabel\`
 3. label が付くと check が走り直し、通る。" ;;
   reviewed-commit-gone)

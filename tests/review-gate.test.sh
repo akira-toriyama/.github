@@ -751,6 +751,9 @@ body_first "and it records no reviewed commit" "<!-- review-gate -->"
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"; lines b.txt 1 12; pushed="$(commit "twelve more")"
 gate synchronize "" '["reviewed"]'
 expect "the run of a push that follows the label fails when it goes before the label's run" 1 "FAIL no-record" "$POST_COMMENT"
+# The label that the comment asks for lands on the head, whichever run wrote it.
+gate opened "" '["reviewed"]' HEAD_SHA="$reviewed_at"
+body_has "a late run of the commit before the push names the head as the commit to review" "\`${pushed:0:7}\` の時点の差分を review する"
 written
 failed_runs "$pushed:810:review-gate.yml"
 gate labeled reviewed = HEAD_SHA="$reviewed_at"
