@@ -98,6 +98,17 @@ its first push.
 Edit the canonical copy in [`fleet/`](fleet/) — never a per-repo copy, which the
 next run overwrites. Mechanism, secrets, and PAT rotation: [`fleet/README.md`](fleet/README.md).
 
+## repos.toml — what differs from repository to repository
+
+[`repos.toml`](repos.toml) has a table for every repository of the account that is
+neither archived nor a fork: what the repository is left out of and why, and what
+it opts into. Its header is the contract, with how to add a repository.
+[`scripts/fleet-repos.sh`](scripts/fleet-repos.sh) reads it, and reports a
+repository without a table and an exclusion without a reason. No fleet loop reads
+the file yet. Each has lists of its own, and
+[`tests/fleet-repos.test.sh`](tests/fleet-repos.test.sh) fails when one of them
+and the file differ.
+
 ## glyph-pin-rewrite — the other fleet writer
 
 fleet-sync distributes **whole files**, which works only where every repo may
