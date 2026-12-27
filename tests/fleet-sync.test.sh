@@ -27,7 +27,7 @@ mkdir "$work/bin"
 #   TREE    the default branch's tree: with (DEST is in it), without
 #   PR      open, or merged with its branch left behind: the branch has the
 #           canonical; none. Or <branch>/<list>, the two answers by themselves.
-#           <branch> is what DEST is there: new or an HTTP status; tip or tree,
+#           <branch> is what DEST is there: new, old or an HTTP status; tip or tree,
 #           which cannot be read; bare, whose tree has no DEST. <list> is what the
 #           list of open pull requests says: open, none or an HTTP status
 #   LANE, RELEASE  what the sync step reads before it sets a secret: task-lane.yml,
@@ -86,7 +86,7 @@ case "$cmd $verb $rest" in
   "pr GET create"*) echo "pr create" >> "$STATE/writes" ;;
   "secret GET set "*) cat >/dev/null; echo "$path" >> "$STATE/writes" ;;
   "api GET ") emit '{"default_branch":"main"}' ;;
-  "api GET contents/$DEST?ref="*) case "$branch" in [0-9]*) fail "$branch" ;; esac; holding < "$SRC" ;;
+  "api GET contents/$DEST?ref="*) case "$branch" in [0-9]*) fail "$branch" ;; old) echo old | holding ;; *) holding < "$SRC" ;; esac ;;
   "api DELETE contents/$DEST") [ -n "$onto" ] || fail 409 ;;
   "api GET contents/$DEST")
     # shellcheck disable=SC2086 # one word per read
@@ -188,6 +188,8 @@ readback "old, then an error" "old 500" with none 1 "HTTP 500" " 0 stale, 1 unre
 readback "an error, with the pull request open" 403 with open 1 "HTTP 403" " 0 stale, 1 unreadable" ! STALE
 count "read-back: and is read once" 1 file-reads
 readback "old, with the pull request open" old with open 0 "pending(pr-open)" " 0 ok, 1 pending(pr), 0 stale" ! "::error::"
+readback "old, and so is the file on the branch of the open pull request" old with old/open 1 "$DEST is STALE" \
+  " 0 ok, 0 pending(pr), 1 stale, 0 unreadable"
 for pr in 500/open tip/open tree/open new/500; do
   readback "old, and of the pull request ($pr) a part cannot be read" old with "$pr" 1 \
     "whether an open PR carries it cannot be told: gh: no (HTTP 500)" " 0 stale, 1 unreadable" ! STALE
