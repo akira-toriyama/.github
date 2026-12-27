@@ -873,6 +873,12 @@ else
   fail "the two opt-ins are written only where the repo says yes and has the file"
 fi
 
+# Either finding alone ends the run red.
+for n in silent wrong; do
+  run_script ONLY="$n"
+  if [ "$RC" -ne 0 ]; then pass "one finding is enough ($n)"; else fail "one finding is enough ($n)"; fi
+done
+
 # A file the run could not read is not a file that is not there: read as such, it
 # would make a repo that says yes a wrong one, and one without an answer a clean one.
 for n in yes silent; do
