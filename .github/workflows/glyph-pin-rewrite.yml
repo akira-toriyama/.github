@@ -471,7 +471,7 @@ jobs:
 
           stderr_for ""
 
-          echo "done: canonical=$want rewrites=$rewritten configs=$configs prs=$prs unfixable=$unfixable skipped=$skipped dry-run=$DRY across ${#REPOS[@]} repo(s)"
+          echo "done: canonical=$want rewrites=$rewritten configs=$configs prs=$prs unfixable=$unfixable skipped=$skipped unlisted=$unlisted dry-run=$DRY across ${#REPOS[@]} repo(s)"
           # `skipped` is reported, not swallowed. It is the count of places this run
           # is silent about — the difference between "the fleet is level" and "the
           # fleet is level as far as I could see".

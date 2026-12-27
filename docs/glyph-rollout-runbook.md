@@ -227,8 +227,8 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
    (`gh run list --workflow glyph-pin-rewrite.yml`, then that run's log). The
    run that opens the pulls logs one `pr-opened:` line per repo, and every
    later run logs `pr-exists:` for the same repos. A `done:` line that reads
-   `canonical=vX.Y.Z`, `skipped=0` and `dry-run=false` says the run applied at
-   the new canonical and examined every repo: a dispatch would repeat it.
+   `canonical=vX.Y.Z`, `skipped=0`, `unlisted=0` and `dry-run=false` says the run
+   applied at the new canonical and examined every repo: a dispatch would repeat it.
    Decide from the run list, not from the cron's time: the cron says 06:20
    UTC, and GitHub started the scheduled runs of 2026-12-04 to 12-06 between
    15:02Z and 15:47Z. On v8.0.0 (t-jjg1) step 3's merge landed on 2026-12-04
