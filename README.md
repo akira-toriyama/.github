@@ -104,8 +104,9 @@ next run overwrites. Mechanism, secrets, and PAT rotation: [`fleet/README.md`](f
 neither archived nor a fork: what the repository is left out of and why, and what
 it opts into. Its header is the contract, with how to add a repository.
 [`scripts/fleet-repos.sh`](scripts/fleet-repos.sh) reads it, and reports a
-repository without a table and an exclusion without a reason. No fleet loop reads
-the file yet. fleet-sync and `apply-repo-settings.sh` hold lists of their own, and
+repository without a table and an exclusion without a reason. glyph-pin-rewrite
+asks it, leaves a repository without a table alone, and ends red. fleet-sync and
+`apply-repo-settings.sh` still hold lists of their own, and
 [`tests/fleet-repos.test.sh`](tests/fleet-repos.test.sh) fails when one of them
 and the file differ.
 

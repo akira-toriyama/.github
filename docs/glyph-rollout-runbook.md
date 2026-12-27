@@ -56,11 +56,12 @@ both the audit and the rewriter do.
 EXCLUDEs the hub, so that one is hand-maintained; glyph-pin-rewrite does **not**
 exclude it, and `tests/fleet-manifest.test.sh` fails at PR time if it drifts.
 
-In a repository fleet-sync EXCLUDEs, glyph-pin-rewrite moves the first two rows'
+In a repository that fleet-sync skips, glyph-pin-rewrite moves the first two rows'
 pins by pull request, like the other four. fleet-sync copies nothing there, so a
 `commit-lint.yml` or `version-preview.yml` caller is that repository's own file.
-The comment above `EXCLUDE` in `fleet-sync.yml` names each such repository, the
-worked examples among them, and says why.
+`skip-fleet-sync` in [`repos.toml`](../repos.toml) marks each such repository, the
+worked examples among them, and its value says why. glyph-pin-rewrite does not
+examine a repository without a table in that file, and its run ends red.
 
 The install action is the sneaky one, and its `version:` input is sneakier still —
 it is a *fifth* reference hiding inside the fourth, two lines below it and easy to
@@ -226,8 +227,8 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
    (`gh run list --workflow glyph-pin-rewrite.yml`, then that run's log). The
    run that opens the pulls logs one `pr-opened:` line per repo, and every
    later run logs `pr-exists:` for the same repos. A `done:` line that reads
-   `canonical=vX.Y.Z`, `skipped=0` and `dry-run=false` says the run applied at
-   the new canonical and examined every repo: a dispatch would repeat it.
+   `canonical=vX.Y.Z`, `skipped=0`, `unlisted=0` and `dry-run=false` says the run
+   applied at the new canonical and examined every repo: a dispatch would repeat it.
    Decide from the run list, not from the cron's time: the cron says 06:20
    UTC, and GitHub started the scheduled runs of 2026-12-04 to 12-06 between
    15:02Z and 15:47Z. On v8.0.0 (t-jjg1) step 3's merge landed on 2026-12-04
