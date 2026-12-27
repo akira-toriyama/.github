@@ -111,12 +111,19 @@ classic protection (read on 2026-12-23).
 4. **A failure that ends a review takes the label off.** `re-review` and
    `reviewed-commit-gone` mean that the review does not cover the pull request
    any more. Adding the label again after the next review is then the one step
-   that passes the gate. `no-record` leaves the label on: the run that the
-   label started can be waiting behind the run that fails, and it records the
-   review only when it finds the label (decision 12). Where no such run
-   follows, the comment names the two commands that take the label off and add
-   it again. GitHub started none for 3 of 5 labels that followed a push by
-   about a second ([measured](#events-that-arrive-together)).
+   that passes the gate. The gate keeps the commit of the ended review on
+   record, under a key of its own. So a later run, such as the one that a new
+   body starts, still says how many lines changed since that commit, and the
+   next reviewer reads those and not the whole pull request
+   ([measured](#a-run-after-the-review-ended)). No verdict reads that key: with
+   the label gone, no such count passes the gate. A label taken off by hand
+   withdraws the review, and the gate drops the record.
+   `no-record` leaves the label on: the run that the label started can be
+   waiting behind the run that fails, and it records the review only when it
+   finds the label (decision 12). Where no such run follows, the comment names
+   the two commands that take the label off and add it again. GitHub started
+   none for 3 of 5 labels that followed a push by about a second
+   ([measured](#events-that-arrive-together)).
 5. **A draft is judged like any other pull request.** The fleet opens every
    pull request as a draft and merges it right after marking it ready. A gate
    that waited for `ready_for_review` would start its first run when the
@@ -370,6 +377,29 @@ return of `git push` to the return of the call that added the label.
 | The label put on and taken off within a second | the label's run, [52095321489](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095321489): `the pull request does not have the label now — no review is recorded`, `FAIL review-needed` | no label, no record |
 | The label, and a push of 12 lines that returned 1.9 s later | the label's run, [52095821605](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095821605): `PASS reviewed — reviewed at 3f5d7bb`. The push's run, [52095830397](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095830397): `FAIL re-review — 12 lines changed since the review at 3f5d7bb` | no label |
 | A label whose record is gone: the gate's comment deleted by hand, then a new title | [52096088892](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52096088892): `FAIL no-record`, the label left on | the label, no record, and the two commands in the comment |
+
+## A run after the review ended
+
+A run that follows the one that took the label off finds no label. Fired on
+2026-12-27 in
+[glyph-livefire#311](https://github.com/akira-toriyama/glyph-livefire/pull/311),
+with the caller pinned to `90ab1b9`, and in
+[#312](https://github.com/akira-toriyama/glyph-livefire/pull/312), with `v2` at
+`v2.23.0`, which keeps no record of an ended review. Both were closed without
+merging. The threshold was the default 10. Each pull request added a file of 30
+lines, got the label, and went through the four steps in order. The two lines
+of the pin make the totals of #311 larger.
+
+| Step | `90ab1b9` | `v2.23.0` |
+|---|---|---|
+| A push of 12 lines | [52116135028](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52116135028): `FAIL re-review — 12 lines changed since the review at 01556b5`, the label taken off | [52116172612](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52116172612): `FAIL re-review — 12 lines changed since the review at 7c2a6b3`, the label taken off |
+| A new body | [52116193811](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52116193811): `FAIL review-needed — 44 changed lines exceed the threshold 10 and the label "reviewed" is absent; 12 lines changed since the review at 01556b5` | [52116283745](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52116283745): `FAIL review-needed — 42 changed lines exceed the threshold 10 and the label "reviewed" is absent` |
+| A push that leaves 3 of the 12 lines | [52116259554](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52116259554), first attempt: `FAIL review-needed — 35 changed lines`, `3 lines changed since the review at 01556b5` | [52116397900](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52116397900), first attempt: `FAIL review-needed — 33 changed lines` |
+| The label added again | [52116353921](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52116353921): `PASS reviewed — reviewed at 1f38dda, and 0 lines changed since` | [52116513674](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52116513674): `PASS reviewed — reviewed at b03d23e, and 0 lines changed since` |
+
+After the new body, the comment on #311 named `git diff 01556b5 9f542eb` as the
+diff to review, and `prq 311` printed the reason of the second row under
+`annotations`.
 
 ## The comm of ubuntu-26.04
 

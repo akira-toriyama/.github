@@ -41,6 +41,11 @@
 #     base branch;
 #   - a FAIL that ends a review takes the label off, and one that could not
 #     says so in the comment. A label without a record stays on;
+#   - the runs after that FAIL still count the lines changed since the review
+#     that it ended, and name its commit, until the next label. That review
+#     passes nothing any more: not when the count is back under the threshold,
+#     and not when the label is on again without a run that recorded it. A
+#     review whose label was taken off by hand is not named;
 #   - a pull request or a comment list that cannot be read is exit 2 with
 #     nothing written;
 #   - a run judges by the labels and the base branch that the pull request has
@@ -181,6 +186,10 @@ comment() {
 record() {
   echo "<!-- review-gate reviewed-at=$1 base=${2:-main} merge-base=$(g merge-base "origin/${2:-main}" "$1") -->"
 }
+
+# ended <commit> [<base branch>] — the first line of the gate's comment once a
+# FAIL has ended that review
+ended() { record "$@" | sed 's/ reviewed-at=/ last-reviewed-at=/'; }
 
 # written — the pull request's one comment is the one the gate wrote last
 written() {
@@ -359,7 +368,7 @@ lines c.txt 1 6; commit "fix 2" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "12 lines after the review fail, counted from the review and not from the last push" 1 \
   "FAIL re-review — 12 lines changed since the review at ${reviewed_at:0:7}" "$DELETE_LABEL|$PATCH_COMMENT"
-body_first "a failed re-review drops the record" "<!-- review-gate -->"
+body_first "a failed re-review keeps the record as one of a review that ended" "$(ended "$reviewed_at")"
 body_has "the comment names the diff to review" "git diff ${reviewed_at:0:7} $(g rev-parse --short=7 HEAD)"
 
 touch "$STUB_HOME/delete-fails"
@@ -412,7 +421,8 @@ expect "dropping two of three equal lines is 2 lines changed since" 0 "and 2 lin
 fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
 comment "github-actions[bot]" "$(record "$reviewed_at")"; touch "$STUB_HOME/label-exists"
 gate unlabeled reviewed '[]'
-expect "taking the label off fails the gate again" 1 "FAIL review-needed" "$PATCH_COMMENT"
+expect "taking the label off fails the gate again, and the reason names no review" 1 \
+  'FAIL review-needed — 30 changed lines exceed the threshold 10 and the label "reviewed" is absent — an agent' "$PATCH_COMMENT"
 body_first "and drops the record" "<!-- review-gate -->"
 
 # --- merging the base branch in after a review --------------------------------
@@ -623,9 +633,15 @@ fi
 
 # --- a history rewritten after the review -------------------------------------
 fresh; lines a.txt 1 30; commit thirty >/dev/null
-comment "github-actions[bot]" "<!-- review-gate reviewed-at=0123456789abcdef0123456789abcdef01234567 base=main merge-base=$(g rev-parse origin/main) -->"
+gone="reviewed-at=0123456789abcdef0123456789abcdef01234567 base=main merge-base=$(g rev-parse origin/main)"
+comment "github-actions[bot]" "<!-- review-gate $gone -->"; touch "$STUB_HOME/label-exists"
 gate synchronize "" '["reviewed"]'
 expect "a reviewed commit the checkout lacks fails, and the label is removed" 1 "FAIL reviewed-commit-gone" "$DELETE_LABEL|$PATCH_COMMENT"
+written
+gate edited "" =
+expect "the run after it asks for a review of the whole diff" 1 \
+  'FAIL review-needed — 30 changed lines exceed the threshold 10 and the label "reviewed" is absent — an agent' "$PATCH_COMMENT"
+body_first "and keeps the commit on record" "<!-- review-gate last-$gone -->"
 
 # --- a small pull request keeps its record ------------------------------------
 fresh; lines a.txt 1 5; reviewed_at="$(commit five)"
@@ -642,6 +658,46 @@ comment "github-actions[bot]" "$(record "$reviewed_at")"
 gate unlabeled reviewed '[]'
 expect "a small pull request whose label is taken off still passes" 0 "PASS small" "$PATCH_COMMENT"
 body_first "and its record is dropped" "<!-- review-gate -->"
+
+# --- the review that a FAIL ended ----------------------------------------------
+fresh; lines a.txt 1 30; reviewed_at="$(commit thirty)"
+comment "github-actions[bot]" "$(record "$reviewed_at")"; touch "$STUB_HOME/label-exists"
+lines b.txt 1 12; commit "twelve more" >/dev/null
+gate synchronize "" '["reviewed"]'
+written
+gate edited "" =
+expect "the run after the one that ended a review names its commit and the 12 lines changed since" 1 \
+  "FAIL review-needed — 42 changed lines .*; 12 lines changed since the review at ${reviewed_at:0:7} — an agent" "$PATCH_COMMENT"
+body_first "and keeps the record of the ended review" "$(ended "$reviewed_at")"
+body_has "its comment gives both counts: the whole pull request's" "**42 行**"
+body_has "and the one since the review" "\`${reviewed_at:0:7}\` の時点）の後に変わった行が **12 行**ある。"
+body_has "and it names the diff to review" "git diff ${reviewed_at:0:7} $(g rev-parse --short=7 HEAD)"
+written
+lines b.txt 1 3; commit "nine of them dropped" >/dev/null
+gate synchronize "" =
+expect "3 lines since an ended review do not pass: the label is gone" 1 \
+  "FAIL review-needed — 33 changed lines .*; 3 lines changed since the review at ${reviewed_at:0:7}" "$PATCH_COMMENT"
+written
+gate synchronize "" '["reviewed"]'
+expect "the label back on does not make the ended review count" 1 "FAIL no-record" "$PATCH_COMMENT"
+body_first "and the ended review stays on record" "$(ended "$reviewed_at")"
+written
+lines b.txt 1 12; again="$(commit "twelve again")"
+gate labeled reviewed =
+expect "the label's run records the next review" 0 "PASS reviewed — reviewed at ${again:0:7}, and 0 lines changed since" "$PATCH_COMMENT"
+body_first "in place of the ended one" "$(record "$again")"
+
+# The pull request shrinks under the threshold and grows again.
+fresh; lines a.txt 1 9; reviewed_at="$(commit nine)"
+comment "github-actions[bot]" "$(ended "$reviewed_at")"; touch "$STUB_HOME/label-exists"
+gate synchronize "" '[]'
+expect "a small pull request passes after a review that ended" 0 "PASS small — 9 changed lines" "$PATCH_COMMENT"
+body_first "and keeps its record as it was" "$(ended "$reviewed_at")"
+written
+lines b.txt 1 4; commit "four more" >/dev/null
+gate synchronize "" =
+expect "grown past the threshold, it fails and counts since that review" 1 \
+  "FAIL review-needed — 13 changed lines .*; 4 lines changed since the review at ${reviewed_at:0:7}" "$PATCH_COMMENT"
 
 # --- the red run the label leaves behind ----------------------------------------
 # failed_runs <commit>:<run id>:<workflow file> … — the failed runs
@@ -727,7 +783,7 @@ expect "a push of 12 lines after the review fails, and its run takes the label o
 written
 gate edited "" = LABELS='["reviewed"]'
 expect "the run of an edit that follows asks for a review, though its event still has the label" 1 \
-  "FAIL review-needed — 42 changed lines" "$PATCH_COMMENT"
+  "FAIL review-needed — 42 changed lines .*; 12 lines changed since the review at ${reviewed_at:0:7}" "$PATCH_COMMENT"
 body_lacks "and its comment does not say to take the label off and add it again" "--remove-label"
 
 # No order of the runs passes a commit that was not reviewed.
@@ -804,9 +860,15 @@ written
 gate edited "" '["reviewed"]' BASE_WAS=parent
 expect "the event that changes the base branch counts the 40 lines that the review did not see" 1 \
   "FAIL re-review — $(moved 40)" "$DELETE_LABEL|$PATCH_COMMENT"
-body_first "the failed re-review drops the record" "<!-- review-gate -->"
+body_first "the failed re-review keeps the base branch that the review saw on record" "$(ended "$reviewed_at" parent)"
 body_has "the comment names both base branches" "base が \`parent\` から \`main\` に替わった"
 body_has "and sends the reviewer to the whole diff, not to git diff <reviewed> <head>" "この pull request の今の差分を review する"
+written; touch "$STUB_HOME/label-exists"
+gate edited "" =
+expect "the run after it still says that the base branch changed, and counts the 40 lines" 1 \
+  "FAIL review-needed — 70 changed lines .*; $(moved 40) — an agent other than the author reviews the diff" "$PATCH_COMMENT"
+body_has "its comment names both base branches" "base が \`parent\` から \`main\` に替わった"
+body_has "and sends the reviewer to the whole diff too" "この pull request の今の差分を review する"
 
 # The record is what finds the change, not the event: here the first run after
 # it is a push's.
