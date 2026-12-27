@@ -116,7 +116,7 @@ classic protection (read on 2026-12-23).
    body starts, still says how many lines changed since that commit, and the
    next reviewer reads those and not the whole pull request
    ([measured](#a-run-after-the-review-ended)). No verdict reads that key: with
-   the label gone, no count passes the gate. A label taken off by hand
+   the label gone, no such count passes the gate. A label taken off by hand
    withdraws the review, and the gate drops the record.
    `no-record` leaves the label on: the run that the label started can be
    waiting behind the run that fails, and it records the review only when it

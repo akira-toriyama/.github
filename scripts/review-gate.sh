@@ -385,7 +385,7 @@ if [ "$whole" -le "$limit" ]; then
   verdict=small
 elif [ "$labelled" != "true" ]; then
   verdict=review-needed
-  # For the reason alone: no count passes a pull request without LABEL. When
+  # For the reason alone: without LABEL, this count passes nothing. When
   # the commit is gone there is no count, and the whole diff is to be read.
   if [ -n "$reviewed" ] && reviewed_is_here; then count_since; fi
 elif [ "$key" != "reviewed-at" ]; then
