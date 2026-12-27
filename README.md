@@ -62,8 +62,8 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
    [`go-bite.md`](docs/go-bite.md).
 4. Third-party actions in your own repo-specific jobs stay SHA-pinned with a
    `# vX.Y.Z` comment (Dependabot follows it); the shared core is pinned here once.
-5. A root `flake.nix` that pins a `buildGoModule` `vendorHash` needs the go.sum
-   stamp before the `ci` job passes. Once fleet-sync has shipped
+5. A root `flake.nix` that pins a `buildGoModule` `vendorHash` needs its stamps
+   before the `ci` job passes. Once fleet-sync has shipped
    `scripts/repin-vendorhash.sh`, run `sh scripts/repin-vendorhash.sh` (needs
    nix) and commit the `flake.nix` it writes. See the script's entry in
    [`fleet/README.md`](fleet/README.md).
