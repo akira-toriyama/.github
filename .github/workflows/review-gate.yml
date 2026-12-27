@@ -20,8 +20,8 @@ name: review-gate
 # of one that gets a new title or body: the job judges both, with no `if:`
 # that tells them apart (docs/review-gate.md, decision 11). The caller grants
 # `pull-requests: write`, which the comment and the label need, and
-# `actions: write`, with which the label's run re-runs the run that failed on
-# the same commit before the label (GitHub keeps both, the red one too).
+# `actions: write`, with which the label's run re-runs the runs of the gate
+# that failed before it (GitHub keeps both, the red one too).
 #
 # The caller is fleet/review-gate.yml, which fleet-sync writes into each repo;
 # a repo does not write its own. The hub's own caller is self-review-gate.yml.
@@ -60,7 +60,7 @@ jobs:
       # The gate's comment, removing the label from the pull request, and
       # creating the label in the repository.
       pull-requests: write
-      # Re-running the run that failed on the commit before the label.
+      # Re-running the runs that failed before the label's run.
       actions: write
     # One run at a time per pull request, in the order the runs began to wait:
     # a run reads the reviewed commit that an earlier run recorded, and two
@@ -96,6 +96,9 @@ jobs:
           path: hub
           persist-credentials: false
 
+      # The event's labels are not handed over. They are as old as the event,
+      # and the job starts behind the runs that were waiting: the script reads
+      # the labels from GitHub (docs/review-gate.md, decision 12).
       - name: Review gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,7 +111,6 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           ACTION: ${{ github.event.action }}
           EVENT_LABEL: ${{ github.event.label.name }}
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           THRESHOLD: ${{ inputs.threshold }}
           LABEL: ${{ inputs.label }}
           EXEMPT: ${{ inputs.exempt-branches }}
