@@ -68,7 +68,7 @@ on:
         type: boolean
         default: false
       timeout-minutes:
-        description: 'Limit of each test job, above 5. `go test` stops a test binary 5 minutes earlier. Raise it when a package needs more than 10 minutes.'
+        description: 'Limit of each test job, above 5. The limit of one test package, `go test -timeout`, is 5 minutes less. Raise it when a package needs more than 10 minutes.'
         type: number
         default: 15
 
@@ -152,9 +152,9 @@ jobs:
 
       # Data-race detector on every run (F5). Coverage is an opt-in summary (no gate).
       # `-timeout` follows the job limit, so that `go test` ends a hung test, and
-      # prints its stacks, before the job limit does. The 5 minutes between them
-      # cover the steps above and the build of the tests, and keep the default at
-      # 10m, which is go's own.
+      # prints its stacks, before the job limit does. go counts it from the start of
+      # each package's tests, so this holds for a package that starts in the first 5
+      # minutes of the job. The 5 also keeps the default at 10m, which is go's own.
       - name: test (-race)
         shell: bash
         env:
