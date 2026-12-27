@@ -377,8 +377,8 @@ else
 fi
 
 add_label="gh pr edit $PR --repo $REPO --add-label $(printf '%q' "$LABEL")"
-# Two commands: one `gh pr edit` that takes a label off and adds it leaves the
-# labels as they were, and no `labeled` event starts a run.
+# Two commands: one `gh pr edit` with both flags takes the label off and does
+# not add it (gh 2.96.0, docs/review-gate.md).
 relabel="gh pr edit $PR --repo $REPO --remove-label $(printf '%q' "$LABEL") && $add_label"
 
 # A FAIL that ends a review takes the label off (THE VERDICTS). The comment

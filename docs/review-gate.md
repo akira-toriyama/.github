@@ -11,7 +11,8 @@ holds that rule.
 
 The rules are the header of
 [`scripts/review-gate.sh`](../scripts/review-gate.sh): the measure, the
-verdicts in order, the record, and what a re-run does.
+verdicts in order, the record, what a run takes from its event, and what a
+re-run does.
 [`tests/review-gate.test.sh`](../tests/review-gate.test.sh) pins them. This
 page holds what the code cannot say: where the gate runs, why it is shaped
 this way, and what was measured on GitHub.
@@ -107,9 +108,15 @@ classic protection (read on 2026-12-23).
    of the two commits deletes is compared as the same file that the other
    commit holds, so it counts by the lines it holds there
    ([measured](#a-file-deleted-at-one-of-the-two-commits)).
-4. **A failure on a pull request that has the label takes the label off.**
-   Adding it again is then the one step that passes the gate, whatever the
-   reason for the failure was.
+4. **A failure that ends a review takes the label off.** `re-review` and
+   `reviewed-commit-gone` mean that the review does not cover the pull request
+   any more. Adding the label again after the next review is then the one step
+   that passes the gate. `no-record` leaves the label on: the run that the
+   label started can be waiting behind the run that fails, and it records the
+   review only when it finds the label (decision 12). Where no such run
+   follows, the comment names the two commands that take the label off and add
+   it again. GitHub started none for 3 of 5 labels that followed a push by
+   about a second ([measured](#events-that-arrive-together)).
 5. **A draft is judged like any other pull request.** The fleet opens every
    pull request as a draft and merges it right after marking it ready. A gate
    that waited for `ready_for_review` would start its first run when the
@@ -131,15 +138,19 @@ classic protection (read on 2026-12-23).
    would also keep the push's run, but two runs of one pull request could then
    write the record and the comment at the same time. GitHub starts waiting
    runs in the order they began to wait, but does not guarantee that order. A
-   push's run that went before the label's would find no record of the review
-   and fail as `no-record`, so a swap asks for the label again.
-8. **The run that the label starts re-runs the run that failed before it.**
-   Both runs are on one commit and GitHub keeps both. Measured on
+   push's run that goes before the label's finds the label and no record of
+   the review, and fails as `no-record`. The label's run then records the
+   commit and re-runs it (decisions 8 and 12).
+8. **The run that the label starts re-runs the runs that failed before it.**
+   GitHub keeps a red run beside the green one. Measured on
    glyph-livefire#230 before this was added: after the label, `cifail wait`
    still exited 1 on the old run, and `prq` still listed it as a failing
    optional check, while `prq`'s `state` had moved from `UNSTABLE` to `CLEAN`.
-   A re-run replays the event of its first attempt, so it reads the pull
-   request's labels and head as they are now.
+   The label's run re-runs the failed runs of the gate on its own commit. It
+   re-runs those on the head too, when a push has moved the head since the
+   label: a push's run that went before the label's run failed there as
+   `no-record`. A re-run replays the event of its first attempt, and judges
+   nothing once the pull request is closed or its head has moved.
 9. **The comment is in Japanese.** It is an instruction to the agent that
    merges, and this fleet writes those in Japanese. The job log, like every
    log here, is in English, and says the same on its `FAIL` line.
@@ -171,6 +182,18 @@ classic protection (read on 2026-12-23).
     the base branch takes in commits of the pull request: their lines leave
     the diff at both commits, and from the recorded merge base they would
     count as lines that left it after the review.
+12. **A run judges by the labels and the base branch that the pull request
+    has when the run starts.** An event carries the pull request as it was
+    when GitHub made the event. The run starts seconds later, behind the runs
+    of the pull request that were waiting, and by then a label is added or an
+    earlier run has taken it off. A gate that judges by the labels of the
+    event fails a pull request whose label's run has just passed, and tells
+    the reviewer of a pull request that has lost its label to add the label
+    again ([measured](#events-that-arrive-together)). The run takes from its
+    event what the pull request does not keep: the commit to judge, and, on
+    the `labeled` event, that the label was put on that commit and against
+    which base branch. The label's run reads the labels too, and records
+    nothing once the label is gone.
 
 ## Fired at GitHub
 
@@ -269,6 +292,83 @@ The bug was found on
 [wand#271](https://github.com/akira-toriyama/wand/pull/271) and
 [capsule#44](https://github.com/akira-toriyama/capsule/pull/44) the same day,
 with the same sequence of job times.
+
+## Events that arrive together
+
+The gate of `v2.22.0` judged by the labels of its event, and its job log
+prints them. Two shapes went wrong with it on 2026-12-27.
+
+- **A push and the label in the same second.** On
+  [furrow#789](https://github.com/akira-toriyama/furrow/pull/789) GitHub
+  created both runs at 04:03:27, on one commit. The label's run went first
+  ([52054256266](https://github.com/akira-toriyama/furrow/actions/runs/52054256266), 04:03:34–04:03:43):
+  `PASS reviewed — reviewed at 7e8a8bd`. The push's run followed
+  ([52054256612](https://github.com/akira-toriyama/furrow/actions/runs/52054256612), first attempt, 04:04:02–04:04:14). Its event
+  carried `LABELS: []`, so it ended `FAIL review-needed` and wrote the comment
+  again without the record. The pull request kept the label and a red check.
+- **An edit of the pull request right after a push.** On
+  [ridge#194](https://github.com/akira-toriyama/ridge/pull/194) the push's run
+  ended `FAIL re-review — 59 lines changed since the review at 7033d95` and
+  took the label off ([52075145460](https://github.com/akira-toriyama/ridge/actions/runs/52075145460), first attempt). The run of the
+  `edited` event followed ([52075152864](https://github.com/akira-toriyama/ridge/actions/runs/52075152864), first attempt). Its
+  event carried the label, so it warned `could not remove the label`, ended
+  `FAIL no-record`, and wrote `the reviewer adds the label again`. The comment
+  then asked for the label alone, where 59 lines waited for a review.
+  [prq#83](https://github.com/akira-toriyama/prq/pull/83) went the same way
+  with 43 lines ([52068216375](https://github.com/akira-toriyama/prq/actions/runs/52068216375), [52068218066](https://github.com/akira-toriyama/prq/actions/runs/52068218066)).
+
+Both were fired the same day in four pull requests in `glyph-livefire`, all
+closed without merging. The caller pinned the gate to `5ca295c` of
+[.github#406](https://github.com/akira-toriyama/.github/pull/406) in #303,
+#305 and #306, and to `v2`, which was at `v2.22.0`, in #304. The threshold was
+the default 10. A run is quoted on its first attempt.
+
+**The label after a push of 3 lines.** The first column is the time from the
+return of `git push` to the return of the call that added the label.
+
+| Gap | Gate | Runs, in the order their jobs ran | The pull request after |
+|---|---|---|---|
+| 3.8 s | `5ca295c` | the push's, [52094422917](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52094422917): `FAIL no-record`, the label left on. The label's, [52094426284](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52094426284): `PASS reviewed — reviewed at 1a02785`, then `re-ran run 52094422917`, which passed | green |
+| 3.8 s | `v2.22.0` | the push's, [52094434921](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52094434921): `LABELS: []`, `FAIL review-needed`. The label's, [52094436109](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52094436109): `PASS reviewed — reviewed at 5ea19bd`, then re-ran the push's, which passed | green |
+| 2.3 s | `5ca295c` | the label's, [52094765761](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52094765761): `PASS reviewed — reviewed at 4f2d601`. The push's, [52094766224](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52094766224): `PASS reviewed — reviewed at 4f2d601, and 0 lines changed since` | green |
+| 2.4 s | `v2.22.0` | the label's, [52094774097](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52094774097): `PASS reviewed — reviewed at 44e44c2`. The push's, [52094775846](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52094775846): `LABELS: []`, `FAIL review-needed — 24 changed lines` | red, with the label on and no record in the comment |
+| 1.6 s | `5ca295c` | the label's, [52097085032](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52097085032): `PASS reviewed — reviewed at c0b6a2d`. The push's, [52097085353](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52097085353): `PASS reviewed — reviewed at c0b6a2d, and 0 lines changed since` | green |
+| 1.0 s | `5ca295c` | no run for the label. The push's, [52093462293](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52093462293): `FAIL no-record`, the label left on | red |
+| 1.0 s | `5ca295c` | no run for the label. The push's, [52097075652](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52097075652): `FAIL no-record`, the label left on | red |
+| 1.1 s | `v2.22.0` | no run for the label. The push's, [52093471411](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52093471411): `FAIL no-record`, the label taken off | red |
+| 1.0 s | `5ca295c` | the label's, [52096448538](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52096448538), on the commit before the push: `PASS reviewed — reviewed at 2965c75`. The push's, [52096451483](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52096451483): `PASS reviewed — reviewed at 2965c75, and 3 lines changed since` | green |
+| 1.1 s | `v2.22.0` | the label's, [52097077012](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52097077012), on the commit before the push: `PASS reviewed — reviewed at 1f48670`. The push's, [52097081459](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52097081459): `PASS reviewed — reviewed at 1f48670, and 3 lines changed since` | green |
+
+- The fourth row is the shape of furrow#789, and the third is the same shot
+  with the gate that reads the pull request.
+- At a gap of about a second, no shot recorded the pushed commit. In two of
+  those five the label's event named the commit before the push, and the 3
+  pushed lines counted as changed since the review. In the other three GitHub
+  started no run for the label, and the gate stayed red.
+- The first of those red pull requests, #303, got the two commands of the
+  `no-record` comment. The run of the `unlabeled` event found the label on
+  again and failed as `no-record` ([52093893864](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52093893864)). The label's run ended
+  `PASS reviewed — reviewed at 100d1cd` and re-ran both failed runs, which
+  passed ([52093898606](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52093898606)).
+- One `gh pr edit` with `--remove-label` and `--add-label` for the same label
+  took the label off and did not add it (gh 2.96.0, on #305): the pull request
+  got one `unlabeled` event and no `labeled` one. So the comment names two
+  commands.
+
+**A push of 12 lines after a review, and a new body 6 seconds later.**
+
+| Gate | The push's run | The run of the `edited` event | The comment after |
+|---|---|---|---|
+| `5ca295c` | [52095524860](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095524860): `FAIL re-review — 12 lines changed since the review at 2f0f664`, the label taken off | [52095532196](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095532196): `label "reviewed" absent`, `FAIL review-needed — 29 changed lines` | asks for a review, then the label |
+| `v2.22.0` | [52095684431](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095684431): `FAIL re-review — 21 lines changed since the review at 44e44c2`, the label taken off | [52095692452](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095692452): `label "reviewed" present`, `could not remove the label`, `FAIL no-record` | asks for the label alone |
+
+**What must stay red**, with `5ca295c`:
+
+| Shot | Job log | The pull request after |
+|---|---|---|
+| The label put on and taken off within a second | the label's run, [52095321489](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095321489): `the pull request does not have the label now — no review is recorded`, `FAIL review-needed` | no label, no record |
+| The label, and a push of 12 lines that returned 1.9 s later | the label's run, [52095821605](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095821605): `PASS reviewed — reviewed at 3f5d7bb`. The push's run, [52095830397](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52095830397): `FAIL re-review — 12 lines changed since the review at 3f5d7bb` | no label |
+| A label whose record is gone: the gate's comment deleted by hand, then a new title | [52096088892](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52096088892): `FAIL no-record`, the label left on | the label, no record, and the two commands in the comment |
 
 ## The comm of ubuntu-26.04
 
@@ -755,9 +855,9 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   counts 80, `6c9e6d4` counted 0, and `git diff <reviewed> <head>` is 0.
 - A pull request whose base branch is squash-merged and deleted asks for
   the review again. GitHub gives it the next base branch, and the squashed
-  lines are in its diff until that branch is merged into it. The gate takes
-  the label off when it fails, so the label has to be added again after that
-  merge, even when the merge leaves the diff that the review saw
+  lines are in its diff until that branch is merged into it. That failure
+  takes the label off, so the label has to be added again after that merge,
+  even when the merge leaves the diff that the review saw
   ([measured](#a-base-branch-that-changes-after-a-review)).
 - A review that was recorded without its base branch counts for nothing once
   the base branch changes: every line of the pull request then counts as
@@ -771,6 +871,17 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   request's diff. Measured on 2026-12-27 in a local run: the review saw 30
   lines on a base branch of 40, the base branch then dropped its 40 lines, and
   the gate printed `70 changed lines` and `0 lines changed since`.
+- A label that is put on about a second after a push can stay red. GitHub
+  started no run for the label in 3 of 5 such shots, and the cause is not
+  known. The push's run then fails as `no-record` until the label is taken off
+  and added again. In the other 2 shots the label's event named the commit
+  before the push, so the pushed lines counted as changed since the review
+  ([measured](#events-that-arrive-together)).
+- The order in which two waiting runs start cannot be chosen at GitHub. No
+  shot shows the label's run re-running a push's run on a head that the
+  label's event does not name: in both shots where the event named the commit
+  before the push, the label's run went first. The table test pins the other
+  order.
 - The gate asks for the review again when the reviewed commit is not in its
   checkout. That is what rewriting the branch after a review is expected to
   leave, and it was not fired at GitHub: the table test stands in with a
