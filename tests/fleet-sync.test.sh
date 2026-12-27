@@ -23,7 +23,7 @@ mkdir "$work/bin"
 #   FILE    DEST on the default branch: new (the canonical), old, reusable (a
 #           workflow_call file), or an HTTP status that is an error
 #   TREE    the default branch's tree: with (DEST is in it), without
-#   PR      open: the sync's pull request is open, and its branch has the canonical
+#   PR      open, or merged with its branch left behind: the branch has the canonical
 # Each read of FILE is a line of $STATE/file-reads, each write one of $STATE/writes.
 export SRC=fleet/repo-policy.yml DEST=.github/workflows/repo-policy.yml
 export STATE="$work/state" FILE TREE PR
@@ -58,7 +58,7 @@ case "$cmd $verb $rest" in
   "repo GET list "*) emit '[{"id":"R_kgPub1","name":"pub-one","visibility":"PUBLIC","isFork":false}]' ;;
   "pr GET list"*) if [ "$PR" = open ]; then emit '[{"number":1}]'; else emit '[]'; fi ;;
   "api GET ") emit '{"default_branch":"main"}' ;;
-  "api GET contents/$DEST?ref="*) [ "$PR" = open ] || fail 404; holding < "$SRC" ;;
+  "api GET contents/$DEST?ref="*) [ "$PR" != none ] || fail 404; holding < "$SRC" ;;
   "api GET contents/$DEST")
     # shellcheck disable=SC2086 # one word per read
     word="$(answer file-reads $FILE)"
@@ -137,7 +137,7 @@ readback() {
 }
 readback "the canonical is there" new with none 0 " 1 ok, 0 pending(pr), 0 stale, 0 unreadable" ! "second read"
 count "read-back: and is read once" 1 file-reads
-readback "old, no open pull request, then new: it merged in between" "old new" with none 0 \
+readback "old, no open pull request, then new: it merged in between" "old new" with merged 0 \
   "ok(second read): akira-toriyama/pub-one $DEST" " 1 ok, 0 pending(pr), 0 stale, 0 unreadable" ! "::error::"
 readback "missing, no open pull request, then there" "404 new" "without with" none 0 " 1 ok, 0 pending(pr), 0 stale" ! "::error::"
 readback "a new file whose pull request merged after the tree was read" new "without with" none 0 \
@@ -147,7 +147,8 @@ count "read-back: and is read twice" 2 file-reads
 readback "missing at both reads" 404 without none 1 "$DEST is STALE" " 1 stale, 0 unreadable"
 readback "a mode that both trees leave open" new without none 1 "cannot read akira-toriyama/pub-one $DEST" " 0 stale, 1 unreadable" ! STALE
 readback "old, then an error" "old 500" with none 1 "HTTP 500" " 0 stale, 1 unreadable" ! STALE
-readback "an error" 403 with none 1 "HTTP 403" " 0 stale, 1 unreadable" ! STALE
+readback "an error, with the pull request open" 403 with open 1 "HTTP 403" " 0 stale, 1 unreadable" ! STALE
+count "read-back: and is read once" 1 file-reads
 readback "old, with the pull request open" old with open 0 "pending(pr-open)" " 0 ok, 1 pending(pr), 0 stale" ! "::error::"
 
 # A retired path. MANIFEST may not be empty, so DEST is the canonical's and the
