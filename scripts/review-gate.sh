@@ -8,24 +8,24 @@
 #   usage:  review-gate.sh          (every input comes through the environment)
 #   env:    REPO         owner/repo of the pull request
 #           PR           its number
-#           BASE_REF     its base branch; read as origin/<BASE_REF> in REPO_DIR
+#           BASE_REF     its base branch at the event: the one that a label
+#                        was put on against (THE RECORD)
 #           BASE_WAS     the base branch before the event, when the event is
 #                        the one that changed it, else empty
-#           HEAD_SHA     its head commit
+#           HEAD_SHA     its head commit at the event: the commit that the
+#                        run judges
 #           HEAD_REF     its head branch
 #           ACTION       the event's action (opened, synchronize, labeled, …)
 #           EVENT_LABEL  the label a labeled / unlabeled event names, else empty
-#           LABELS       the pull request's labels at the event, a JSON array
-#                        of names
 #           THRESHOLD    whole number of lines; more than this needs a review
 #           LABEL        the label that marks a review
 #           EXEMPT       head-branch prefixes the gate passes unread, separated
 #                        by spaces; may be empty
-#           REPO_DIR     a full-history checkout of REPO holding HEAD_SHA
-#                        (default: .)
-#           GH_TOKEN     for gh: reads and writes the pull request's comments,
-#                        removes LABEL from it, creates LABEL in REPO, re-runs
-#                        workflow runs
+#           REPO_DIR     a full-history checkout of REPO holding HEAD_SHA and
+#                        the base branch as origin/<branch> (default: .)
+#           GH_TOKEN     for gh: reads the pull request, reads and writes its
+#                        comments, removes LABEL from it, creates LABEL in
+#                        REPO, re-runs workflow runs
 #           GITHUB_RUN_ATTEMPT, GITHUB_RUN_ID, GITHUB_WORKFLOW_REF
 #                        as Actions sets them; see RE-RUNS
 #   stdout: the measures and one `review-gate: PASS|FAIL <verdict> — <reason>`
@@ -33,8 +33,8 @@
 #   exit:   0  PASS, or a re-run that judged nothing (see RE-RUNS)
 #           1  FAIL: a review is needed before the merge
 #           2  the gate could not judge (an input is missing or malformed, git
-#              cannot diff, or the comments or, on a re-run, the pull request
-#              cannot be read); nothing is written
+#              cannot diff, or the pull request or its comments cannot be
+#              read); nothing is written
 #
 # THE MEASURE. A pull request's changed lines are the + and - lines of
 # `git diff <merge-base(origin/BASE_REF, tip)> <tip>`, each kept with its path
@@ -114,8 +114,31 @@
 #                  was rewritten after the review                          FAIL
 #   re-review      more than THRESHOLD lines changed since the review      FAIL
 #   reviewed       THRESHOLD lines or fewer changed since the review       PASS
-# The last three FAILs remove LABEL from the pull request, so that adding it
-# again is the one step that passes the gate, whatever the reason was.
+# The last two FAILs remove LABEL from the pull request: the review that it
+# marked does not cover the pull request any more, and adding LABEL again
+# after the next review is then the one step that passes the gate.
+# `no-record` leaves LABEL on. The run that the label started can be waiting
+# behind the run that fails, and it records the review only when it finds the
+# label (THE PULL REQUEST AS IT IS NOW). Where no such run is waiting, taking
+# LABEL off and adding it again starts one.
+#
+# THE PULL REQUEST AS IT IS NOW. An event carries the pull request as it was
+# when GitHub made the event. Its run starts later, behind the runs of the
+# pull request that were waiting (the workflow runs them one at a time), and by
+# then a label is added, or an earlier run has taken it off. A run that judged
+# by its event's labels failed a pull request that had the label, and told the
+# reviewer of one that had lost it to add the label again
+# (docs/review-gate.md). So every run reads the labels and the base branch
+# from GitHub when it starts. It takes from its event what the pull request
+# does not keep: the commit to judge (HEAD_SHA), and, on the `labeled` event
+# that names LABEL, that the label was put on that commit while BASE_REF was
+# the base branch.
+# Two runs that start together then end the same way in either order. A
+# push's run that finds LABEL on the pull request before the label's run has
+# recorded the commit fails as `no-record`. The label's run then records the
+# commit and re-runs the push's run (RE-RUNS). A label's run that finds LABEL
+# gone records nothing and fails as `review-needed`: the label was taken off
+# after the event.
 #
 # THE RECORD. GitHub does not keep the commit a label was put on. The run of
 # the `labeled` event that names LABEL knows it (HEAD_SHA), and writes it into
@@ -134,15 +157,15 @@
 # request counts as changed since: the record becomes one whose merge base is
 # the reviewed commit.
 #
-# RE-RUNS. The run that fails for want of a review and the run that the label
-# starts are two runs on one commit, and GitHub keeps both: the first stays
-# red beside the green one, and a tool that takes the worst run of a commit
-# still reads the commit as red. So the run of the `labeled` event that names
-# LABEL, once it passes, re-runs this workflow's failed runs on its commit.
-# A re-run replays the event of its first attempt, whose labels and base
-# branch are old by then. It reads the pull request as it is now instead, and
-# judges nothing and writes nothing when the pull request is closed or its
-# head has moved.
+# RE-RUNS. The run that fails for want of a review, or of its record, and the
+# run that the label starts are two runs, and GitHub keeps both: the first
+# stays red beside the green one, and a tool that takes the worst run of a
+# commit still reads the commit as red. So the run of the `labeled` event that
+# names LABEL, once it passes, re-runs this workflow's failed runs on its
+# commit. It re-runs those on the head too, when a push has moved the head
+# since the label: a push's run that went first failed there as `no-record`.
+# A re-run replays the event of its first attempt. It judges nothing and
+# writes nothing when the pull request is closed or its head has moved.
 set -uo pipefail
 
 die() {
@@ -150,7 +173,7 @@ die() {
   exit 2
 }
 
-for v in REPO PR BASE_REF HEAD_SHA HEAD_REF ACTION LABELS THRESHOLD LABEL; do
+for v in REPO PR BASE_REF HEAD_SHA HEAD_REF ACTION THRESHOLD LABEL; do
   [ -n "${!v:-}" ] || die "$v is not set — the gate reads a pull_request event (see the header of scripts/review-gate.sh)"
 done
 dir="${REPO_DIR:-.}"
@@ -169,21 +192,20 @@ for prefix in ${EXEMPT:-}; do
 done
 set +f
 
-current="$LABELS"
-base_branch="$BASE_REF"
-if [ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]; then
-  pull="$(gh api "repos/$REPO/pulls/$PR")" || die "cannot read $REPO#$PR — nothing was judged and nothing was written; re-run the job"
-  now="$(jq -r '"\(.state) \(.head.sha)"' <<<"$pull")"
-  if [ "$now" != "open $HEAD_SHA" ]; then
-    echo "review-gate: this is a re-run of a run for ${HEAD_SHA:0:7}, and the pull request is now ${now% *} at $(printf '%.7s' "${now#* }") — nothing was judged and nothing was written"
-    exit 0
-  fi
-  current="$(jq -c '[.labels[].name]' <<<"$pull")"
-  base_branch="$(jq -r '.base.ref' <<<"$pull")"
+# The pull request as it is now, and not as the event carried it (THE PULL
+# REQUEST AS IT IS NOW): whether it is open, its head, whether LABEL is on it,
+# and its base branch.
+unread="nothing was judged and nothing was written; re-run the job"
+odd="GitHub's answer for $REPO#$PR does not hold its state, head, labels and base branch — $unread"
+pull="$(gh api "repos/$REPO/pulls/$PR")" || die "cannot read $REPO#$PR — $unread"
+now="$(jq -r '"\(.state) \(.head.sha)"' <<<"$pull")" || die "$odd"
+labelled="$(jq -r --arg l "$LABEL" 'any(.labels[]; .name == $l)' <<<"$pull")" || die "$odd"
+base_branch="$(jq -er '.base.ref' <<<"$pull")" || die "$odd"
+head_now="${now#* }"
+if [ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ] && [ "$now" != "open $HEAD_SHA" ]; then
+  echo "review-gate: this is a re-run of a run for ${HEAD_SHA:0:7}, and the pull request is now ${now% *} at ${head_now:0:7} — nothing was judged and nothing was written"
+  exit 0
 fi
-
-labelled="$(printf '%s' "$current" | jq -r --arg l "$LABEL" 'if type == "array" then any(.[]; . == $l) else error("not an array") end' 2>/dev/null)" \
-  || die "LABELS is not a JSON array of label names"
 
 base="origin/$base_branch"
 git -C "$dir" rev-parse -q --verify "$base^{commit}" >/dev/null \
@@ -310,8 +332,8 @@ reviewed="" reviewed_base="" reviewed_from=""
 if [ "$labelled" = "true" ]; then
   if [ "$ACTION" = "labeled" ] && [ "${EVENT_LABEL:-}" = "$LABEL" ]; then
     # The base branch of the event: the label was put on while that branch
-    # was the base. A re-run reads another one from the pull request once the
-    # base branch has changed, and can find this one deleted.
+    # was the base. The pull request has another one once its base branch has
+    # changed, and this one can be deleted by then.
     reviewed="$HEAD_SHA" reviewed_base="$BASE_REF"
     reviewed_from="$(merge_base "origin/$BASE_REF" "$HEAD_SHA" 2>/dev/null)" \
       || die "origin/$BASE_REF, the base branch when the label was added, is not in the checkout at $dir — nothing was judged and nothing was written; take the label off and add it again"
@@ -324,6 +346,9 @@ if [ "$labelled" = "true" ]; then
 fi
 
 echo "review-gate: $REPO#$PR at ${HEAD_SHA:0:7} ($HEAD_REF): $whole changed lines (additions + deletions), threshold $limit, label \"$LABEL\" $([ "$labelled" = "true" ] && echo present || echo absent)"
+if [ "$labelled" != "true" ] && [ "$ACTION" = "labeled" ] && [ "${EVENT_LABEL:-}" = "$LABEL" ]; then
+  echo "review-gate: this run's event put the label on ${HEAD_SHA:0:7}, and the pull request does not have the label now — no review is recorded"
+fi
 
 # $was is the base branch that the review saw, when the pull request has
 # another one now.
@@ -352,12 +377,15 @@ else
 fi
 
 add_label="gh pr edit $PR --repo $REPO --add-label $(printf '%q' "$LABEL")"
+# Two commands: one `gh pr edit` with both flags takes the label off and does
+# not add it (gh 2.96.0, docs/review-gate.md).
+relabel="gh pr edit $PR --repo $REPO --remove-label $(printf '%q' "$LABEL") && $add_label"
 
-# A FAIL on a labelled pull request takes the label off. The comment says
-# which of the two happened, because the next step differs.
+# A FAIL that ends a review takes the label off (THE VERDICTS). The comment
+# says whether the label went, because the next step differs.
 removed="label \`$LABEL\` は外した。"
 case "$verdict" in
-  no-record | reviewed-commit-gone | re-review)
+  reviewed-commit-gone | re-review)
     if ! gh api -X DELETE "repos/$REPO/issues/$PR/labels/$(jq -rn --arg l "$LABEL" '$l | @uri')" >/dev/null; then
       echo "::warning title=review-gate::could not remove the label \"$LABEL\" from $REPO#$PR — remove it by hand before adding it again"
       removed="label \`$LABEL\` を外せなかった。外してから付け直すこと。"
@@ -413,16 +441,18 @@ case "$verdict" in
 
 $(steps "この pull request の差分")" ;;
   no-record)
-    reason="the label \"$LABEL\" is present, and no record says which commit was reviewed — the reviewer adds the label again: $add_label"
-    body="### review-gate: label を付け直す
+    reason="the label \"$LABEL\" is on the pull request, and no record says which commit it was put on — the run that the label started writes the record and re-runs this one; when every run of the gate on this pull request has finished and this one is still red, the agent that reviewed ${head_now:0:7} takes the label off and adds it again: $relabel"
+    body="### review-gate: label の記録が無い
 
-label \`$LABEL\` は付いていたが、どの commit を review したかの記録が無い（label が付いたときに、この check が走っていない）。この pull request の変更は **$whole 行**で、閾値の $limit 行を超えている。$removed
+label \`$LABEL\` は付いているが、どの commit に付けたかの記録が無い。この pull request の変更は **$whole 行**で、閾値の $limit 行を超えている。label は外していない。
 
-review が済んでいるなら、review 役が label を付け直す: \`$add_label\`
+**label を付けた直後なら、何もせずに待つ。** label が始めた run が記録を書き、この check を走り直す。
 
-済んでいないなら、次のとおりにする。
+この pull request の review-gate の run がすべて終わっても赤いままなら、記録を書く run は来ない。merge の前に、次のとおりにする。
 
-$(steps "この pull request の差分")" ;;
+1. この変更を実装した agent とは別の agent（review 役）が、\`${head_now:0:7}\` の時点の差分を review する。review 済みなら、やり直さない。実装した agent は、自分で label を付けない。
+2. review 役が label を外して、付け直す: \`$relabel\`
+3. label が付くと check が走り直し、通る。" ;;
   reviewed-commit-gone)
     reason="the reviewed commit ${reviewed:0:7} is not in the branch's history any more, so the lines changed since cannot be measured — review again, then run: $add_label"
     body="### review-gate: もう一度 review が要る
@@ -471,18 +501,22 @@ case "$verdict" in
       # a run of the same workflow carries.
       workflow="${GITHUB_WORKFLOW_REF#*/*/}"
       workflow="${workflow%%@*}"
-      if red="$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&status=failure&event=pull_request&per_page=100" \
-        | jq -r --arg p "$workflow" --arg me "${GITHUB_RUN_ID:-}" '.workflow_runs[] | select(.path == $p and (.id | tostring) != $me) | .id')"; then
-        for id in $red; do
-          if gh api -X POST "repos/$REPO/actions/runs/$id/rerun" >/dev/null; then
-            echo "review-gate: re-ran run $id, which failed on ${HEAD_SHA:0:7} before the label"
-          else
-            echo "::warning title=review-gate::could not re-run run $id, which failed on ${HEAD_SHA:0:7} before the label — it stays red beside this run; re-run it by hand: gh run rerun $id --repo $REPO"
-          fi
-        done
-      else
-        echo "::warning title=review-gate::could not list this workflow's failed runs on ${HEAD_SHA:0:7} (the caller grants actions: write?) — a run that failed before the label stays red beside this run; re-run it by hand"
-      fi
+      commits="$HEAD_SHA"
+      [ "$head_now" = "$HEAD_SHA" ] || commits="$commits $head_now"
+      for sha in $commits; do
+        if red="$(gh api "repos/$REPO/actions/runs?head_sha=$sha&status=failure&event=pull_request&per_page=100" \
+          | jq -r --arg p "$workflow" --arg me "${GITHUB_RUN_ID:-}" '.workflow_runs[] | select(.path == $p and (.id | tostring) != $me) | .id')"; then
+          for id in $red; do
+            if gh api -X POST "repos/$REPO/actions/runs/$id/rerun" >/dev/null; then
+              echo "review-gate: re-ran run $id, which had failed on ${sha:0:7}"
+            else
+              echo "::warning title=review-gate::could not re-run run $id, which had failed on ${sha:0:7} — it stays red; re-run it by hand: gh run rerun $id --repo $REPO"
+            fi
+          done
+        else
+          echo "::warning title=review-gate::could not list this workflow's failed runs on ${sha:0:7} (the caller grants actions: write?) — a run that had failed there stays red; re-run it by hand"
+        fi
+      done
     fi
     exit 0 ;;
   *)
