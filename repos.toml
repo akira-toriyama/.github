@@ -1,8 +1,8 @@
 # repos.toml — what differs from one repository of the account to the next, in
 # one place. scripts/fleet-repos.sh is its only reader.
 #
-# No fleet loop asks that script yet. fleet-sync.yml and
-# scripts/apply-repo-settings.sh read lists of their own, and
+# glyph-pin-rewrite.yml asks that script. fleet-sync.yml and
+# scripts/apply-repo-settings.sh still read lists of their own, and
 # tests/fleet-repos.test.sh fails when one of them and this file differ. Change
 # both until the loop reads this file.
 #
@@ -104,6 +104,8 @@ skip-protection = "the user's decision of 2026-12-21: a check is required only w
 [repos.glyph-usage-example]
 skip-fleet-sync = "a worked example, which shows one tool adopted as its README says, and nothing else: a standard file is a workflow the reader cannot tell from the adoption, and the commit-lint and version-preview dests would overwrite the callers glyph's README has the reader write"
 skip-protection = "the user's decision of 2026-12-21: a check is required only where main already had required checks, and this main had none"
+
+[repos.go-template]
 
 [repos.halo]
 immutable-releases = true

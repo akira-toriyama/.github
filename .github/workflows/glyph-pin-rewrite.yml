@@ -44,9 +44,14 @@
 #      `.github`, so `self-commit-lint.yml` is hand-maintained. This workflow does
 #      NOT exclude the hub: a stale self-pin gets the same pull request as anyone
 #      else's. tests/fleet-manifest.test.sh case 7 remains the PR-time guard.
-#      The same holds for every repo in fleet-sync's EXCLUDE, read from
-#      fleet-sync.yml: nothing is copied there, so even a caller at a MANIFEST
-#      dest (a worked example's commit-lint.yml) is the repo's own and moves here.
+#      The same holds for every repo that carries `skip-fleet-sync` in
+#      repos.toml: nothing is copied there, so even a caller at a MANIFEST dest
+#      (a worked example's commit-lint.yml) is the repo's own and moves here.
+#
+# A REPO WITHOUT A TABLE IN repos.toml IS NOT EXAMINED, and the run ends red with
+# the table to add in its log. Nobody has said yet whether fleet-sync owns the
+# files at its dests, and a wrong guess either way leaves a file with two writers
+# or with none. The other repos are done first: the red run holds nothing back.
 #
 # WHY A PULL REQUEST AND NEVER A DIRECT COMMIT, unlike fleet-sync. fleet-sync
 # writes a file the hub OWNS and can restore from the canonical; a mistake there
@@ -210,24 +215,17 @@ jobs:
             echo "config arm dormant: canonical $want predates the config-first engine (v3) and no config-ref was passed"
           fi
 
-          # Files fleet-sync OWNS are off limits here — DERIVED from its MANIFEST
-          # and its EXCLUDE, never restated. Two writers racing for one path is
-          # how a repo ends up with a pull request whose diff vanishes under a
-          # direct commit the same morning. An unreadable list is a HARD failure
-          # and not an empty one: an empty MANIFEST would silently make this
-          # workflow the second writer of commit-lint.yml in ~36 repos, and an
-          # empty EXCLUDE would leave the callers in the repos fleet-sync skips
-          # with no writer at all. The `|| true` keeps a grep that matches
-          # nothing from ending the step under pipefail before the ::error::
-          # can say which list was missing.
-          sync_list() { # $1 = the variable fleet-sync.yml's sync step assigns
-            { grep -E "^[[:space:]]*$1=\"" .github/workflows/fleet-sync.yml || true; } \
-              | head -1 | sed -e 's/^[^"]*"//' -e 's/"[[:space:]]*$//'
-          }
-          MANIFEST="$(sync_list MANIFEST)"
+          # Files fleet-sync OWNS are off limits here — DERIVED from its MANIFEST,
+          # never restated. Two writers racing for one path is how a repo ends up
+          # with a pull request whose diff vanishes under a direct commit the same
+          # morning. An unreadable list is a HARD failure and not an empty one: an
+          # empty MANIFEST would silently make this workflow the second writer of
+          # commit-lint.yml in ~36 repos. The `|| true` keeps a grep that matches
+          # nothing from ending the step under pipefail before the ::error:: can
+          # say what was missing.
+          MANIFEST="$({ grep -E '^[[:space:]]*MANIFEST="' .github/workflows/fleet-sync.yml || true; } \
+            | head -1 | sed -e 's/^[^"]*"//' -e 's/"[[:space:]]*$//')"
           [ -n "$MANIFEST" ] || { echo "::error::could not read MANIFEST=\"...\" from .github/workflows/fleet-sync.yml — refusing to run rather than write over files fleet-sync owns"; exit 1; }
-          EXCLUDE="$(sync_list EXCLUDE)"
-          [ -n "$EXCLUDE" ] || { echo "::error::could not read EXCLUDE=\"...\" from .github/workflows/fleet-sync.yml — refusing to run rather than skip files no other writer reaches"; exit 1; }
           MANAGED=""
           for pair in $MANIFEST; do
             IFS=: read -r _ dest _ <<<"$pair"
@@ -235,22 +233,37 @@ jobs:
           done
           [ -n "${MANAGED// /}" ] || { echo "::error::MANIFEST parsed to an empty dest list — refusing to run"; exit 1; }
           echo "fleet-managed dests (skipped here):$MANAGED"
-          echo "repos fleet-sync skips (their dests rewritten here): $EXCLUDE"
 
-          # Each line is "<name> <visibility> <default-branch>". The default branch
-          # comes free with the listing, and the per-repo pass below pins itself to
-          # ONE tip sha of it — the listing, the file reads and the landing all see the
-          # same commit, so a push landing mid-run cannot slip an older file's
-          # rewrite over the newer one.
-          mapfile -t REPOS < <(gh repo list "$OWNER" --no-archived --source --limit 200 \
-            --json name,isFork,visibility,defaultBranchRef -q '.[] | select(.isFork==false) | "\(.name) \(.visibility) \(.defaultBranchRef.name)"' | sort)
+          # Each line of REPOS is "<name> <visibility> <default-branch>". The default
+          # branch comes free with the listing, and the per-repo pass below pins
+          # itself to ONE tip sha of it — the listing, the file reads and the landing
+          # all see the same commit, so a push landing mid-run cannot slip an older
+          # file's rewrite over the newer one.
+          listing="$(gh repo list "$OWNER" --no-archived --source --limit 200 \
+            --json id,name,isFork,visibility,defaultBranchRef -q 'map(select(.isFork==false))')" || listing=""
+          mapfile -t REPOS < <(jq -r '.[] | "\(.name) \(.visibility) \(.defaultBranchRef.name)"' <<<"$listing" | sort)
           [ "${#REPOS[@]}" -ge 1 ] || { echo "::error::empty repo list from gh repo list — aborting (transient API failure?)."; exit 1; }
           echo "considering ${#REPOS[@]} repos"
           # shellcheck source=/dev/null
           . scripts/private-names.sh
           private_hint glyph-pin-rewrite
 
-          rewritten=0; prs=0; unfixable=0; skipped=0; hard=0; configs=0
+          # What repos.toml says about them. SKIPPED and UNLISTED hold the names of
+          # private repos too: test against them, never print them, and never hand
+          # them to GITHUB_ENV (scripts/fleet-repos.sh). A file with a finding of its
+          # own answers nothing, and then the run ends here: an empty SKIPPED would
+          # leave the callers in the repos fleet-sync skips with no writer at all.
+          if ! SKIPPED="$(bash scripts/fleet-repos.sh list skip-fleet-sync <<<"$listing")" \
+            || ! UNLISTED="$(bash scripts/fleet-repos.sh unlisted <<<"$listing")"; then
+            echo "::error::could not read repos.toml — refusing to run without knowing which repos fleet-sync skips"
+            exit 1
+          fi
+          # Its findings, one ::error:: line each with the table to write, are on
+          # stderr, so they are in the log here and the run turns red at its end.
+          differs=0
+          bash scripts/fleet-repos.sh compare <<<"$listing" || differs=1
+
+          rewritten=0; prs=0; unfixable=0; skipped=0; hard=0; configs=0; unlisted=0
           for line in "${REPOS[@]}"; do
             read -r repo visibility db <<<"$line"
             if [ -n "$ONLY_REPO" ] && [ "$repo" != "$ONLY_REPO" ]; then continue; fi
@@ -259,8 +272,16 @@ jobs:
             # helper says about it through unless_private (scripts/private-names.sh).
             label="$(repo_label "$full" "$visibility")"
             stderr_for "$label"
+            case " $UNLISTED " in *" $repo "*)
+              echo "no-table: $label — NOT examined"
+              unlisted=$((unlisted + 1))
+              continue ;;
+            esac
             managed_here="$MANAGED"
-            case " $EXCLUDE " in *" $repo "*) managed_here="" ;; esac
+            case " $SKIPPED " in *" $repo "*)
+              echo "fleet-sync skips $label: the files at its dests are its own, and their pins move here"
+              managed_here="" ;;
+            esac
 
             # `|| x=""`, not `|| true`: a failed gh api prints the answer's body on
             # stdout, and that is neither a sha nor a path.
@@ -316,7 +337,7 @@ jobs:
               fi
 
               # fleet-sync's territory: consumption counted above, bytes never
-              # touched here. A repo fleet-sync EXCLUDEs has no such territory.
+              # touched here. A repo fleet-sync skips has no such territory.
               case " $managed_here " in *" $path "*) continue ;; esac
 
               # NEVER rewrite a reusable DEFINITION. glyph's own reusables live at
@@ -455,7 +476,16 @@ jobs:
           # is silent about — the difference between "the fleet is level" and "the
           # fleet is level as far as I could see".
           [ "$skipped" -eq 0 ] || echo "::warning::glyph-pin-rewrite: $skipped file(s)/repo(s) could not be read or written — they were NOT repaired and this run says nothing about them"
-          [ "$hard" -eq 0 ] || { echo "::error::the rewriter refused at least one file — that is a defect in glyph-pin-rewrite itself, not in a target repo"; exit 1; }
+          failed=0
+          if [ "$hard" -ne 0 ]; then
+            echo "::error::the rewriter refused at least one file — that is a defect in glyph-pin-rewrite itself, not in a target repo"
+            failed=1
+          fi
+          if [ "$differs" -ne 0 ]; then
+            echo "::error::repos.toml does not match the account — the ::error:: lines about it, at the top of this log, say what to write. $unlisted repo(s) without a table were NOT examined"
+            failed=1
+          fi
+          exit "$failed"
 
   # The pulls this run just opened are armed before it ends (fleet-automerge.yml:
   # below a major, by the repo's required checks, with the same PAT). dry-run and

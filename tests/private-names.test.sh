@@ -69,8 +69,8 @@ case "$cmd $sub" in
   "auth token") echo token; exit 0 ;;
   "auth "*) exit 0 ;;
   "repo list")
-    emit '[{"name":"hush-hush","visibility":"PRIVATE","isFork":false,"isEmpty":false,"defaultBranchRef":{"name":"main"}},
-           {"name":"pub-one","visibility":"PUBLIC","isFork":false,"isEmpty":false,"defaultBranchRef":{"name":"main"}}]'
+    emit '[{"id":"R_kgHush","name":"hush-hush","visibility":"PRIVATE","isFork":false,"isEmpty":false,"defaultBranchRef":{"name":"main"}},
+           {"id":"R_kgPub1","name":"pub-one","visibility":"PUBLIC","isFork":false,"isEmpty":false,"defaultBranchRef":{"name":"main"}}]'
     exit 0 ;;
   "release view")
     case "$name" in glyph) t="$GLYPH_TAG" ;; furrow) t="$FURROW_TAG" ;; *) t=v2.0.0 ;; esac
@@ -101,6 +101,8 @@ file() { # what the repository holds at a path; its name is in every file
     scripts/repin-vendorhash.sh) echo x ;;
     .github/workflows/release.yml)
       printf 'jobs:\n  r:\n    uses: akira-toriyama/glyph/.github/workflows/release.yml@v0.0.1\n    secrets:\n      K: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}\n' ;;
+    .github/workflows/commit-lint.yml)
+      printf 'jobs:\n  l:\n    uses: akira-toriyama/glyph/.github/workflows/lint.yml@v0.0.1\n' ;;
     .github/workflows/task-lane.yml)
       printf 'jobs:\n  t:\n    uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v0.0.1\n' ;;
     .github/*|.vale.ini|docs/*|*.sh) echo old ;;
@@ -130,7 +132,7 @@ case "$cmd $sub" in
   "api "*)
     case "$rest" in
       "") emit "{\"visibility\":\"$([ "$name" = pub-one ] && echo public || echo private)\",\"default_branch\":\"main\",\"allow_auto_merge\":true,\"delete_branch_on_merge\":false}" ;;
-      git/trees/*) emit '{"truncated":false,"tree":[{"path":".github/workflows/release.yml","mode":"100644","type":"blob"},{"path":".github/workflows/task-lane.yml","mode":"100644","type":"blob"}]}' ;;
+      git/trees/*) emit '{"truncated":false,"tree":[{"path":".github/workflows/release.yml","mode":"100644","type":"blob"},{"path":".github/workflows/task-lane.yml","mode":"100644","type":"blob"},{"path":".github/workflows/commit-lint.yml","mode":"100644","type":"blob"}]}' ;;
       git/*) emit '{"object":{"sha":"abc"},"tree":{"sha":"abc"},"parents":[{"sha":"def"}],"sha":"abc","ref":"r"}' ;;
       releases/tags/*) emit "{\"assets\":[{\"name\":\"furrow_${FURROW_TAG#v}_linux_amd64.tar.gz\",\"digest\":\"sha256:$FURROW_SHA\"}]}" ;;
       compare/*) emit '{"behind_by":1,"commits":[]}' ;;
@@ -156,6 +158,11 @@ STUB
 chmod +x "$stub_dir/gh" "$stub_dir/curl"
 export PATH="$stub_dir:$PATH" STUB_WRITES="$stub_dir/writes" FLEET_REPIN_READBACK_DELAY=0
 
+# tables <line>...: the repos.toml that scripts/fleet-repos.sh reads here.
+export REPOS_TOML="$stub_dir/repos.toml"
+tables() { printf '%s\n' "$@" > "$REPOS_TOML"; }
+tables '[repos.pub-one]' '[private.R_kgHush]'
+
 fail() {
   echo "FAIL - $1"
   printf '%s\n' "$got" | grep -n -m 5 -E "${2:-.}" | sed 's/^/       /'
@@ -166,12 +173,12 @@ hasnt() { if grep -qE -- "$2" <<<"$got"; then fail "$1 (found /$2/)" "$2"; else 
 
 # apply <workflow> <mode>: run the workflow's steps that hold the fleet
 # credential, as a scheduled run does. What they print, the step summary
-# included, lands in $got.
+# included, lands in $got, and the first non-zero exit of a step in $rc.
 # shellcheck disable=SC2016  # the ${{ }} is the workflow's text
 steps='[.jobs[].steps[] | select(.env.GH_TOKEN == "${{ secrets.FLEET_SYNC_PAT }}")]'
 apply() {
   local file=".github/workflows/$1.yml" tmp="$stub_dir/run" i n
-  rm -rf "$tmp"; mkdir -p "$tmp"; : > "$tmp/env"; : > "$STUB_WRITES"
+  rm -rf "$tmp"; mkdir -p "$tmp"; : > "$tmp/env"; : > "$tmp/exits"; : > "$STUB_WRITES"
   n="$(yq "$steps | length" "$file")"
   got="$(
     export STUB_MODE="$2" GH_TOKEN=x OWNER=akira-toriyama EVENT=schedule DRY_RUN='' ONLY_REPO='' SINCE='' \
@@ -180,10 +187,11 @@ apply() {
     for ((i = 0; i < n; i++)); do
       while IFS='=' read -r key value; do export "$key=$value"; done < "$tmp/env"
       yq "$steps | .[$i].run" "$file" > "$tmp/step.sh"
-      bash -e "$tmp/step.sh" 2>&1
+      bash -e "$tmp/step.sh" 2>&1 || echo "$?" >> "$tmp/exits"
     done
     cat "$tmp/summary" 2>/dev/null
   )"
+  rc="$(head -1 "$tmp/exits")"; rc="${rc:-0}"
 }
 
 # The workstation runner's own list, so that no workflow on it goes untested.
@@ -213,6 +221,33 @@ for wf in ${workflows:?no list in scripts/fleet-run-local.sh}; do
   fi
 done
 
+# What glyph-pin-rewrite does with repos.toml. A repository without a table is
+# not touched and turns the run red; the others are done all the same.
+# rewrite <name> <want exit> <the repositories it writes to> <line of repos.toml>...
+rewrite() {
+  local name="glyph-pin-rewrite, $1" want="$2" repos="$3" wrote
+  shift 3
+  tables "$@"
+  apply glyph-pin-rewrite works
+  wrote="$(grep -oE 'hush-hush|pub-one' "$STUB_WRITES" | sort -u | paste -sd ' ' -)"
+  if [ "$rc" -eq "$want" ]; then echo "ok   - $name: exit $want"; else fail "$name: exit $rc, want $want" '::error::'; fi
+  if [ "$wrote" = "$repos" ]; then echo "ok   - $name: writes to '$repos'"; else fail "$name: writes to '$wrote', want '$repos'" '::'; fi
+  hasnt "$name: the private one is not named" 'hush-hush'
+}
+rewrite "every repository has its table" 0 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]'
+hasnt "a file at a dest of fleet-sync is left to it" 'needs-rewrite: .* \.github/workflows/commit-lint\.yml'
+rewrite "a public repository without a table" 1 "hush-hush" '[private.R_kgHush]'
+has "the log names it and the table to add" '^::error::repos\.toml: pub-one has no table — add \[repos\.pub-one\]'
+rewrite "a private repository without a table" 1 "pub-one" '[repos.pub-one]'
+has "the log gives the table to add" '^::error::repos\.toml: a private repository has no table — add \[private\.R_kgHush\]'
+rewrite "a table without a repository" 1 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' '[repos.gone]'
+has "the log names the table" '^::error::repos\.toml:3: \[repos\.gone\] is no repository of the list'
+rewrite "a private repository that fleet-sync skips" 0 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = "why"'
+has "its file at a dest of fleet-sync is rewritten" 'needs-rewrite: a private repository \.github/workflows/commit-lint\.yml'
+hasnt "and that of the other one is not" 'needs-rewrite: .*pub-one \.github/workflows/commit-lint\.yml'
+rewrite "a repos.toml with a finding" 1 "" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = ""'
+tables '[repos.pub-one]' '[private.R_kgHush]'
+
 # With only-repo these two do not read the list, so they ask for the visibility.
 for script in fleet-automerge fleet-repin; do
   for mode in works unreadable; do
@@ -237,7 +272,7 @@ got="$(for f in .github/workflows/{fleet-sync,glyph-pin-rewrite,glyph-pin-audit,
   grep -nE '(^|[^[:alnum:]_])(echo|fail|skip|unreadable) ' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' \
     | sed -E 's/\$\((unless_private "\$label"|oneline) "(\$\(([^()]|\([^()]*\))*\)|[^"])*"( [0-9]+)?\)//g
               s/ in \*" \$repo "\*\)//; s/in_list "\$R" "\$EXCLUDE"//; s/\$\(head -c 200 "\$ref_err"\)//' \
-    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
+    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|UNLISTED|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
 done)"
 hasnt "no line of a loop prints a name or unfiltered text" '.'
 
