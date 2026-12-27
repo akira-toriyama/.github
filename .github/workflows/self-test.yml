@@ -667,6 +667,22 @@ jobs:
       - name: Table-test fleet-held
         run: bash tests/fleet-held.test.sh
 
+  # RUN the text of fleet-sync's sync step and of its read-back over a case
+  # table (stubbed gh). Both conclude something from a read, and a wrong
+  # conclusion does not show in a run where every read succeeds: a failed read
+  # taken for a missing file writes to the repo, and a pull request that merges
+  # during the read-back leaves a file that landed looking stale.
+  fleet-sync-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Runs the steps' text against a stub in a temp dir; never pushes. t-2nh8
+          persist-credentials: false
+      - name: Table-test fleet-sync
+        run: bash tests/fleet-sync.test.sh
+
   # RUN the reader of repos.toml over a case table (the real .sh), and over
   # repos.toml itself. An error the reader misses is a repository left out of
   # something without a reason, or one that nobody decided about.
