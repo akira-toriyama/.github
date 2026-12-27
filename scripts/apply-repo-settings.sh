@@ -11,6 +11,13 @@
 # read and not written, and the run ends red with the table to add in its log. The
 # other repos are done first: the red run holds nothing back.
 #
+# Two opt-ins are a question that some repos must answer there: CodeQL's go for a
+# public repo with a go.mod at its root, and immutable releases for one whose
+# release.yml calls glyph's release reusable. Every run asks which repos these are,
+# with a WITH_* or without, so a new one that nobody decided about turns the daily
+# run red (`undecided:`). So does an answer that switches a setting on in a repo
+# that cannot have it (`misplaced:`).
+#
 # Usage:
 #   ./apply-repo-settings.sh                 # DRY RUN: report the diff, change nothing
 #   APPLY=1 ./apply-repo-settings.sh         # apply the SAFE baseline (7 settings), read each write back
@@ -65,6 +72,8 @@ async=0      # mutations accepted by the one asynchronous API (code scanning) �
              # confirmed in this run; a repo that shows up here every day is stuck
 drift=0      # mutations a dry run WOULD make
 unread=0     # settings this run could not read — reported, never written, and fatal
+undecided=0  # opt-ins that a repo must answer in repos.toml and does not — left alone, and fatal
+misplaced=0  # opt-ins that repos.toml switches on in a repo that cannot have them — the same
 unlisted=0   # repos without a table in repos.toml — neither read nor written, and fatal
 examined=0
 
@@ -172,6 +181,44 @@ run() {
 
 in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
+# opted_in <key> <the repos with it> <the repos with skip-<key>> <probe> <what the
+# probe finds> — 0 = repos.toml switches the setting on in $R, and the probe confirms
+# that $R can have it. Anything else is 1. A finding is an ::error:: line, so that the
+# run's annotations name the repo and the key to write. A reason to leave the setting
+# out is an answer in any repo, so that it can be written before the change that makes
+# the repo one that must answer.
+opted_in() {
+  local can=off
+  in_list "$R" "$3" && return 1
+  if [ "$VIS" = PUBLIC ] && ! can=$("$4"); then
+    unreadable "whether '$1' needs an answer" "the setting is left alone this run"
+    return 1
+  fi
+  if in_list "$R" "$2"; then
+    [ "$can" = on ] && return 0
+    echo "::error::misplaced: '$1' is on in repos.toml for $label, which is not $5 — take the key out"
+    misplaced=$((misplaced + 1))
+  elif [ "$can" = on ]; then
+    echo "::error::undecided: $label is $5 — write in its table in repos.toml $1 = true, or skip-$1 = \"<reason>\""
+    undecided=$((undecided + 1))
+  fi
+  return 1
+}
+# The probes: `on` or `off` for $full; exit 1 = unreadable. opted_in calls them by
+# name, which shellcheck does not see: SC2317 in the linter of ubuntu-latest, SC2329
+# in a newer one.
+# shellcheck disable=SC2329,SC2317
+has_go_mod() { get_toggle "repos/$full/contents/go.mod"; }
+# No canonical in fleet/ holds this path. When glyph moves the reusable, no caller
+# matches here, and each repo that has the key is a `misplaced:` line.
+glyph_release_uses='akira-toriyama/glyph/.github/workflows/release.yml'
+# shellcheck disable=SC2329,SC2317
+calls_glyph_release() {
+  local file
+  file=$(get_file "repos/$full/contents/.github/workflows/release.yml") || return 1
+  if calls "$glyph_release_uses" <<<"$file"; then echo on; else echo off; fi
+}
+
 # required_by_rulesets <repo> — the status-check contexts that active rulesets
 # require on that repo's main, one per line; nothing when no ruleset does; exit 1 =
 # unreadable. The endpoint answers for the branch across every ruleset, so one read
@@ -224,7 +271,9 @@ if ! UNLISTED="$(bash "$here/fleet-repos.sh" unlisted <<<"$listing")" \
   || ! NO_TOKEN_FLIP="$(with_key skip-token-flip)" \
   || ! NO_PROTECTION="$(with_key skip-protection)" \
   || ! CODEQL_GO="$(with_key codeql-go)" \
-  || ! IMMUTABLE="$(with_key immutable-releases)"; then
+  || ! NO_CODEQL_GO="$(with_key skip-codeql-go)" \
+  || ! IMMUTABLE="$(with_key immutable-releases)" \
+  || ! NO_IMMUTABLE="$(with_key skip-immutable-releases)"; then
   echo "::error:: could not read repos.toml — nothing was run"
   exit 1
 fi
@@ -396,25 +445,23 @@ for line in "${REPOS[@]}"; do
   #    UNIONed into the language set, so it never clobbers the `actions` baseline. It
   #    only unions into an ALREADY-configured setup; a not-yet-configured repo is left
   #    for 2b to set `actions` first (that PATCH is async) and picks `go` up on the
-  #    NEXT run — never a same-run clobber of the just-set baseline.
-  if [ "$WITH_CODEQL_GO" = "1" ] && in_list "$R" "$CODEQL_GO"; then
-    if [ "$VIS" != "PUBLIC" ]; then
-      echo "    n/a: CodeQL 'go' opt-in (private repo; needs GH Advanced Security)"
+  #    NEXT run — never a same-run clobber of the just-set baseline. A private repo
+  #    cannot have it: that needs GH Advanced Security.
+  if opted_in codeql-go "$CODEQL_GO" "$NO_CODEQL_GO" has_go_mod "a public repo with a go.mod at its root" \
+    && [ "$WITH_CODEQL_GO" = "1" ]; then
+    cs=$(gh api "repos/$full/code-scanning/default-setup" 2>/dev/null) || cs='{}'
+    cs_state=$(printf '%s' "$cs" | jq -r '.state // "?"')
+    cs_has_go=$(printf '%s' "$cs" | jq -e '(.languages // [])|index("go")' >/dev/null 2>&1 && echo 1 || echo 0)
+    if [ "$cs_state" = "configured" ] && [ "$cs_has_go" = 1 ]; then
+      echo "    ok: code scanning already analyzes 'go' in $label"
+    elif [ "$cs_state" = "configured" ]; then
+      body=$(printf '%s' "$cs" | jq -c '{state:"configured", languages:((.languages // [])+["go"]|unique)}')
+      run "code-scanning: add 'go' to configured set $(printf '%s' "$cs" | jq -c '.languages') in $label" - \
+        gh api -X PATCH "repos/$full/code-scanning/default-setup" --input - <<<"$body"
+    elif [ "$cs_state" = "not-configured" ]; then
+      echo "    defer: code scanning not configured in $label yet — 'go' lands after the 'actions' baseline settles (re-run)"
     else
-      cs=$(gh api "repos/$full/code-scanning/default-setup" 2>/dev/null) || cs='{}'
-      cs_state=$(printf '%s' "$cs" | jq -r '.state // "?"')
-      cs_has_go=$(printf '%s' "$cs" | jq -e '(.languages // [])|index("go")' >/dev/null 2>&1 && echo 1 || echo 0)
-      if [ "$cs_state" = "configured" ] && [ "$cs_has_go" = 1 ]; then
-        echo "    ok: code scanning already analyzes 'go' in $label"
-      elif [ "$cs_state" = "configured" ]; then
-        body=$(printf '%s' "$cs" | jq -c '{state:"configured", languages:((.languages // [])+["go"]|unique)}')
-        run "code-scanning: add 'go' to configured set $(printf '%s' "$cs" | jq -c '.languages') in $label" - \
-          gh api -X PATCH "repos/$full/code-scanning/default-setup" --input - <<<"$body"
-      elif [ "$cs_state" = "not-configured" ]; then
-        echo "    defer: code scanning not configured in $label yet — 'go' lands after the 'actions' baseline settles (re-run)"
-      else
-        unreadable "code scanning default setup (go opt-in)"
-      fi
+      unreadable "code scanning default setup (go opt-in)"
     fi
   fi
 
@@ -453,7 +500,7 @@ for line in "${REPOS[@]}"; do
   #    "lint / lint" for every repo carrying the fleet's commit-lint caller (the
   #    file fleet-sync distributes: fleet/commit-lint.yml, job `lint` calling
   #    glyph's reusable ⇒ context "lint / lint"). The hub itself never appears
-  #    here: fleet-sync EXCLUDEs `.github`, and its hand-maintained
+  #    here: fleet-sync skips `.github`, and its hand-maintained
   #    self-commit-lint.yml uses job id `commit-lint` ⇒ a different context.
   #    PLUS the contexts the fleet's own callers produce — `build` (the swift
   #    family's build.yml), `bite / bite` (the go-bite / swift-bite callers,
@@ -587,7 +634,8 @@ swift-latest / swift-latest'
   # 7) immutable releases (opt-in; the repos with `immutable-releases`; release.yml hardened in #47).
   #    Toggle endpoint like vulnerability-alerts: bare PUT enables, DELETE disables —
   #    no body. (`enabled` is a GET-response field, not a writable key → 422.)
-  if [ "$WITH_IMMUTABLE" = "1" ] && in_list "$R" "$IMMUTABLE"; then
+  if opted_in immutable-releases "$IMMUTABLE" "$NO_IMMUTABLE" calls_glyph_release "a public repo whose release.yml calls glyph's release reusable" \
+    && [ "$WITH_IMMUTABLE" = "1" ]; then
     if cur=$(get_field "repos/$full/immutable-releases" '.enabled'); then
       [ "$cur" = "true" ] || run "immutable-releases=on" immutable-releases \
         gh api -X PUT "repos/$full/immutable-releases"
@@ -600,9 +648,9 @@ stderr_for ""
 
 echo
 if [ "$APPLY" = "1" ]; then
-  echo "done (mode: APPLY): landed=$landed async=$async failed=$failures unreadable=$unread unlisted=$unlisted across $examined repo(s)"
+  echo "done (mode: APPLY): landed=$landed async=$async failed=$failures unreadable=$unread undecided=$undecided misplaced=$misplaced unlisted=$unlisted across $examined repo(s)"
 else
-  echo "done (mode: DRY-RUN — NOTHING WAS APPLIED): would=$drift unreadable=$unread unlisted=$unlisted across $examined repo(s)"
+  echo "done (mode: DRY-RUN — NOTHING WAS APPLIED): would=$drift unreadable=$unread undecided=$undecided misplaced=$misplaced unlisted=$unlisted across $examined repo(s)"
 fi
 
 # Fail loud on the two ways this script has silently done nothing.
@@ -627,6 +675,10 @@ fi
 # because its green would read as "compliant" for repos it never saw.
 if [ "$unread" -gt 0 ]; then
   echo "::error:: $unread setting(s) could not be read — this run says nothing about them (see the unreadable: lines above)."
+  rc=1
+fi
+if [ $((undecided + misplaced)) -gt 0 ]; then
+  echo "::error:: repos.toml has $undecided opt-in(s) to decide and $misplaced where the setting cannot be — see the undecided: and misplaced: lines above. Those settings were left alone."
   rc=1
 fi
 if [ "$differs" -ne 0 ]; then

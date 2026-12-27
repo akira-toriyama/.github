@@ -82,7 +82,9 @@ hold = [
   { src = "fleet/vale*", reason = "why", task = "t-0000" },
   { src = "fleet/taplo.yml", reason = "why", task = "t-0000" },
 ]
-[repos."quoted"]' "repos.toml: 2 tables, no finding" check
+[repos."quoted"]
+skip-codeql-go = "why"
+skip-immutable-releases = "why"' "repos.toml: 2 tables, no finding" check
 
 finds "TOML that yq cannot read" '[repos.pub-one]
 skip-protection = "no end' check "not TOML" "new lines"
@@ -110,7 +112,15 @@ finds "an exclusion without a reason, in a private table" '[repos.pub-one]
 [private.R_kgHush]
 skip-fleet-sync = ""' check "repos.toml:3:" "\`skip-fleet-sync\` has no reason"
 finds "a switch that is off without a reason" '[repos.pub-one]
-codeql-go = false' check "repos.toml:2:" "\`codeql-go\` is true or not there"
+codeql-go = false' check "repos.toml:2:" "\`codeql-go\` is true or not there" 'skip-codeql-go = "<reason>"'
+finds "a yes and a no to the same question" '[repos.pub-one]
+codeql-go = true
+skip-immutable-releases = "why"
+[private.R_kgHush]
+skip-codeql-go = "why"
+codeql-go = true' check "repos.toml:5:" "\`codeql-go\` and \`skip-codeql-go\` are both in this table"
+finds "a no without a reason" '[repos.pub-one]
+skip-immutable-releases = true' check "repos.toml:2:" "\`skip-immutable-releases\` has no reason"
 finds "a hold without a reason" '[repos.pub-one]
 hold = [{ src = "fleet/vale*", task = "t-0000" }]' check "repos.toml:2:" "a \`hold\` without \`reason\`"
 finds "a hold with an empty reason" '[repos.pub-one]

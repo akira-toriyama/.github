@@ -120,8 +120,9 @@ gh release edit "$tag" --repo "$repo" --draft=false
 ```
 
 Never delete a published release or its tag. Correct a bad release with the next
-one. In chord, facet, halo, perch and wand a published release is immutable, and
-deleting it makes its version unusable for good
+one. Where the repository carries `immutable-releases` in
+[`repos.toml`](../repos.toml), a published release is immutable, and deleting it
+makes its version unusable for good
 ([Immutable releases](repo-settings.md#immutable-releases--enabled-hardened)).
 
 ## Check the release
