@@ -32,7 +32,8 @@ stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/apply-repo-settings-test.XXXXXX")" || { e
 trap 'rm -rf "$stub_dir"' EXIT
 
 # A `gh` that answers from files under $STUB_HOME instead of the network.
-#   $STUB_HOME/repos                  the `gh repo list` output (name<TAB>VISIBILITY)
+#   $STUB_HOME/repos                  the account's repositories (name<TAB>VISIBILITY);
+#                                     the id of each is R_<name>
 #   $STUB_HOME/commit-lint.<name>     that repo's .github/workflows/commit-lint.yml
 #                                     (absent = 404, like a repo with no caller)
 #   $STUB_HOME/review-gate.<name>, repo-policy.<name>
@@ -71,6 +72,7 @@ trap 'rm -rf "$stub_dir"' EXIT
 #   $STUB_HOME/check-runs.<name>      that repo's HEAD check-run names, one per
 #                                     line (absent = a repo whose HEAD ran nothing)
 #   $STUB_HOME/check-runs-fail        present = the check-runs GET fails (transient)
+#   $STUB_HOME/reads.log              written by the stub: the path of each GET
 #   $STUB_HOME/mutations.log          written by the stub: one `VERB path` per -X
 #                                     call it accepted (what the script tried to write)
 #   $STUB_HOME/bodies.log             written by the stub: `path<TAB>body` per -X
@@ -84,7 +86,11 @@ cat >"$stub_dir/gh" <<'STUB'
 #!/usr/bin/env bash
 set -uo pipefail
 if [ "${1:-}" = "repo" ] && [ "${2:-}" = "list" ]; then
-  cat "$STUB_HOME/repos"; exit 0
+  expr=.
+  while [ "$#" -gt 0 ]; do [ "$1" != -q ] || expr="$2"; shift; done
+  jq -Rn '[inputs / "\t" | {id: "R_\(.[0])", name: .[0], visibility: .[1], isFork: false}]' "$STUB_HOME/repos" \
+    | jq -cr "$expr"
+  exit 0
 fi
 [ "${1:-}" = "api" ] || { echo "stub gh: unhandled command: $*" >&2; exit 64; }
 shift
@@ -129,6 +135,7 @@ if [ "$verb" != GET ]; then
   [ -e "$STUB_HOME/unreadable-after-write.$name" ] && : >"$STUB_HOME/unreadable.$name"
   exit 0
 fi
+echo "$path" >>"$STUB_HOME/reads.log"
 if [ -e "$STUB_HOME/unreadable.$name" ]; then
   echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1
 fi
@@ -185,11 +192,23 @@ esac
 STUB
 chmod +x "$stub_dir/gh"
 
+# tables ["<name> <line>" ...] — write the repos.toml of this fleet: a table for
+# each repository in $STUB_HOME/repos, with the lines given for it.
+tables() {
+  local name vis arg
+  while IFS=$'\t' read -r name vis; do
+    if [ "$vis" = PUBLIC ]; then echo "[repos.$name]"; else echo "[private.R_$name]"; fi
+    for arg; do [ "${arg%% *}" != "$name" ] || echo "${arg#* }"; done
+  done <"$STUB_HOME/repos" >"$STUB_HOME/repos.toml"
+}
+
 # run_script [VAR=value ...] — sets OUT (stdout+stderr) and RC. Args are passed
 # through `env`, not written as a bare prefix: a VAR=value that arrives via "$@"
-# is an ordinary word, and bash would try to execute it as a command.
+# is an ordinary word, and bash would try to execute it as a command. A fleet
+# whose case wrote no repos.toml gets one in which nothing differs.
 run_script() {
-  OUT="$(PATH="$stub_dir:$PATH" STUB_HOME="$STUB_HOME" env "$@" bash "$script" 2>&1)"; RC=$?
+  [ -e "$STUB_HOME/repos.toml" ] || tables
+  OUT="$(PATH="$stub_dir:$PATH" env STUB_HOME="$STUB_HOME" REPOS_TOML="$STUB_HOME/repos.toml" "$@" bash "$script" 2>&1)"; RC=$?
 }
 pass() { echo "ok   - $1"; }
 fail() {
@@ -500,7 +519,7 @@ printf 'blip\tPUBLIC\n' >"$STUB_HOME/repos"
 run_script
 if [ "$RC" -eq 0 ] \
   && ! grep -qE "unreadable:|would:" <<<"$OUT" \
-  && grep -q "would=0 unreadable=0 across 1 repo(s)" <<<"$OUT"; then
+  && grep -q "would=0 unreadable=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
   pass "a single transient GET failure is retried and leaves no trace"
 else
   fail "a single transient GET failure is retried and leaves no trace"
@@ -579,7 +598,7 @@ if [ "$RC" -eq 0 ] \
   && grep -q "would: allow_auto_merge=true" <<<"$OUT" \
   && grep -q "would: required_status_checks.strict=false (checks preserved)" <<<"$OUT" \
   && grep -q "n/a: required_status_checks.strict (no protected main with required checks in bare)" <<<"$OUT" \
-  && grep -q "would=2 unreadable=0 across 3 repo(s)" <<<"$OUT" \
+  && grep -q "would=2 unreadable=0 unlisted=0 across 3 repo(s)" <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ]; then
   pass "auto-merge off and strict on are drift; a level repo and an unprotected main are quiet"
 else
@@ -606,7 +625,7 @@ fi
 STUB_HOME="$stub_dir/fleet-a"
 run_script ONLY=lacsk APPLY=1
 if [ "$RC" -ne 0 ] \
-  && grep -q "ONLY=lacsk matched no repo" <<<"$OUT" \
+  && grep -q "ONLY=lacsk reached no repo" <<<"$OUT" \
   && grep -q "across 0 repo(s)" <<<"$OUT"; then
   pass "ONLY= naming no repo is a loud non-zero, not a clean canary"
 else
@@ -707,43 +726,138 @@ else
   fail "rulesets that cannot be read are unreadable, and no classic protection is made beside them"
 fi
 
-# The three public repos that the user decided to leave without required checks
-# (2026-12-20) carry both callers, so nothing but SKIP_PROTECTION keeps a run
-# without PROTECT_REPOS from protecting them. The last run empties the list to
-# show that this fixture does get protected without it.
+# Which repos a setting reaches is in repos.toml. `kept` and `hasit` carry the same
+# callers, so nothing but the key keeps a run from protecting `kept`. The second run
+# takes the key away to show that.
 STUB_HOME="$stub_dir/fleet-skip"; mkdir -p "$STUB_HOME"
-printf 'akira-toriyama\tPUBLIC\nfurrow-usage-example\tPUBLIC\nglyph-monorepo-livefire\tPUBLIC\nhasit\tPUBLIC\n' >"$STUB_HOME/repos"
-for n in akira-toriyama furrow-usage-example glyph-monorepo-livefire hasit; do
+printf 'hasit\tPUBLIC\nkept\tPUBLIC\n' >"$STUB_HOME/repos"
+for n in hasit kept; do
   cp "$canonical" "$STUB_HOME/commit-lint.$n"
   cp "$root/fleet/review-gate.yml" "$STUB_HOME/review-gate.$n"
 done
+tables 'kept skip-protection = "why"'
 
 run_script APPLY=1 WITH_PROTECTION=1
 if [ "$RC" -eq 0 ] \
-  && [ "$(printf '%s\n' "$OUT" | grep -c "skip(protection): SKIP_PROTECTION keeps")" -eq 3 ] \
+  && grep -q "skip(protection): kept carries skip-protection" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/hasit/branches/main/protection" ]; then
-  pass "WITH_PROTECTION=1 leaves the three repos in SKIP_PROTECTION unprotected"
+  pass "WITH_PROTECTION=1 leaves a repo with skip-protection alone"
 else
-  fail "WITH_PROTECTION=1 leaves the three repos in SKIP_PROTECTION unprotected"
+  fail "WITH_PROTECTION=1 leaves a repo with skip-protection alone"
 fi
 
-rm -f "$STUB_HOME/mutations.log"
-run_script APPLY=1 WITH_PROTECTION=1 PROTECT_REPOS="hasit furrow-usage-example"
-if [ "$RC" -ne 0 ] \
-  && grep -q "::error:: PROTECT_REPOS names furrow-usage-example" <<<"$OUT" \
-  && ! grep -q "== " <<<"$OUT" \
-  && [ ! -e "$STUB_HOME/mutations.log" ]; then
-  pass "PROTECT_REPOS naming a repo in SKIP_PROTECTION stops the run before it does anything"
-else
-  fail "PROTECT_REPOS naming a repo in SKIP_PROTECTION stops the run before it does anything"
-fi
-
-run_script WITH_PROTECTION=1 SKIP_PROTECTION= PROTECT_REPOS=furrow-usage-example
+tables
+run_script WITH_PROTECTION=1 ONLY=kept
 if [ "$RC" -eq 0 ] \
-  && [ "$(printf '%s\n' "$OUT" | grep -c "would: protection(PUT new): require \[lint / lint, review-gate / gate\]")" -eq 1 ]; then
-  pass "an empty SKIP_PROTECTION protects the same repo, so the list is what held it back"
+  && grep -q "would: protection(PUT new): require \[lint / lint, review-gate / gate\]" <<<"$OUT"; then
+  pass "without the key the same repo is protected, so the key is what held it back"
 else
-  fail "an empty SKIP_PROTECTION protects the same repo, so the list is what held it back"
+  fail "without the key the same repo is protected, so the key is what held it back"
+fi
+
+# The other three opt-ins, over two repos in the same state: `marked` carries their
+# keys and `plain` does not.
+STUB_HOME="$stub_dir/fleet-keys"; mkdir -p "$STUB_HOME"
+printf 'marked\tPUBLIC\nplain\tPUBLIC\n' >"$STUB_HOME/repos"
+tables 'marked skip-token-flip = "why"' 'marked codeql-go = true' 'marked immutable-releases = true'
+
+run_script WITH_TOKEN_FLIP=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
+want="== marked (PUBLIC) ==
+would: code-scanning: add 'go' to configured set [\"actions\"] in marked
+skip(token-flip): marked carries skip-token-flip in repos.toml
+would: immutable-releases=on
+== plain (PUBLIC) ==
+would: default_workflow_permissions=read, can_approve=false"
+if [ "$RC" -eq 0 ] \
+  && [ "$(grep -oE '(==|would:|skip).*' <<<"$OUT")" = "$want" ]; then
+  pass "the token flip, CodeQL's go and immutable releases follow the keys of repos.toml"
+else
+  fail "the token flip, CodeQL's go and immutable releases follow the keys of repos.toml"
+fi
+
+# A repo that repos.toml leaves out whole is not read, and it is no canary either.
+STUB_HOME="$stub_dir/fleet-out"; mkdir -p "$STUB_HOME"
+printf 'fresh\tPUBLIC\nout\tPUBLIC\n' >"$STUB_HOME/repos"
+: >"$STUB_HOME/alerts-off.fresh"
+: >"$STUB_HOME/alerts-off.out"
+tables 'out skip-settings = "why"'
+
+run_script APPLY=1
+if [ "$RC" -eq 0 ] \
+  && grep -q "skip(settings): out carries skip-settings" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 unlisted=0 across 1 repo(s)" <<<"$OUT" \
+  && ! grep -q "/out" "$STUB_HOME/reads.log" "$STUB_HOME/mutations.log"; then
+  pass "a repo with skip-settings is neither read nor written"
+else
+  fail "a repo with skip-settings is neither read nor written"
+fi
+
+run_script ONLY=out
+if [ "$RC" -ne 0 ] && grep -q "ONLY=out reached no repo" <<<"$OUT"; then
+  pass "ONLY= naming a repo with skip-settings is not a clean canary"
+else
+  fail "ONLY= naming a repo with skip-settings is not a clean canary"
+fi
+
+# A repo without a table: nobody has said yet what it is left out of. It is neither
+# read nor written, it is counted, and the run is red once the others are done.
+STUB_HOME="$stub_dir/fleet-unlisted"; mkdir -p "$STUB_HOME"
+printf 'fresh\tPUBLIC\nborn\tPUBLIC\nvault\tPRIVATE\n' >"$STUB_HOME/repos"
+for n in fresh born vault; do : >"$STUB_HOME/alerts-off.$n"; done
+printf '[repos.fresh]\n' >"$STUB_HOME/repos.toml"
+
+run_script APPLY=1
+if [ "$RC" -ne 0 ] \
+  && grep -q "^::error::repos.toml: born has no table — add \[repos.born\]" <<<"$OUT" \
+  && grep -q "^::error::repos.toml: a private repository has no table — add \[private.R_vault\]" <<<"$OUT" \
+  && grep -q "no-table: born — NOT examined" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 unlisted=2 across 1 repo(s)" <<<"$OUT" \
+  && ! grep -q "/born\|/vault" "$STUB_HOME/reads.log" \
+  && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/fresh/vulnerability-alerts" ]; then
+  pass "a repo without a table is left alone and counted, and the run ends red after the others"
+else
+  fail "a repo without a table is left alone and counted, and the run ends red after the others"
+fi
+
+run_script ONLY=born
+if [ "$RC" -ne 0 ] \
+  && grep -q "unlisted=1 across 0 repo(s)" <<<"$OUT" \
+  && ! grep -q "reached no repo" <<<"$OUT"; then
+  pass "ONLY= naming a repo without a table is red for the missing table"
+else
+  fail "ONLY= naming a repo without a table is red for the missing table"
+fi
+
+# The other way round: a table whose repo is gone.
+STUB_HOME="$stub_dir/fleet-gone"; mkdir -p "$STUB_HOME"
+printf 'fresh\tPUBLIC\n' >"$STUB_HOME/repos"
+: >"$STUB_HOME/alerts-off.fresh"
+printf '[repos.fresh]\n[repos.retired]\n' >"$STUB_HOME/repos.toml"
+
+run_script APPLY=1
+if [ "$RC" -ne 0 ] \
+  && grep -q "^::error::repos.toml:2: \[repos.retired\] is no repository of the list" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
+  pass "a table without a repo turns the run red after the repos are done"
+else
+  fail "a table without a repo turns the run red after the repos are done"
+fi
+
+# A repos.toml with a finding of its own answers nothing. Read as an empty answer,
+# it would give WITH_PROTECTION=1 every repo that the file leaves out.
+STUB_HOME="$stub_dir/fleet-broken"; mkdir -p "$STUB_HOME"
+printf 'kept\tPUBLIC\n' >"$STUB_HOME/repos"
+cp "$canonical" "$STUB_HOME/commit-lint.kept"
+tables 'kept skip-protection = ""'
+
+run_script APPLY=1 WITH_PROTECTION=1
+if [ "$RC" -ne 0 ] \
+  && grep -q "skip-protection. has no reason" <<<"$OUT" \
+  && grep -q "could not read repos.toml — nothing was run" <<<"$OUT" \
+  && [ ! -e "$STUB_HOME/reads.log" ] && [ ! -e "$STUB_HOME/mutations.log" ]; then
+  pass "a repos.toml with a finding stops the run before the first repo"
+else
+  fail "a repos.toml with a finding stops the run before the first repo"
 fi
 
 [ "$fails" -eq 0 ] || { echo "$fails apply-repo-settings case(s) failed"; exit 1; }

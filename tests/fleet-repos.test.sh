@@ -268,41 +268,30 @@ unset REPOS_TOML
 
 if real="$(bash "$script" check 2>&1)"; then ok "repos.toml has no finding ($real)"; else bad "repos.toml has no finding" "$real"; fi
 
-# The lists the loops still read, against the same lists out of repos.toml, as
-# sets. A list that moves to repos.toml takes its line here with it. None of
+# The lists that fleet-sync still reads, against the same lists out of repos.toml,
+# as sets. A list that moves to repos.toml takes its line here with it. None of
 # them names a private repository, so a key in a private table is a difference
 # too: `list` gets each of those repositories, with its id for a name.
 private="$(yq -p toml -o json '.private' "$root/repos.toml" | jq -c 'keys | map({id: ., name: ., visibility: "PRIVATE"})')"
 sorted() { tr ' ' '\n' <<<"$1" | sed '/^$/d' | LC_ALL=C sort; }
-# same <key> <file> <variable> [<name>...]: the names are those that
-# repos.toml has on purpose and the list does not.
+# same <key> <file> <variable>
 same() {
   local key="$1" from="$2" variable="$3" line value got
-  shift 3
   line="$(grep -E "^[[:space:]]*$variable=\"" "$root/$from")"
   if [ "$(grep -c . <<<"$line")" -ne 1 ]; then
     bad "$key is $variable of $from" "found not one line $variable=\"…\" there: a list that moved to repos.toml takes this check with it"
     return
   fi
-  # NAME="a b", or NAME="${NAME:-a b}" and NAME="${NAME-a b}".
-  value="$(sed -E -e 's/^[^"]*"//' -e 's/"[[:space:]]*$//' -e "s/^\\\$\{$variable:?-(.*)\}\$/\1/" <<<"$line")"
+  value="$(sed -E -e 's/^[^"]*"//' -e 's/"[[:space:]]*$//' <<<"$line")"
   got="$(bash "$script" list "$key" <<<"$private")" || { bad "$key is $variable of $from" "cannot read repos.toml"; return; }
-  if [ "$(sorted "$got")" = "$(sorted "$value $*")" ]; then
+  if [ "$(sorted "$got")" = "$(sorted "$value")" ]; then
     ok "$key is $variable of $from"
   else
-    bad "$key is $variable of $from" "repos.toml: $got" "the list:   $value${*:+, and by design $*}" "change both, until the loop reads repos.toml"
+    bad "$key is $variable of $from" "repos.toml: $got" "the list:   $value" "change both, until the loop reads repos.toml"
   fi
 }
 same skip-fleet-sync .github/workflows/fleet-sync.yml EXCLUDE
 same hold .github/workflows/fleet-sync.yml HOLD
-same skip-settings scripts/apply-repo-settings.sh EXCLUDE
-same skip-token-flip scripts/apply-repo-settings.sh SKIP_TOKEN_FLIP
-same immutable-releases scripts/apply-repo-settings.sh RELEASE_REPOS
-same codeql-go scripts/apply-repo-settings.sh GO_REPOS
-# The three more are what a WITH_PROTECTION=1 run over the whole account would
-# protect by mistake. Until now a PROTECT_REPOS given by hand kept them out.
-same skip-protection scripts/apply-repo-settings.sh SKIP_PROTECTION \
-  dotfiles glyph-usage-example glyph-monorepo-usage-example
 
 if [ "$fails" -gt 0 ]; then
   echo "$fails failure(s)"
