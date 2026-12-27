@@ -69,9 +69,12 @@ trap 'rm -rf "$stub_dir"' EXIT
 #                                     404, an unprotected branch; its
 #                                     required_status_checks answers the
 #                                     sub-endpoint, absent = 404 there)
-#   $STUB_HOME/check-runs.<name>      that repo's HEAD check-run names, one per
-#                                     line (absent = a repo whose HEAD ran nothing)
+#   $STUB_HOME/check-runs.<name>      the names of the check-runs that a push put on
+#                                     that repo's HEAD, one per line (absent = none)
+#   $STUB_HOME/dispatched-check-runs.<name>
+#                                     the same for a run dispatched by hand
 #   $STUB_HOME/check-runs-fail        present = the check-runs GET fails (transient)
+#   $STUB_HOME/runs-fail              present = the GET of the workflow runs fails
 #   $STUB_HOME/reads.log              written by the stub: the path of each GET
 #   $STUB_HOME/mutations.log          written by the stub: one `VERB path` per -X
 #                                     call it accepted (what the script tried to write)
@@ -166,14 +169,20 @@ case "$rest" in
     else
       emit '[]'
     fi ;;
-  commits/HEAD/check-runs)
+  commits/HEAD)                              emit "{\"sha\":\"sha-of-$name\"}" ;;
+  # Check suite 1 is the push's and 2 the dispatch's. The API filters by the query.
+  "actions/runs?"*)
+    [ -e "$STUB_HOME/runs-fail" ] && exit 1
+    emit "$(jq -nc --arg q "&${rest#*\?}&" --arg sha "sha-of-$name" '
+      [{event: "push", check_suite_id: 1}, {event: "workflow_dispatch", check_suite_id: 2}]
+      | {workflow_runs: map(select(.event as $event | $q | contains("&head_sha=\($sha)&")
+          and ((contains("&event=") | not) or contains("&event=\($event)&"))))}')" ;;
+  commits/HEAD/check-runs*|"commits/sha-of-$name/check-runs"*)
     [ -e "$STUB_HOME/check-runs-fail" ] && exit 1
-    f="$STUB_HOME/check-runs.$name"
-    if [ -f "$f" ]; then
-      emit "$(jq -Rn '{check_runs: [inputs | {name: .}]}' <"$f")"
-    else
-      emit '{"check_runs":[]}'
-    fi ;;
+    f="$STUB_HOME/check-runs.$name"; [ -f "$f" ] || f=/dev/null
+    g="$STUB_HOME/dispatched-check-runs.$name"; [ -f "$g" ] || g=/dev/null
+    emit "$({ sed 's/^/1 /' "$f"; sed 's/^/2 /' "$g"; } \
+      | jq -Rnc '{check_runs: [inputs | {name: .[2:], check_suite: {id: (.[:1] | tonumber)}}]}')" ;;
   branches/main/protection|branches/main/protection/required_status_checks)
     if [ -e "$STUB_HOME/protection-unreadable.$name" ]; then echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; fi
     f="$STUB_HOME/protection.$name"
@@ -298,8 +307,8 @@ else
 fi
 
 # The `build`, `bite / bite` and `swift-latest / swift-latest` contexts (t-jvdr,
-# t-a3s1, t-dmjp): required ONLY where a
-# check-run of that name exists on the default branch HEAD — ground truth,
+# t-a3s1, t-dmjp): required ONLY where a push
+# put a check-run of that name on the default branch HEAD — ground truth,
 # because a required context that no run produces wedges every PR invisibly (the
 # t-c51t shape). Both were hand-added per repo; every new repo opened the hole
 # again. A private repo is n/a (403 on this plan), never unreadable.
@@ -332,6 +341,26 @@ else
   fail "a private repo's protection is n/a, not an unreadable that reds the run"
 fi
 rm -f "$STUB_HOME/protection-unreadable.secretish"
+
+# The runs of a workflow dispatched by hand leave check-runs on HEAD too, and no
+# pull request gets those: glyph-livefire's `build` is a job of its dispatch-only
+# e2e-v2.yml (t-800x). appish has a dispatched `build` beside the push's.
+echo build >"$STUB_HOME/dispatched-check-runs.appish"
+echo build >"$STUB_HOME/dispatched-check-runs.libish"
+run_script WITH_PROTECTION=1 ONLY=libish
+if [ "$RC" -eq 0 ] && grep -q "would: protection(PUT new): require \[lint / lint\] (admin bypass" <<<"$OUT"; then
+  pass "a check that only a dispatched run put on HEAD is not required"
+else
+  fail "a check that only a dispatched run put on HEAD is not required"
+fi
+run_script WITH_PROTECTION=1 ONLY=appish
+if [ "$RC" -eq 0 ] \
+  && grep -q "would: protection(PUT new): require \[bite / bite, build, lint / lint, swift-latest / swift-latest\]" <<<"$OUT"; then
+  pass "a check that a push put on HEAD is required, dispatched as well or not"
+else
+  fail "a check that a push put on HEAD is required, dispatched as well or not"
+fi
+rm -f "$STUB_HOME"/dispatched-check-runs.*
 
 # `review-gate / gate` and `repo-policy / repo-policy` are each required where the
 # default branch carries the caller fleet-sync distributes (fleet/review-gate.yml,
@@ -384,18 +413,21 @@ else
 fi
 STUB_HOME="$appish_home"
 
-# A transient check-runs failure must NOT decide "no build" silently: it warns,
-# requires lint alone this run, and leaves build to the next (idempotent) run.
-: >"$STUB_HOME/check-runs-fail"
-run_script WITH_PROTECTION=1
-if [ "$RC" -eq 0 ] \
-  && grep -q "warn: cannot read check-runs on appish@HEAD" <<<"$OUT" \
-  && grep -q "would: protection(PUT new): require \[lint / lint\] (admin bypass" <<<"$OUT"; then
-  pass "an unreadable check-run probe warns instead of silently deciding"
-else
-  fail "an unreadable check-run probe warns instead of silently deciding"
-fi
-rm -f "$STUB_HOME/check-runs-fail"
+# A transient failure of either read behind the probe must NOT decide "no build"
+# silently: it warns, requires lint alone this run, and leaves build to the next
+# (idempotent) run.
+for broken in check-runs-fail runs-fail; do
+  : >"$STUB_HOME/$broken"
+  run_script WITH_PROTECTION=1 ONLY=appish
+  if [ "$RC" -eq 0 ] \
+    && grep -q "warn: cannot read the check-runs that a push put on appish@HEAD" <<<"$OUT" \
+    && grep -q "would: protection(PUT new): require \[lint / lint\] (admin bypass" <<<"$OUT"; then
+    pass "an unreadable check-run probe warns instead of silently deciding ($broken)"
+  else
+    fail "an unreadable check-run probe warns instead of silently deciding ($broken)"
+  fi
+  rm -f "$STUB_HOME/$broken"
+done
 
 # A compliant fleet is a quiet green in both modes: the scheduled reconcile
 # (repo-settings-sync.yml) runs APPLY=1 daily, and a run that writes nothing
