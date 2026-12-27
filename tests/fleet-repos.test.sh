@@ -270,9 +270,9 @@ if real="$(bash "$script" check 2>&1)"; then ok "repos.toml has no finding ($rea
 
 # The lists the loops still read, against the same lists out of repos.toml, as
 # sets. A list that moves to repos.toml takes its line here with it. None of
-# them names a private repository, so no list of the account is needed: `list`
-# gets one that holds the board alone.
-board='[{"id":"R_board","name":"projects","visibility":"PRIVATE"}]'
+# them names a private repository, so a key in a private table is a difference
+# too: `list` gets each of those repositories, with its id for a name.
+private="$(yq -p toml -o json '.private' "$root/repos.toml" | jq -c 'keys | map({id: ., name: ., visibility: "PRIVATE"})')"
 sorted() { tr ' ' '\n' <<<"$1" | sed '/^$/d' | LC_ALL=C sort; }
 # same <key> <file> <variable> [<name>...]: the names are those that
 # repos.toml has on purpose and the list does not.
@@ -286,7 +286,7 @@ same() {
   fi
   # NAME="a b", or NAME="${NAME:-a b}" and NAME="${NAME-a b}".
   value="$(sed -E -e 's/^[^"]*"//' -e 's/"[[:space:]]*$//' -e "s/^\\\$\{$variable:?-(.*)\}\$/\1/" <<<"$line")"
-  got="$(bash "$script" list "$key" <<<"$board")" || { bad "$key is $variable of $from" "cannot read repos.toml"; return; }
+  got="$(bash "$script" list "$key" <<<"$private")" || { bad "$key is $variable of $from" "cannot read repos.toml"; return; }
   if [ "$(sorted "$got")" = "$(sorted "$value $*")" ]; then
     ok "$key is $variable of $from"
   else
