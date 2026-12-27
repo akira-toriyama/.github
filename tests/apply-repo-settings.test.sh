@@ -855,7 +855,7 @@ undecided: silent is $release_rule — write in its table in repos.toml immutabl
 undecided: silent is $go_rule — write in its table in repos.toml codeql-go = true, or skip-codeql-go = \"<reason>\""
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
-  && [ "$(sed -nE 's/^    ((landed|misplaced|undecided): )/\1/p' <<<"$OUT" | LC_ALL=C sort)" = "$want" ] \
+  && [ "$(sed -nE 's/^    (landed: )/\1/p; s/^::error::((misplaced|undecided): )/\1/p' <<<"$OUT" | LC_ALL=C sort)" = "$want" ] \
   && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=2 misplaced=4 unlisted=0 across 7 repo(s)" <<<"$OUT" \
   && grep -q "^::error:: repos.toml has 2 opt-in(s) to decide and 4 where the setting cannot be" <<<"$OUT" \
   && ! grep -q "vault\|mute" <<<"$OUT"; then

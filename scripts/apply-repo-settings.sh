@@ -183,9 +183,10 @@ in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # opted_in <key> <the repos with it> <the repos with skip-<key>> <probe> <what the
 # probe finds> — 0 = repos.toml switches the setting on in $R, and the probe confirms
-# that $R can have it. Anything else is 1, with a line when it is a finding. A reason
-# to leave the setting out is an answer in any repo, so that it can be written before
-# the change that makes the repo one that must answer.
+# that $R can have it. Anything else is 1. A finding is an ::error:: line, so that the
+# run's annotations name the repo and the key to write. A reason to leave the setting
+# out is an answer in any repo, so that it can be written before the change that makes
+# the repo one that must answer.
 opted_in() {
   local can=off
   in_list "$R" "$3" && return 1
@@ -195,10 +196,10 @@ opted_in() {
   fi
   if in_list "$R" "$2"; then
     [ "$can" = on ] && return 0
-    echo "    misplaced: '$1' is on in repos.toml for $label, which is not $5 — take the key out"
+    echo "::error::misplaced: '$1' is on in repos.toml for $label, which is not $5 — take the key out"
     misplaced=$((misplaced + 1))
   elif [ "$can" = on ]; then
-    echo "    undecided: $label is $5 — write in its table in repos.toml $1 = true, or skip-$1 = \"<reason>\""
+    echo "::error::undecided: $label is $5 — write in its table in repos.toml $1 = true, or skip-$1 = \"<reason>\""
     undecided=$((undecided + 1))
   fi
   return 1
