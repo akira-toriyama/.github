@@ -81,7 +81,8 @@ one) counts that copy stale.
   `available(macOS …)` gate at or below the repo's own `Package.swift` floor,
   and no commit in the pull request with an email address that
   [`scripts/commit-identity-check.sh`](../scripts/commit-identity-check.sh)
-  refuses.
+  refuses. The caller lists the `edited` activity type, so the gate reads the
+  commits again when the pull request gets another base branch.
   Which file names count as a translation is
   [`scripts/repo-policy-check.sh`](../scripts/repo-policy-check.sh)'s to say,
   and why is the [doc-consistency-policy](../docs/doc-consistency-policy.md).

@@ -36,6 +36,7 @@ name: repo-policy
 # Caller skeleton (.github/workflows/repo-policy.yml in each repo):
 #   on:
 #     pull_request:
+#       types: [opened, synchronize, reopened, edited]
 #   permissions:
 #     contents: read
 #   jobs:

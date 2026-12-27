@@ -12,6 +12,11 @@ name: repo-policy
 
 on:
   pull_request:
+    # edited is not in the default types. It is the one event of a pull request
+    # whose base branch changes, and the new base decides which commits are the
+    # pull request's own, whose addresses the gate reads. A new title or body is
+    # that event too, and the gate judges then as on any other event.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
