@@ -805,6 +805,7 @@ for caller in fleet/review-gate.yml .github/workflows/self-review-gate.yml; do
     bad "$caller runs on the edited activity type"
   fi
 done
+# shellcheck disable=SC2016  # the pattern is the workflow's literal expression
 if grep -Fq 'BASE_WAS: ${{ github.event.changes.base.ref.from }}' "$root/.github/workflows/review-gate.yml"; then
   ok "the reusable passes the base branch before the event as BASE_WAS"
 else
