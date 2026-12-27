@@ -1,7 +1,7 @@
 name: go-ci
 
 # Reusable Go CI core — build / vet / race-test / module-hygiene / vendorHash
-# stamp / golangci-lint v2.
+# stamp / golangci-lint v2 / dead code (opt-in).
 # Called by each Go repo's thin build.yml. Runs in the CALLER's context: checkout
 # pulls the caller's tree and its go.mod drives the toolchain, so BASE..HEAD and
 # the module graph are the caller's. Repo-specific jobs (fuzz, smoke, schema/drift
@@ -61,6 +61,10 @@ on:
         default: 'v2.14.0'
       coverage:
         description: 'Run tests with atomic coverage and print a func summary.'
+        type: boolean
+        default: false
+      deadcode:
+        description: 'Fail on a function that no binary of the module reaches (docs/go-deadcode.md). For a module with a main package.'
         type: boolean
         default: false
 
@@ -191,3 +195,11 @@ jobs:
             exit 1
           fi
           echo "lint floor intact: $LINT_FLOOR"
+
+      # Opt-in: a repo turns it on once its dead functions are gone or listed. Last,
+      # so that a finding hides no result of the steps above. Linux only: the gate
+      # reads the Linux files on every host. `$/` is this repository at the commit
+      # that the caller's pin resolved to, as in go-bite.yml.
+      - name: dead code (functions that no binary reaches)
+        if: inputs.deadcode && runner.os == 'Linux'
+        uses: $/actions/go-deadcode

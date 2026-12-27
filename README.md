@@ -28,7 +28,7 @@ uses: akira-toriyama/.github/.github/workflows/<name>.yml@v2
 | [`picture-ban.yml`](.github/workflows/picture-ban.yml) | Picture gate, tool-free — fails on a tracked picture by name or first bytes (GIF, PNG, JPEG, WebP, BMP), a sprite pack (`.spk`, the embedded `.inc`), a path naming the sprites' source or a `sprites/` directory, or a binary of 16 KiB or more; the same script is the repos' pre-commit hook (`scripts/picture-ban-check.sh --install-hook`) | per-repo caller (the sprite repos: canon, zmk-vfx-beacon, zmk-vfx-lantern) |
 | [`swift-format.yml`](.github/workflows/swift-format.yml) | `swift format lint` for Swift packages (macOS, pinned Xcode) | per-repo caller (opt-in, paths-limited) |
 | [`design-md-lint.yml`](.github/workflows/design-md-lint.yml) | `DESIGN.md` validator (`@google/design.md`); fails on broken refs | per-repo caller (DESIGN.md repos only) |
-| [`go-ci.yml`](.github/workflows/go-ci.yml) | Go build / vet / `test -race` / module-hygiene / vendorHash stamp check / golangci-lint v2 | per-repo caller (repo-specific jobs) |
+| [`go-ci.yml`](.github/workflows/go-ci.yml) | Go build / vet / `test -race` / module-hygiene / vendorHash stamp check / golangci-lint v2; with `deadcode: true`, also fails on a function that no binary reaches | per-repo caller (repo-specific jobs) |
 | [`go-vuln.yml`](.github/workflows/go-vuln.yml) | govulncheck (source + `-mode binary`), daily-cron capable | per-repo caller |
 | [`go-bite.yml`](.github/workflows/go-bite.yml) | Runs a pull request's new/changed Go tests against the source **before** it; fails the ones that all still pass | per-repo caller |
 | [`swift-bite.yml`](.github/workflows/swift-bite.yml) | The same gate for the Swift half of the fleet (XCTest and swift-testing alike) | per-repo caller |
@@ -67,6 +67,8 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
    `scripts/repin-vendorhash.sh`, run `sh scripts/repin-vendorhash.sh` (needs
    nix) and commit the `flake.nix` it writes. See the script's entry in
    [`fleet/README.md`](fleet/README.md).
+6. `deadcode: true` on the `ci:` job, for a module with a main package. See
+   [`go-deadcode.md`](docs/go-deadcode.md).
 
 ## Composite actions
 
@@ -74,6 +76,7 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
 |---|---|
 | [`actions/swift-build`](actions/swift-build/action.yml) | Build + test a Swift package on the pinned latest-stable Xcode, then build it again with CommandLineTools alone, which a push skips when a push with the same dependencies already built it (`build-cmd`, `run-tests`, `clt-build` inputs) |
 | [`actions/go-bite`](actions/go-bite/action.yml) | The go-bite gate as a step, for a caller that already has a Go job (the reusable above wraps it). Make it the job's last Go step: it removes setup-go's `go` problem matcher for the rest of the job, so the pre-change tree's expected compile errors do not become annotations |
+| [`actions/go-deadcode`](actions/go-deadcode/action.yml) | The dead-code gate that `go-ci.yml` runs for a caller with `deadcode: true` |
 | [`actions/swift-bite`](actions/swift-bite/action.yml) | The swift-bite gate as a step (the reusable above wraps it) |
 | [`actions/swift-scope`](actions/swift-scope/action.yml) | Decide whether a change can alter what `swift-latest.yml` builds or tests (output `run`, `false` only when it cannot). Needs a checkout with the full history |
 | [`actions/bump-formula`](actions/bump-formula/action.yml) | Move a Homebrew formula to a new tag + source sha256 in place. With `source-path`, replace it instead with the copy at that path in the tag's source tarball. The pure file-mutation half of `update-tap.yml`, extracted so it can be table-tested. A backward move is refused unless `allow-downgrade`. A copy that would drop an edit made in the tap is refused unless `discard-tap-edits` |
@@ -267,6 +270,7 @@ all it takes to surface a Sponsor button fleet-wide, should that ever change.
 - [`app-cli-on-path.md`](docs/app-cli-on-path.md) — which `facet`, `wand`, `perch`, `chord` or `glance` a shell runs: the wrapper that builds `origin/main`, Homebrew's link, or a checkout's install script, which yields to the other two.
 - [`swift-format-adoption.md`](docs/swift-format-adoption.md) — the house procedure for turning the `swift-format` gate green in a new Swift repo.
 - [`go-bite.md`](docs/go-bite.md) — why a test that passes without its own fix is refused, what the gate does and does not judge, and when opting out is honest.
+- [`go-deadcode.md`](docs/go-deadcode.md) — why a function that no binary reaches fails CI, what the gate reads and misses, the three ways out of a finding, and how to turn it on.
 - [`jscpd-adoption.md`](docs/jscpd-adoption.md) — jscpd stays an on-demand duplication-measuring tool, never a CI gate: the pinned command, the load-bearing ignore list, and the fleet measurements behind the call.
 - [`prose-lint.md`](docs/prose-lint.md) — Vale checks every repo's committed English Markdown (spelling against vocabularies, repeated words, sentences over 100 words) and fails CI on a finding; textlint does the same for the Japanese sentences of the documents written for Claude and of one private repository; the decisions behind both, Vale's configuration and how to add a word, and the measurements.
 - [`swift-bite.md`](docs/swift-bite.md) — the same gate for Swift, and the measured `swift test` semantics (filter dialect, verdict lines, the empty-match exit 0) the design rests on.

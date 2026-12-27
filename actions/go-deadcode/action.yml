@@ -1,0 +1,13 @@
+name: go-deadcode
+description: >-
+  Fail on a function that no binary of the caller's Go module reaches. The rules
+  and the format of .github/deadcode-allow.txt are at the top of go-deadcode.sh.
+  Needs the caller's checkout and its go on PATH.
+
+runs:
+  using: composite
+  steps:
+    # The whole gate is the script, so the table test in tests/go-deadcode.test.sh
+    # runs exactly what CI runs.
+    - shell: bash
+      run: ${{ github.action_path }}/go-deadcode.sh

@@ -27,6 +27,18 @@ updates:
     # separator again. Measured live on glyph-livefire (#39 recreate).
     commit-message:
       prefix: ":arrow_up:(deps) "
+  # deadcode, which go-ci.yml runs for a caller with `deadcode: true`.
+  - package-ecosystem: gomod
+    directory: /actions/go-deadcode
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go-deadcode:
+        patterns: ["*"]
+    commit-message:
+      prefix: ":arrow_up:(deps) "
   # textlint and its Japanese rules, which the textlint reusable installs.
   - package-ecosystem: npm
     directory: /actions/textlint

@@ -924,6 +924,32 @@ jobs:
       - name: Table-test go-bite
         run: bash tests/go-bite.test.sh
 
+  # The gate that go-ci.yml runs for a caller with `deadcode: true`. A gate that
+  # sees less reads like a module without dead code, so the table holds each pass
+  # next to the finding it must not hide. It runs the deadcode that the gate's own
+  # go.mod pins, so it also judges the pull request with which Dependabot moves the
+  # pin. Two Go versions: 1.25 is older than the pinned x/tools accepts, so the gate
+  # has to fetch a toolchain there, as it does in pare; stable is where a new Go
+  # release first meets the pin.
+  go-deadcode-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.25.x', 'stable']
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Builds throwaway modules under mktemp; never pushes.
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: actions/go-deadcode/go.sum
+      - name: Table-test go-deadcode
+        run: bash tests/go-deadcode.test.sh
+
   # What decides whether the swift-latest reusable uses a macOS runner. A wrong
   # skip is silent in the callers: the skipped job reports a required check as
   # passed. The table holds every way to a skip next to the smallest change that
