@@ -232,6 +232,7 @@ requires the checks there.
 | `capsule`, `chord`, `cifail`, `facet`, `furrow`, `glance`, `glossary-site`, `glyph`, `glyph-livefire`, `halo`, `homebrew-tap`, `pare`, `perch`, `prq`, `quern`, `ridge`, `sill`, `swift-toml-edit`, `wand` | `required_status_checks` of classic branch protection | `APPLY=1 WITH_PROTECTION=1` |
 | `.github`, `dotfiles` | The same | The PATCH by hand that the opt-in list above describes |
 | `canon`, `zmk-vfx-beacon`, `zmk-vfx-lantern` | The repository ruleset `main protection` | A PUT of the ruleset by hand: the script reads a ruleset and never writes one |
+| `go-template`, `swift-template` | None: `main` is unprotected until their CI jobs are there (t-q6wr, t-8bvs) | `APPLY=1 WITH_PROTECTION=1` |
 | `akira-toriyama`, `furrow-usage-example`, `glyph-monorepo-livefire` | None: the two checks run there, and a merge can pass them while they are red | Nothing: left out by the decision of 2026-12-20 |
 
 The three repositories in the last row have `skip-protection` in
