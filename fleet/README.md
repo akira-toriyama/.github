@@ -179,14 +179,21 @@ one) counts that copy stale.
   [`fleet-repin`](../.github/workflows/fleet-repin.yml) runs it on every
   dependabot gomod branch, because the fixed-output hash is nothing dependabot
   can write and every bump used to wait for a hand (furrow#140, #396 — 17 days
-  with auto-merge armed); a session that changes `go.sum` by hand runs it before
-  pushing. The stamp is a `# go.sum sha256:` line in `flake.nix` that holds the
-  sha256 of the `go.sum` that the `got:` hash was derived from. `--check`
-  compares the stamp with `go.sum` without nix.
+  with auto-merge armed); a session that changes `go.sum` by hand, adds the
+  first import of a package or removes the last one, runs it before pushing. The
+  stamps are two comment lines in `flake.nix`. `# go.sum sha256:` holds the sha256 of the
+  `go.sum` that the `got:` hash was derived from. `# vendor/modules.txt sha256:`
+  holds the sha256 of the list of modules and packages that nix vendored for it.
+  The second line is there because the first import of a package whose module is
+  already in `go.sum` changes the `vendorHash` and not `go.sum`.
+  `--check` compares the stamps without nix: the first with `go.sum`, the second
+  with what `go mod vendor` writes, so it needs `go`.
   [`go-ci.yml`](../.github/workflows/go-ci.yml) runs it in its `test` job, on
   the Linux leg, wherever the root `flake.nix` pins a `vendorHash` beside a
-  `go.sum`, so a `go.sum` that changed without a re-pin fails that job.
-  Table-tested against a stubbed `nix` in
+  `go.sum`, so either change without a re-pin fails that job. A `flake.nix` that
+  has the `go.sum` line alone is judged by `go.sum` alone, until the next run of
+  the script adds the other line.
+  Table-tested against a stubbed `nix` and `go` in
   [`tests/repin-vendorhash.test.sh`](../tests/repin-vendorhash.test.sh).
 
 **Edit these canonical copies, never the per-repo copies** — fleet-sync overwrites

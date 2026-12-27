@@ -3,14 +3,16 @@
 # fleet-sync distributes to every repo with a root flake.nix and go.sum, and the
 # step fleet-repin runs on each dependabot gomod branch. Runs the REAL canonical
 # (copied to scripts/ in a throwaway repo, the path it is synced to) against a
-# stubbed `nix` on PATH. Needs bash only.
+# stubbed `nix` and a stubbed `go` on PATH. Needs bash only.
 #
-# What a live run cannot show and these cases pin: `--check` judges the stamp
-# with no nix and never writes; a matching stamp is a no-op with no nix call; a
-# stale or absent stamp derives the hash and leaves a stamp `--check` passes;
-# every failure (nix absent, no `got:`, the verifying build red, an ambiguous
-# flake, a HUP, INT or TERM) leaves flake.nix BYTE-IDENTICAL — no fakeHash, no
-# stamp — and a failed build ends the output with the line that decided it.
+# What a live run cannot show and these cases pin: `--check` judges the stamps
+# with no nix and never writes; matching stamps are a no-op with no nix call; a
+# stale or absent stamp derives the hash and leaves stamps `--check` passes; a
+# flake.nix stamped before the modules.txt line existed is judged by go.sum
+# alone, without go; every failure (nix absent, no `got:`, the verifying build
+# red, an ambiguous flake, a HUP, INT or TERM) leaves flake.nix BYTE-IDENTICAL —
+# no fakeHash, no stamp — and a failed build ends the output with the line that
+# decided it.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -34,6 +36,7 @@ trap 'rm -rf "$stub_dir"' EXIT
 #   final-mismatch  present = a build against a real hash fails on a hash
 #                   mismatch, which prints no builder lines
 #   hang-probe / hang-final  present = that build takes a second
+#   vendored        the modules.txt that nix vendors; absent = it writes none
 # The reports keep the layout Determinate Nix 3.21.7 printed for prq
 # (2026-12-12), store paths shortened.
 cat >"$stub_dir/nix" <<'STUB'
@@ -105,9 +108,37 @@ fi
 [ -e "$STUB_HOME/hang-final" ] && sleep 1
 [ -e "$STUB_HOME/final-fail" ] && builder_failed "$STUB_HOME/final-fail"
 [ -e "$STUB_HOME/final-mismatch" ] && mismatch "$(cat "$STUB_HOME/got")" 'sha256-ELSEELSEELSEELSEELSEELSEELSEELSEELSEELSEELSE='
+case "$*" in
+  *.goModules*--print-out-paths*)
+    out="$STUB_HOME/store/dddd-x-go-modules"; mkdir -p "$out"
+    [ ! -e "$STUB_HOME/vendored" ] || cp "$STUB_HOME/vendored" "$out/modules.txt"
+    echo "warning: Git tree '/tmp/x' is dirty" >&2
+    printf '%s\n' "$STUB_HOME/store/bbbb-x" "$out" ;;
+esac
 exit 0
 STUB
 chmod +x "$stub_dir/nix"
+
+# A `go` that knows `go mod vendor -o <dir>` alone and writes $STUB_HOME/modules
+# there as modules.txt, and none when that file is absent, as go does for a tree
+# with nothing to vendor:
+#   go-fail         go fails; the file holds what it prints
+cat >"$stub_dir/go" <<'STUB'
+#!/usr/bin/env bash
+set -uo pipefail
+echo "go $* GOWORK=${GOWORK:-}" >> "$STUB_HOME/go-calls.log"
+[ "$#" -eq 4 ] && [ "$1 $2 $3" = "mod vendor -o" ] || { echo "go stub: unexpected: $*" >&2; exit 2; }
+if [ -e "$STUB_HOME/go-fail" ]; then cat "$STUB_HOME/go-fail" >&2; exit 1; fi
+[ -e "$STUB_HOME/modules" ] || { echo "go: no dependencies to vendor" >&2; exit 0; }
+mkdir -p "$4"; cp "$STUB_HOME/modules" "$4/modules.txt"
+STUB
+chmod +x "$stub_dir/go"
+
+# A PATH with neither go nor nix on it, wherever this machine has them.
+mkdir -p "$stub_dir/bare"
+for tool in bash cat cp cut dirname env grep head mkdir mktemp perl rm sed sh sha256sum shasum sleep tail; do
+  at="$(command -v "$tool")" && ln -s "$at" "$stub_dir/bare/$tool"
+done
 
 # A shasum that fails, for the case that a hasher's failure must not become a stamp.
 mkdir -p "$stub_dir/badhash"
@@ -123,23 +154,28 @@ COMPILE='cmd/x/main.go:108:37: cannot use "not an int" (untyped string constant)
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
 printf 'golang.org/x/term v0.46.0 h1:abc=\n' > "$stub_dir/go.sum"
 GOSUM_SHA="$(sha "$stub_dir/go.sum")"   # of the go.sum every fresh() writes
+printf '# golang.org/x/term v0.46.0\n## explicit; go 1.25.0\ngolang.org/x/term\n' > "$stub_dir/modules"
+MODULES_SHA="$(sha "$stub_dir/modules")"   # of the modules.txt every fresh() vendors
 
-fresh() { # fresh [stamp] — a throwaway repo at $repo with the canonical under scripts/
+fresh() { # fresh [stamp] [modules.txt-stamp] — a throwaway repo at $repo with the canonical under scripts/
   export STUB_HOME="$stub_dir/home"
   rm -rf "$STUB_HOME"; mkdir -p "$STUB_HOME"
   : > "$STUB_HOME/calls.log"; printf '%s' "$NEW" > "$STUB_HOME/got"
+  : > "$STUB_HOME/go-calls.log"
+  cp "$stub_dir/modules" "$STUB_HOME/modules"; cp "$stub_dir/modules" "$STUB_HOME/vendored"
   repo="$stub_dir/repo"; rm -rf "$repo"; mkdir -p "$repo/scripts"
   rm -rf "$stub_dir/tmp"; mkdir -p "$stub_dir/tmp"
   cp "$canonical" "$repo/scripts/repin-vendorhash.sh"
   printf 'golang.org/x/term v0.46.0 h1:abc=\n' > "$repo/go.sum"
-  flake "${1:-}"
+  flake "${1:-}" "" "${2:-}"
 }
-flake() { # flake [stamp] [vendorHash-line] — write flake.nix; an empty stamp means no stamp line
-  local stamp="${1:-}" vh="${2:-  vendorHash = \"$OLD\";}"
+flake() { # flake [stamp] [vendorHash-line] [modules.txt-stamp] — write flake.nix; an empty stamp means no stamp line
+  local stamp="${1:-}" vh="${2:-  vendorHash = \"$OLD\";}" modstamp="${3:-}"
   {
     echo '{'
     echo '  # furrow — nix run'
     [ -z "$stamp" ] || echo "  # go.sum sha256: $stamp"
+    [ -z "$modstamp" ] || echo "  # vendor/modules.txt sha256: $modstamp"
     echo '  outputs = { self, nixpkgs }: {'
     echo "$vh"
     echo '  };'
@@ -151,6 +187,7 @@ builder_says() { # builder_says <probe-fail|final-fail> <line>... — the builde
   printf '%s\n' "$@" > "$STUB_HOME/$f"
 }
 run_script() { (cd "$repo" && PATH="$stub_dir:$PATH" TMPDIR="$stub_dir/tmp" sh scripts/repin-vendorhash.sh "$@" >"$stub_dir/out" 2>"$stub_dir/err"); }
+run_bare() { (cd "$repo" && PATH="$stub_dir/bare" TMPDIR="$stub_dir/tmp" sh scripts/repin-vendorhash.sh "$@" >"$stub_dir/out" 2>"$stub_dir/err"); }
 run_bg() { # the script in the background, $pid = the sh itself (exec)
   (cd "$repo" && PATH="$stub_dir:$PATH" TMPDIR="$stub_dir/tmp" exec sh scripts/repin-vendorhash.sh >"$stub_dir/out" 2>"$stub_dir/err") &
   pid=$!
@@ -161,13 +198,24 @@ calls_reach() { # calls_reach <n> — wait, five seconds at most, for the stub's
   return 1
 }
 nix_calls() { grep -c '^nix' "$STUB_HOME/calls.log"; }
+go_calls() { grep -c '^go' "$STUB_HOME/go-calls.log"; }
+imports() { # imports <modules|vendored>... — a file imports golang.org/x/term/sub, as go or nix (or both) see it
+  local f; for f in "$@"; do echo 'golang.org/x/term/sub' >> "$STUB_HOME/$f"; done
+}
 line() { grep -F -- "$1" "$stub_dir/out" >/dev/null; }
 errline() { grep -F -- "$1" "$stub_dir/err" >/dev/null; }
 last_errline() { [ "$(tail -n 1 "$stub_dir/err")" = "$1" ]; }
 hash_is() { grep -q "^  vendorHash = \"$1\";\$" "$repo/flake.nix"; }
 stamp_is() { grep -q "^  # go\.sum sha256: $1\$" "$repo/flake.nix"; }
 stamps() { grep -c 'go\.sum sha256' "$repo/flake.nix"; }
-above_pin() { [ "$(awk '/vendorHash = /{print prev} {prev=$0}' "$repo/flake.nix")" = "$1" ]; }
+modstamp_is() { grep -q "^  # vendor/modules\.txt sha256: $1\$" "$repo/flake.nix"; }
+modstamps() { grep -c 'modules\.txt sha256' "$repo/flake.nix"; }
+above_pin() { [ "$(grep -B 2 'vendorHash = ' "$repo/flake.nix" | head -n 2)" = "$1" ]; }
+flake_is() { # flake_is <stamp> <vendorHash-line> <modules.txt-stamp> — flake.nix is what flake() writes from these
+  mv "$repo/flake.nix" "$stub_dir/written"; flake "$@"
+  cmp -s "$repo/flake.nix" "$stub_dir/written"; local rc=$?
+  mv "$stub_dir/written" "$repo/flake.nix"; return "$rc"
+}
 checks_clean() { (cd "$repo" && PATH="$stub_dir:$PATH" sh scripts/repin-vendorhash.sh --check >/dev/null 2>&1); }
 not() { ! "$@"; }
 snapshot() { cp "$repo/flake.nix" "$stub_dir/before"; }
@@ -179,7 +227,7 @@ check() { # check <name> <condition...>
     echo "FAIL - $name"
     sed 's/^/         stdout: /' "$stub_dir/out"
     sed 's/^/         stderr: /' "$stub_dir/err"
-    sed 's/^/         calls:  /' "$STUB_HOME/calls.log" 2>/dev/null
+    sed 's/^/         calls:  /' "$STUB_HOME/calls.log" "$STUB_HOME/go-calls.log" 2>/dev/null
     sed 's/^/         flake:  /' "$repo/flake.nix" 2>/dev/null
     fails=$((fails + 1))
   fi
@@ -220,17 +268,22 @@ check "--check on a matching stamp exits 0" [ "$rc" -eq 0 ]
 check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
 check "…leaves flake.nix untouched" unchanged
 check "…reporting the current pin" line "ok — flake.nix vendorHash stamp already matches go.sum ($OLD)"
+check "…and the stamp it lacks" line "no '# vendor/modules.txt sha256:' stamp"
+check "…without calling go" [ "$(go_calls)" -eq 0 ]
+imports modules
+run_script --check; rc=$?
+check "--check on the go.sum stamp alone passes an import it cannot see" [ "$rc" -eq 0 ]
 
 fresh "$GOSUM_SHA"
 ( cd "$repo/scripts" && PATH="$stub_dir:$PATH" sh ./repin-vendorhash.sh --check >"$stub_dir/out" 2>"$stub_dir/err" ); rc=$?
 check "--check run from inside scripts/ judges the repo root" [ "$rc" -eq 0 ]
 
 fresh "$GOSUM_SHA"
-( cd "$repo" && PATH="/usr/bin:/bin" sh scripts/repin-vendorhash.sh --check >"$stub_dir/out" 2>"$stub_dir/err" ); rc=$?
-check "--check passes with no nix on PATH at all" [ "$rc" -eq 0 ]
+run_bare --check; rc=$?
+check "--check on the go.sum stamp alone passes with neither nix nor go on PATH" [ "$rc" -eq 0 ]
 fresh "$STALE"
-( cd "$repo" && PATH="/usr/bin:/bin" sh scripts/repin-vendorhash.sh --check >"$stub_dir/out" 2>"$stub_dir/err" ); rc=$?
-check "--check fails on a stale stamp with no nix on PATH" [ "$rc" -eq 1 ]
+run_bare --check; rc=$?
+check "--check fails on a stale stamp with neither on PATH" [ "$rc" -eq 1 ]
 check "…naming the stamp, not the missing nix" errline "stamped go.sum sha256: $STALE"
 
 fresh "$STALE"
@@ -239,7 +292,7 @@ run_script --check; rc=$?
 check "--check on a stale stamp is exit 1" [ "$rc" -eq 1 ]
 check "…naming the stamped sum" errline "stamped go.sum sha256: $STALE"
 check "…and the real one" errline "actual  go.sum sha256: $GOSUM_SHA"
-check "…with the way out last" last_errline "  re-pin, which also writes the stamp: sh scripts/repin-vendorhash.sh (needs nix)"
+check "…with the way out last" last_errline "  re-pin, which also writes the stamps: sh scripts/repin-vendorhash.sh (needs nix)"
 check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
 check "…leaves flake.nix untouched" unchanged
 
@@ -286,14 +339,118 @@ run_script; rc=$?
 check "…and the default refuses it too, instead of a no-op" [ "$rc" -eq 1 ]
 check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
 
-# ── the stamp shape (furrow): a matching stamp is a no-op ───────────────────
+# ── --check with both stamps: `go mod vendor` judges the imports ───────────
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+snapshot
+run_script --check; rc=$?
+check "--check on two matching stamps exits 0" [ "$rc" -eq 0 ]
+check "…reporting the current pin" line "ok — flake.nix vendorHash stamps already match go.sum and vendor/modules.txt ($OLD)"
+check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
+check "…asking go with no workspace" grep -q ' GOWORK=off$' "$STUB_HOME/go-calls.log"
+check "…leaves flake.nix untouched" unchanged
+check "…and no temp file behind" no_temp
+
+# furrow's b63debd: the first import of golang.org/x/text/unicode/norm, whose
+# module go.sum already had
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+imports modules
+snapshot
+run_script --check; rc=$?
+check "--check on a new package of a module in go.sum is exit 1" [ "$rc" -eq 1 ]
+check "…naming the stamped sum" errline "stamped vendor/modules.txt sha256: $MODULES_SHA"
+check "…and the real one" errline "actual  vendor/modules.txt sha256: $(sha "$STUB_HOME/modules")"
+check "…with the way out last" last_errline "  re-pin, which also writes the stamps: sh scripts/repin-vendorhash.sh (needs nix)"
+check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
+check "…leaves flake.nix untouched" unchanged
+check "…and no temp file behind" no_temp
+
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+rm "$STUB_HOME/modules"
+run_script --check; rc=$?
+check "--check on a tree with nothing left to vendor is exit 1" [ "$rc" -eq 1 ]
+check "…named as a change" errline "stamped vendor/modules.txt sha256: $MODULES_SHA"
+
+fresh "$STALE" "$MODULES_SHA"
+run_script --check; rc=$?
+check "--check on a stale go.sum stamp beside a modules.txt stamp is exit 1" [ "$rc" -eq 1 ]
+check "…naming go.sum" errline "stamped go.sum sha256: $STALE"
+check "…without asking go" [ "$(go_calls)" -eq 0 ]
+
 fresh "$GOSUM_SHA"
+flake "$GOSUM_SHA" '  vendorHash = pkgs.lib.fakeHash;' "$MODULES_SHA"
+run_script --check; rc=$?
+check "--check on two matching stamps over a fakeHash is exit 1" [ "$rc" -eq 1 ]
+check "…named" errline "flake.nix's vendorHash holds no pinned sha256"
+
+# the modules.txt stamp is never passed unjudged
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+snapshot
+run_bare --check; rc=$?
+check "--check on a modules.txt stamp with no go on PATH is exit 1" [ "$rc" -eq 1 ]
+check "…named" errline "go is not on PATH"
+check "…with the way out last" last_errline "  put the go that go.mod names on PATH, then: sh scripts/repin-vendorhash.sh --check"
+check "…leaves flake.nix untouched" unchanged
+
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+echo 'go: golang.org/x/term@v0.46.0: missing go.sum entry' > "$STUB_HOME/go-fail"
+run_script --check; rc=$?
+check "--check with a failing go mod vendor is exit 1" [ "$rc" -eq 1 ]
+check "…with go's own words relayed" errline "go: golang.org/x/term@v0.46.0: missing go.sum entry"
+check "…named as unjudged, not as stale" errline "'go mod vendor' failed, so the '# vendor/modules.txt sha256:' stamp in flake.nix went unjudged"
+check "…and no temp file behind" no_temp
+
+# ── matching stamps are a no-op ─────────────────────────────────────────────
+fresh "$GOSUM_SHA" "$MODULES_SHA"
 snapshot
 run_script; rc=$?
-check "a matching stamp exits 0" [ "$rc" -eq 0 ]
+check "matching stamps exit 0" [ "$rc" -eq 0 ]
 check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
-check "…and leaves flake.nix untouched" unchanged
-check "…reporting the current pin" line "ok — flake.nix vendorHash stamp already matches go.sum ($OLD)"
+check "…and leave flake.nix untouched" unchanged
+check "…reporting the current pin" line "ok — flake.nix vendorHash stamps already match go.sum and vendor/modules.txt ($OLD)"
+
+# ── the modules.txt stamp, written by the re-pin ────────────────────────────
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+imports modules vendored
+run_script; rc=$?
+check "a stale modules.txt stamp exits 0" [ "$rc" -eq 0 ]
+check "…with the hash, the refreshed stamp and nothing else changed" \
+  flake_is "$GOSUM_SHA" "  vendorHash = \"$NEW\";" "$(sha "$STUB_HOME/vendored")"
+check "…and reports the move" line "re-pinned — vendorHash $OLD -> $NEW; stamps written"
+check "…and --check passes afterwards" checks_clean
+check "…and leaves no temp file behind" no_temp
+
+fresh "$GOSUM_SHA"
+run_script; rc=$?
+check "a flake with the go.sum stamp alone is re-pinned, though go.sum matches" [ "$rc" -eq 0 ]
+check "…which adds the modules.txt stamp directly below the go.sum stamp" \
+  flake_is "$GOSUM_SHA" "  vendorHash = \"$NEW\";" "$MODULES_SHA"
+check "…and --check passes afterwards" checks_clean
+
+# the stamp is nix's modules.txt, so a machine without go writes it too
+fresh "$GOSUM_SHA"
+ln -s "$stub_dir/nix" "$stub_dir/bare/nix"
+run_bare; rc=$?
+rm "$stub_dir/bare/nix"
+check "a re-pin with no go on PATH exits 0" [ "$rc" -eq 0 ]
+check "…with both stamps" flake_is "$GOSUM_SHA" "  vendorHash = \"$NEW\";" "$MODULES_SHA"
+
+# a new file that git does not track yet: go reads it, nix does not
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+imports modules
+snapshot
+run_script; rc=$?
+check "nix vendoring other packages than go does is exit 1" [ "$rc" -eq 1 ]
+check "…with the way out last" last_errline "  nix sees only the files git tracks: git add the new Go files, then run this again"
+check "…flake.nix byte-identical" unchanged
+check "…and no temp file behind" no_temp
+
+fresh
+rm "$STUB_HOME/vendored"
+snapshot
+run_script; rc=$?
+check "a nix that vendors no modules.txt is exit 1" [ "$rc" -eq 1 ]
+check "…named" errline "nix vendored no modules.txt"
+check "…flake.nix byte-identical" unchanged
 
 # a stale stamp derives the hash and refreshes the stamp
 fresh "$STALE"
@@ -303,18 +460,18 @@ check "…probes with fakeHash and verifies with the derived hash (two builds)" 
 check "…pins the got: hash" hash_is "$NEW"
 check "…refreshes the stamp to go.sum's sha256" stamp_is "$GOSUM_SHA"
 check "…in place, adding none" [ "$(stamps)" -eq 1 ]
-check "…and reports the move" line "re-pinned — vendorHash $OLD -> $NEW; go.sum stamp refreshed"
+check "…and reports the move" line "re-pinned — vendorHash $OLD -> $NEW; stamps written"
 check "…with no fakeHash left behind" [ "$(grep -c fakeHash "$repo/flake.nix")" -eq 0 ]
 check "…and --check passes afterwards" checks_clean
 check "…and leaves no temp file behind" no_temp
 
-# --force re-derives even when the stamp matches
-fresh "$GOSUM_SHA"
+# --force re-derives even when the stamps match
+fresh "$GOSUM_SHA" "$MODULES_SHA"
 printf '%s' "$OLD" > "$STUB_HOME/got"
 run_script --force; rc=$?
-check "--force on a matching stamp exits 0" [ "$rc" -eq 0 ]
+check "--force on matching stamps exits 0" [ "$rc" -eq 0 ]
 check "…and probes" [ "$(nix_calls)" -eq 2 ]
-check "…reporting an unchanged hash" line "re-pinned — vendorHash unchanged ($OLD); go.sum stamp refreshed"
+check "…reporting an unchanged hash" line "re-pinned — vendorHash unchanged ($OLD); stamps written"
 
 # a fakeHash left behind by an interrupted hand ritual is recovered
 fresh "$STALE"
@@ -330,15 +487,17 @@ run_script; rc=$?
 check "no stamp exits 0" [ "$rc" -eq 0 ]
 check "…always probes" [ "$(nix_calls)" -eq 2 ]
 check "…pins the got: hash" hash_is "$NEW"
-check "…adds exactly one stamp line" [ "$(stamps)" -eq 1 ]
-check "…of go.sum's sha256, directly above the vendorHash line" above_pin "  # go.sum sha256: $GOSUM_SHA"
-check "…and says it added one" line "re-pinned — vendorHash $OLD -> $NEW; go.sum stamp added"
+check "…adds one go.sum stamp" [ "$(stamps)" -eq 1 ]
+check "…and one modules.txt stamp" [ "$(modstamps)" -eq 1 ]
+check "…directly above the vendorHash line" above_pin "  # go.sum sha256: $GOSUM_SHA
+  # vendor/modules.txt sha256: $MODULES_SHA"
 check "…and --check passes afterwards" checks_clean
 
 fresh
 flake "" "          vendorHash = \"$OLD\";"
 run_script; rc=$?
-check "the added stamp takes the vendorHash line's indent" above_pin "          # go.sum sha256: $GOSUM_SHA"
+check "the added stamps take the vendorHash line's indent" above_pin "          # go.sum sha256: $GOSUM_SHA
+          # vendor/modules.txt sha256: $MODULES_SHA"
 
 fresh
 flake "" "  vendorHash = \"$OLD\"; # pinned; see scripts/repin-vendorhash.sh"
@@ -348,7 +507,7 @@ check "a ';' in a comment after the pin is no part of it" grep -qxF "  vendorHas
 # ── every failure leaves flake.nix byte-identical ───────────────────────────
 fresh
 snapshot
-( cd "$repo" && PATH="/usr/bin:/bin" sh scripts/repin-vendorhash.sh >"$stub_dir/out" 2>"$stub_dir/err" ); rc=$?
+run_bare; rc=$?
 check "nix absent is exit 1" [ "$rc" -eq 1 ]
 check "…named" errline "nix is not on PATH"
 check "…flake.nix untouched" unchanged
@@ -485,6 +644,13 @@ calls_reach 1; kill -INT -- "-$loop"; wait "$loop"
 check "Ctrl-C during the probe stops a caller's loop (one nix call, not three)" [ "$(nix_calls)" -eq 1 ]
 check "…with flake.nix byte-identical" unchanged
 
+fresh "$GOSUM_SHA" "$STALE"
+: > "$STUB_HOME/hang-final"
+run_bg; calls_reach 2; kill -KILL "$pid"; wait "$pid"; rc=$?
+check "a KILL during the verifying build after a new import leaves the new pin" hash_is "$NEW"
+check "…under the old modules.txt stamp" modstamp_is "$STALE"
+check "…which --check rejects" not checks_clean
+
 fresh "$STALE"
 : > "$STUB_HOME/hang-final"
 run_bg; calls_reach 2; kill -KILL "$pid"; wait "$pid"; rc=$?
@@ -498,9 +664,9 @@ run_bg; calls_reach 2; kill -KILL "$pid"; wait "$pid"
 check "a KILL during the verifying build of a stamp-less flake leaves no stamp" [ "$(stamps)" -eq 0 ]
 check "…which --check rejects" not checks_clean
 
-# --force on a flake whose stamp already matches: only the fakeHash is left to
+# --force on a flake whose stamps already match: only the fakeHash is left to
 # reject
-fresh "$GOSUM_SHA"
+fresh "$GOSUM_SHA" "$MODULES_SHA"
 : > "$STUB_HOME/hang-probe"
 (cd "$repo" && PATH="$stub_dir:$PATH" TMPDIR="$stub_dir/tmp" exec sh scripts/repin-vendorhash.sh --force >"$stub_dir/out" 2>"$stub_dir/err") &
 pid=$!

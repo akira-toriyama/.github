@@ -783,7 +783,7 @@ jobs:
         run: bash tests/fleet-automerge.test.sh
 
   # RUN the canonical vendorHash re-pin ritual over a case table (the real
-  # fleet/repin-vendorhash.sh, stubbed nix). fleet-sync distributes it to every
+  # fleet/repin-vendorhash.sh, stubbed nix and go). fleet-sync distributes it to every
   # repo whose root has a flake.nix + go.sum, and fleet-repin runs it on each
   # dependabot gomod branch — so a break here ships to six repos' scripts/ AND
   # lands a broken flake.nix on a bump branch. The table's failure shapes are
@@ -795,7 +795,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Runs a script against a stubbed nix under mktemp; never pushes (zizmor artipacked). t-2nh8
+          # Runs a script against a stubbed nix and go under mktemp; never pushes (zizmor artipacked). t-2nh8
           persist-credentials: false
       - name: Table-test repin-vendorhash
         run: bash tests/repin-vendorhash.test.sh

@@ -112,15 +112,18 @@ jobs:
           go mod verify
 
       # A root flake.nix that pins a buildGoModule vendorHash goes stale whenever
-      # go.sum moves. fleet-automerge arms a dependabot gomod pull without waiting
-      # for fleet-repin's re-pin, so a required check is what holds the merge:
-      # glyph-livefire #128 and #142 merged with a stale pin because no required
-      # check there failed on one. This job is the place because
-      # `ci / test (ubuntu-latest)` is already required in every repo it guards.
-      # The stamp (`# go.sum sha256:` in flake.nix) is read and written only by
-      # the repo's scripts/repin-vendorhash.sh, a fleet-sync canonical; the
-      # vendorHash probe is fleet-repin's. Linux only: OS-independent.
-      - name: vendorHash stamp (flake.nix re-pinned for this go.sum)
+      # go.sum moves, and when the set of imported packages does. fleet-automerge
+      # arms a dependabot gomod pull without waiting for fleet-repin's re-pin, so
+      # a required check is what holds the merge: glyph-livefire #128 and #142
+      # merged with a stale pin because no required check there failed on one.
+      # This job is the place because `ci / test (ubuntu-latest)` is already
+      # required in every repo it guards.
+      # The stamps (`# go.sum sha256:` and `# vendor/modules.txt sha256:` in
+      # flake.nix) are read and written only by the repo's
+      # scripts/repin-vendorhash.sh, a fleet-sync canonical, which judges the
+      # second one with the go that setup-go installed above; the vendorHash
+      # probe is fleet-repin's. Linux only: OS-independent.
+      - name: vendorHash stamps (flake.nix re-pinned for this go.sum and these imports)
         if: runner.os == 'Linux'
         run: |
           if [ ! -f flake.nix ] || [ ! -f go.sum ] || ! grep -Eq '^[[:space:]]*vendorHash = ' flake.nix; then
@@ -128,11 +131,11 @@ jobs:
             exit 0
           fi
           if [ ! -f scripts/repin-vendorhash.sh ]; then
-            echo "::warning::flake.nix pins a vendorHash, but scripts/repin-vendorhash.sh is absent, so the go.sum stamp went unchecked. fleet-sync ships the script to every repo with a root flake.nix and go.sum."
+            echo "::warning::flake.nix pins a vendorHash, but scripts/repin-vendorhash.sh is absent, so its stamps went unchecked. fleet-sync ships the script to every repo with a root flake.nix and go.sum."
             exit 0
           fi
           sh scripts/repin-vendorhash.sh --check || {
-            echo "::error::flake.nix's vendorHash is not stamped as re-pinned for this go.sum (the log says why). Re-pin with sh scripts/repin-vendorhash.sh, which needs nix; fleet-repin does it on dependabot's gomod pulls."
+            echo "::error::flake.nix's vendorHash is not shown to be re-pinned for this go.sum and these imports (the log says why). Re-pin with sh scripts/repin-vendorhash.sh, which needs nix; fleet-repin does it on dependabot's gomod pulls."
             exit 1
           }
 
