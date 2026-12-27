@@ -775,6 +775,16 @@ else
   fail "the token flip, CodeQL's go and immutable releases follow the keys of repos.toml"
 fi
 
+# Each opt-in asks for its own key: here no two of them reach the same repos.
+tables 'marked skip-token-flip = "why"' 'plain codeql-go = true'
+run_script WITH_TOKEN_FLIP=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
+if [ "$(grep -oE "skip.*carries|'go'.*|would: imm.*" <<<"$OUT")" = "skip(token-flip): marked carries
+'go' to configured set [\"actions\"] in plain" ]; then
+  pass "each opt-in asks for its own key"
+else
+  fail "each opt-in asks for its own key"
+fi
+
 # A repo that repos.toml leaves out whole is not read, and it is no canary either.
 STUB_HOME="$stub_dir/fleet-out"; mkdir -p "$STUB_HOME"
 printf 'fresh\tPUBLIC\nout\tPUBLIC\n' >"$STUB_HOME/repos"
