@@ -427,6 +427,8 @@ jobs:
               # branch fleet-sync/.vale, which git refuses as a ref.
               destbase="$(basename "$dest")"; destbase="${destbase#.}"
               branch="fleet-sync/${destbase%.*}"
+              # Any failed read counts as "no branch" here and in the prune below:
+              # GitHub refuses to create one that exists, and that is counted.
               if ! gh api "repos/$full/git/ref/heads/$branch" >/dev/null 2>/dev/null; then
                 bsha="$(gh api "repos/$full/git/ref/heads/$db" --jq .object.sha)" \
                   || { echo "::warning::fleet: cannot read $db tip for $label; skipping $dest"; failed=$((failed + 1)); continue; }
@@ -483,7 +485,13 @@ jobs:
 
             # 2) prune retired paths — delete what a rename left behind.
             for dead in $PRUNE; do
-              dead_json="$(gh api "repos/$full/contents/$dead" 2>/dev/null)" || continue # already clean
+              # Only a 404 means the repo is clean already.
+              dead_err="$RUNNER_TEMP/dead-read.err"
+              if ! dead_json="$(gh api "repos/$full/contents/$dead" 2>"$dead_err")"; then
+                grep -q 'HTTP 404' "$dead_err" && continue
+                echo "::warning::fleet: cannot read $dead on $label (not pruning it this run): $(unless_private "$label" "$(cat "$dead_err")")"
+                failed=$((failed + 1)); continue
+              fi
               # NEVER prune a reusable DEFINITION. glyph keeps its reusables at the
               # same kind of path a caller occupies everywhere else, and this list
               # exists precisely BECAUSE a caller once landed on one — pruning must
@@ -501,7 +509,7 @@ jobs:
                 continue
               elif [ "$reusable_rc" -ne 1 ]; then
                 echo "::warning::fleet: could not read $label $dead to tell a caller from a reusable — not pruning it this run"
-                continue
+                failed=$((failed + 1)); continue
               fi
               echo "needs-prune: $label $dead"
               queued=$((queued + 1))
@@ -539,13 +547,16 @@ jobs:
               fi
               # Only delete on the branch if it is still there (a re-run must not fail
               # on an already-pruned branch).
-              if bjson="$(gh api "repos/$full/contents/$dead?ref=$branch" 2>/dev/null)"; then
+              if bjson="$(gh api "repos/$full/contents/$dead?ref=$branch" 2>"$dead_err")"; then
                 gh api -X DELETE "repos/$full/contents/$dead" \
                   -f "message=$dmsg" \
                   -f "author[name]=hub-fleet-sync[bot]" \
                   -f "author[email]=348354577+hub-fleet-sync[bot]@users.noreply.github.com" \
                   -f "sha=$(printf '%s' "$bjson" | jq -r '.sha')" -f "branch=$branch" >/dev/null \
                   || { echo "::warning::fleet: cannot delete $dead on $label@$branch; skipping"; failed=$((failed + 1)); continue; }
+              elif ! grep -q 'HTTP 404' "$dead_err"; then
+                echo "::warning::fleet: cannot read $dead on $label@$branch; skipping: $(unless_private "$label" "$(cat "$dead_err")")"
+                failed=$((failed + 1)); continue
               fi
               if pr_err="$(gh pr create --repo "$full" --base "$db" --head "$branch" \
                    --title ":fire:(fleet)= drop retired $dead" \
@@ -567,10 +578,19 @@ jobs:
             #    protected default branch) is not yet on the default branch, so its
             #    secret waits for the next run after that PR merges. This only gates
             #    NEW fan-out; it does not prune an already-set secret.
+            #    Only a 404 means there is no stub. Any other read error is
+            #    counted: the read-back cannot see a secret, so a repo left with
+            #    the old value of a replaced PAT shows nowhere else.
+            lane_err="$RUNNER_TEMP/lane-read.err"
             if [ -z "${WRITE_PAT:-}" ]; then
               echo "::warning::PROJECTS_WRITE_PAT not set on .github; skipping secret fan-out for $label"
-            elif ! gh api "repos/$full/contents/.github/workflows/task-lane.yml" >/dev/null 2>/dev/null; then
-              echo "skip-secret(no task-lane stub on default branch): $label"
+            elif ! gh api "repos/$full/contents/.github/workflows/task-lane.yml" >/dev/null 2>"$lane_err"; then
+              if grep -q 'HTTP 404' "$lane_err"; then
+                echo "skip-secret(no task-lane stub on default branch): $label"
+              else
+                echo "::warning::fleet: cannot read task-lane.yml on $label (PROJECTS_WRITE_PAT not set this run): $(unless_private "$label" "$(cat "$lane_err")")"
+                failed=$((failed + 1))
+              fi
             elif [ "$DRY" = "true" ]; then
               echo "would-set-secrets: $label (PROJECTS_WRITE_PAT)"
             else
@@ -598,14 +618,14 @@ jobs:
             #    fan-out and never prunes an already-set secret — the stale
             #    HOMEBREW_TAP_TOKEN copies the retired PAT arm left behind
             #    (t-6bhz) can only be removed by hand.
-            tap_consumer=false
+            tap_consumer=false tap_unread=""
             if [ -n "${TAP_KEY:-}" ]; then
               for wf in release.yml update-tap.yml goreleaser.yml; do
                 # Fetch and match SEPARATELY: a transient API failure must not
                 # be misread as "not a consumer" — the second dry-run silently
                 # skipped furrow exactly that way. 404 = file absent (normal);
-                # anything else is warned so a skipped repo is findable in the
-                # log (the daily idempotent rerun heals it).
+                # anything else is counted below, for the reason given in (3),
+                # unless another of the three files settles the answer.
                 gate_err="$RUNNER_TEMP/tap-gate.err"
                 if content="$(gh api "repos/$full/contents/.github/workflows/$wf" --jq '.content' 2>"$gate_err")"; then
                   consumer_rc=0
@@ -614,15 +634,18 @@ jobs:
                     tap_consumer=true
                     break
                   elif [ "$consumer_rc" -ne 1 ]; then
-                    echo "::warning::fleet: tap-gate could not decode $label $wf (treated as non-consumer this run)"
+                    tap_unread="$wf does not decode"
                   fi
                 elif ! grep -q 'HTTP 404' "$gate_err"; then
-                  echo "::warning::fleet: tap-gate read failed for $label $wf (treated as non-consumer this run): $(unless_private "$label" "$(cat "$gate_err")")"
+                  tap_unread="$wf: $(unless_private "$label" "$(cat "$gate_err")")"
                 fi
               done
             fi
             if [ -z "${TAP_KEY:-}" ]; then
               echo "::warning::HOMEBREW_TAP_DEPLOY_KEY not set on .github; skipping its fan-out for $label"
+            elif [ "$tap_consumer" != "true" ] && [ -n "$tap_unread" ]; then
+              echo "::warning::fleet: cannot tell whether $label uses HOMEBREW_TAP_DEPLOY_KEY (not set this run): $tap_unread"
+              failed=$((failed + 1))
             elif [ "$tap_consumer" != "true" ]; then
               echo "skip-tap-secret(no HOMEBREW_TAP_DEPLOY_KEY consumer in release-channel workflows): $label"
             elif [ "$DRY" = "true" ]; then
@@ -761,6 +784,50 @@ jobs:
             esac
           }
 
+          # main_again <src> <dest>: read the default branch a second time, tree
+          # and file, into $main_rc.
+          main_again() {
+            read_tree
+            main_rc=0; on_main "$1" "$2" || main_rc=$?
+            [ "$main_rc" -ne 0 ] || echo "ok(second read): $label $2"
+          }
+
+          # pr_open, pr_carries and pr_drops ask about the pull request that
+          # <branch> of $full may have, and answer alike. 0: yes. 3: no. 2: it
+          # cannot be told, and $pr_why says why, in words the public log may
+          # show.
+          pr_unread() { pr_why="$(unless_private "$label" "$(cat "$err")")"; return 2; }
+          # pr_open <branch>: whether one is open.
+          pr_open() {
+            local number
+            number="$(gh pr list --repo "$full" --head "$1" --state open --json number --jq '.[0].number // empty' 2>"$err")" \
+              || { pr_unread; return; }
+            [ -n "$number" ] || return 3
+          }
+          # pr_carries <src> <dest> <branch>: whether an open one has the
+          # canonical, its bytes and its mode.
+          pr_carries() {
+            local got tip rc=0 tree="$RUNNER_TEMP/readback-branch-tree.json"
+            if ! got="$(gh api "repos/$full/contents/$2?ref=$3" 2>"$err")" \
+              || ! tip="$(gh api "repos/$full/git/ref/heads/$3" --jq .object.sha 2>"$err")" \
+              || ! gh api "repos/$full/git/trees/$tip?recursive=1" > "$tree" 2>"$err"; then
+              grep -q 'HTTP 404' "$err" && return 3
+              pr_unread; return
+            fi
+            printf '%s' "$got" | bash scripts/fleet-file-mode.sh holds "$1" "$tree" "$2" >/dev/null || rc=$?
+            case "$rc" in
+              0) pr_open "$3" ;;
+              3) return 3 ;;
+              *) pr_why="its bytes or its mode on $3 cannot be told from the answer"; return 2 ;;
+            esac
+          }
+          # pr_drops <dest> <branch>: whether an open one deletes the file.
+          pr_drops() {
+            if gh api "repos/$full/contents/$1?ref=$2" >/dev/null 2>"$err"; then return 3; fi
+            grep -q 'HTTP 404' "$err" || { pr_unread; return; }
+            pr_open "$2"
+          }
+
           for line in "${REPOS[@]}"; do
             repo="${line%%$'\t'*}"
             # Neither was written to. The sync step names an unlisted repo and is red.
@@ -806,40 +873,42 @@ jobs:
               done
               [ "$owed" = true ] || continue
               main_rc=0; on_main "$src" "$dest" || main_rc=$?
-              [ "$main_rc" -ne 3 ] || echo "read-back: $label $dest — $why"
+              # A PR of this file can merge after the tree was read and before the
+              # file was. The canonical is then on the default branch by now.
+              [ "$main_rc" -ne 1 ] || main_again "$src" "$dest"
               # Missing or different on the default branch, in bytes or in mode:
               # acceptable ONLY as an open PR whose branch carries the canonical
               # bytes at the canonical mode.
-              destbase="$(basename "$dest")"; destbase="${destbase#.}"
-              branch="fleet-sync/${destbase%.*}"
-              branch_tree="$RUNNER_TEMP/readback-branch-tree.json"
-              if [ "$main_rc" -eq 3 ] \
-                 && bjson="$(gh api "repos/$full/contents/$dest?ref=$branch" 2>/dev/null)" \
-                 && btip="$(gh api "repos/$full/git/ref/heads/$branch" --jq .object.sha 2>/dev/null)" \
-                 && gh api "repos/$full/git/trees/$btip?recursive=1" > "$branch_tree" 2>/dev/null \
-                 && printf '%s' "$bjson" | bash scripts/fleet-file-mode.sh holds "$src" "$branch_tree" "$dest" >/dev/null 2>&1 \
-                 && [ -n "$(gh pr list --repo "$full" --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
-                echo "pending(pr-open): $label $dest"
-                record "$full" "$dest" "pending-pr"
-                pending=$((pending + 1)); continue
-              fi
-              # That PR can merge while this step reads: after the default branch
-              # was read and before the open PRs were (run 52061899693), or after
-              # the tree was read and before the file was. The canonical is then on
-              # the default branch by now, so read both again before the verdict.
-              if [ "$main_rc" -eq 3 ] || [ "$main_rc" -eq 1 ]; then
-                read_tree
-                main_rc=0; on_main "$src" "$dest" || main_rc=$?
-                [ "$main_rc" -ne 0 ] || echo "ok(second read): $label $dest"
+              pr_rc=0
+              if [ "$main_rc" -eq 3 ]; then
+                echo "read-back: $label $dest — $why"
+                destbase="$(basename "$dest")"; destbase="${destbase#.}"
+                pr_carries "$src" "$dest" "fleet-sync/${destbase%.*}" || pr_rc=$?
+                if [ "$pr_rc" -eq 0 ]; then
+                  echo "pending(pr-open): $label $dest"
+                  record "$full" "$dest" "pending-pr"
+                  pending=$((pending + 1)); continue
+                fi
+                # That PR can also merge after the default branch was read and
+                # before the open PRs were (run 52061899693).
+                main_again "$src" "$dest"
               fi
               case "$main_rc" in
                 0)
                   record "$full" "$dest" "ok"
                   ok=$((ok + 1)) ;;
                 3)
-                  echo "::error::read-back: $label $dest is STALE after an apply run — the write did not land and no open PR carries it"
-                  record "$full" "$dest" "stale"
-                  stale=$((stale + 1)) ;;
+                  # `stale` says that no open PR carries the file, so a PR that
+                  # cannot be read leaves the file unreadable, not stale.
+                  if [ "$pr_rc" -eq 3 ]; then
+                    echo "::error::read-back: $label $dest is STALE after an apply run — the write did not land and no open PR carries it"
+                    record "$full" "$dest" "stale"
+                    stale=$((stale + 1))
+                  else
+                    echo "::error::read-back: $label $dest is not on the default branch, and whether an open PR carries it cannot be told: $pr_why"
+                    record "$full" "$dest" "unreadable"
+                    unreadable=$((unreadable + 1))
+                  fi ;;
                 *)
                   echo "::error::read-back: cannot read $label $dest — cannot confirm it was distributed: $why"
                   record "$full" "$dest" "unreadable"
@@ -862,18 +931,27 @@ jobs:
                   unreadable=$((unreadable + 1)); continue
                 fi
                 deadbase="$(basename "$dead")"
-                branch="fleet-sync/prune-${deadbase%.*}"
-                if ! gh api "repos/$full/contents/$dead?ref=$branch" >/dev/null 2>&1 \
-                   && [ -n "$(gh pr list --repo "$full" --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
+                pr_rc=0; pr_drops "$dead" "fleet-sync/prune-${deadbase%.*}" || pr_rc=$?
+                if [ "$pr_rc" -eq 0 ]; then
                   echo "pending(prune-pr-open): $label $dead"
                   record "$full" "$dead" "prune-pending-pr"
                   pending=$((pending + 1)); continue
                 fi
                 # Read again, for the reason given for a synced file above.
-                if ! gh api "repos/$full/contents/$dead" >/dev/null 2>"$err" && grep -q 'HTTP 404' "$err"; then
-                  echo "prune-clean(second read): $label $dead"
-                  record "$full" "$dead" "prune-clean"
-                  ok=$((ok + 1)); continue
+                if ! gh api "repos/$full/contents/$dead" >/dev/null 2>"$err"; then
+                  if grep -q 'HTTP 404' "$err"; then
+                    echo "prune-clean(second read): $label $dead"
+                    record "$full" "$dead" "prune-clean"
+                    ok=$((ok + 1)); continue
+                  fi
+                  echo "::error::read-back: cannot read $label $dead again: $(unless_private "$label" "$(cat "$err")")"
+                  record "$full" "$dead" "prune-unreadable"
+                  unreadable=$((unreadable + 1)); continue
+                fi
+                if [ "$pr_rc" -ne 3 ]; then
+                  echo "::error::read-back: $label still carries retired $dead, and whether an open PR deletes it cannot be told: $pr_why"
+                  record "$full" "$dead" "prune-unreadable"
+                  unreadable=$((unreadable + 1)); continue
                 fi
                 echo "::error::read-back: $label still carries retired $dead after an apply run"
                 record "$full" "$dead" "prune-stale"
