@@ -181,6 +181,20 @@ required_by_rulesets() {
     '.[] | select(.type == "required_status_checks").parameters.required_status_checks[].context'
 }
 
+# pushed_checks — the names of the check-runs that a push put on $full's HEAD, one
+# per line; exit 1 = unreadable. A check-run does not name the event behind it: the
+# workflow run with the same check suite does. One page holds every run, because a
+# push starts a workflow once. The check-runs are read page by page: a HEAD with
+# matrix jobs and re-runs can carry more than one page of them.
+pushed_checks() {
+  local sha suites
+  sha=$(get_field "repos/$full/commits/HEAD" '.sha') || return 1
+  suites=$(get_field "repos/$full/actions/runs?head_sha=$sha&event=push&per_page=100" \
+    '[.workflow_runs[].check_suite_id]') || return 1
+  gh api --paginate "repos/$full/commits/$sha/check-runs?per_page=100" \
+    --jq "$suites as \$push | .check_runs[] | select(.check_suite.id | IN(\$push[])).name" 2>/dev/null
+}
+
 # Read the repo list WITHOUT `mapfile`: this script is run by hand, from the dev
 # machine, and macOS ships bash 3.2 where mapfile does not exist. It used to abort
 # with "mapfile: command not found" followed by "REPOS: unbound variable" — on the
@@ -444,13 +458,17 @@ for line in "${REPOS[@]}"; do
   #    PLUS the contexts the fleet's own callers produce — `build` (the swift
   #    family's build.yml), `bite / bite` (the go-bite / swift-bite callers,
   #    job id `bite`) and `swift-latest / swift-latest` (fleet/swift-latest.yml,
-  #    t-dmjp) — but only where a check-run of that name exists on the default
+  #    t-dmjp) — but only where a push put a check-run of that name on the default
   #    branch HEAD (t-jvdr, t-a3s1). The first two were hand-added per repo, so
   #    every new repo opened the same hole: red bite/build PRs that were still
   #    mergeable. The probe is ground truth, not file inference: a required
   #    context that no run produces wedges every PR invisibly (the t-c51t shape),
   #    so we require only what the repo demonstrably runs — a build.yml whose job
-  #    never fired on main is exactly the case to skip.
+  #    never fired on main is exactly the case to skip. The callers run on a push
+  #    and on a pull request alike, so a push's check-run stands for the pull
+  #    request's. One that was dispatched by hand, or came from a schedule, says
+  #    nothing about pull requests: glyph-livefire's `build` is a job of its
+  #    dispatch-only e2e-v2.yml, and no pull request there gets one (t-800x).
   #    For already-protected repos we PATCH only the status-check contexts
   #    (preserving enforce_admins / force-push / strict / reviews — a full PUT
   #    would reset allow_force_pushes etc.). For unprotected repos we PUT a fresh
@@ -478,16 +496,14 @@ for line in "${REPOS[@]}"; do
       probed='build
 bite / bite
 swift-latest / swift-latest'
-      # Every page: a HEAD with matrix jobs and re-runs can carry more than the
-      # 30 check-runs of a single page.
-      if cr=$(gh api --paginate "repos/$full/commits/HEAD/check-runs" --jq '.check_runs[].name' 2>/dev/null); then
+      if cr=$(pushed_checks); then
         while IFS= read -r p; do
           if grep -qxF "$p" <<<"$cr"; then
             wants=$(printf '%s\n%s' "$p" "$wants")
           fi
         done <<<"$probed"
       else
-        echo "    warn: cannot read check-runs on $label@HEAD — 'build', 'bite / bite' and 'swift-latest / swift-latest' not considered this run (the next run heals)"
+        echo "    warn: cannot read the check-runs that a push put on $label@HEAD — 'build', 'bite / bite' and 'swift-latest / swift-latest' not considered this run (the next run heals)"
       fi
       # A check of $pr_checks is required where the default branch carries the
       # fleet's caller for it. These checks run on pull requests alone, so HEAD

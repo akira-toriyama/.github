@@ -93,13 +93,18 @@ Opt-in (need per-repo judgement, hence flags):
   cleared. A repo to hold back carries `skip-token-flip`.
 - `WITH_PROTECTION=1` — make `lint / lint` a required check (admin bypass:
   `enforce_admins:false`), **plus `build`, `bite / bite` and
-  `swift-latest / swift-latest` where the default branch HEAD carries a
-  check-run of that name** (t-jvdr, t-a3s1, t-dmjp). The probe is
+  `swift-latest / swift-latest` where a push put a check-run of that name on
+  the default branch HEAD** (t-jvdr, t-a3s1, t-dmjp). The probe is
   ground truth, not file inference: a required context that no run produces
   wedges every PR invisibly (the t-c51t shape), so the script requires only what
   the repo demonstrably runs — the swift family's hand-added `build` and the
   go-bite / swift-bite callers' hand-added `bite / bite` are now distributed,
   and a new repo gets each on the first run after it first lands on main. A
+  check-run from a workflow run that was dispatched by hand or started by a
+  schedule does not count, because no pull request gets it. The `build` on the
+  HEAD of `glyph-livefire` is one: it is a job of `e2e-v2.yml`, which only a
+  dispatch starts, and the last three pull requests there have no `build`
+  (measured 2026-12-27, t-800x). A
   transient probe failure warns and requires `lint` alone that run (never a
   silent "no build"); the next run heals. **`review-gate / gate` and
   `repo-policy / repo-policy` are each required where the default branch
