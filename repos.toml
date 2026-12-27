@@ -16,8 +16,8 @@
 #                    is public, so never write the name: not in a comment, and
 #                    not in a reason. The command below says which one an id is.
 #
-# TO ADD A REPOSITORY, add its table. For a worked example or a template, do it
-# before the first push. TO RETIRE ONE, take its table out.
+# TO ADD A REPOSITORY, add its table. One that fleet-sync must leave alone gets it
+# before its first push. TO RETIRE ONE, take its table out.
 #
 # WHAT A TABLE HOLDS: only what differs from the default. To leave a repository
 # out of something, write the reason as the value. There is no way to leave it
@@ -131,6 +131,8 @@ codeql-go = true
 [repos.ridge]
 
 [repos.sill]
+
+[repos.swift-template]
 
 [repos.swift-toml-edit]
 
