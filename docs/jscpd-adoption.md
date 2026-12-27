@@ -31,7 +31,7 @@ The version and the ignore list there change together with this page.
 - **`--similarity=0.8`** reports two functions with the same structure as a
   `similar` clone. `--min-tokens` does not limit these pairs: the limit is
   `--min-nodes`, 20 syntax-tree nodes by default. The 17 pairs in `quern` at
-  `a0375df` have 22 to 66 tokens. Test files are left out.
+  `a0375df` have 22 to 66 tokens. Test files, shell and Nix are left out.
 - **`--fail-on-empty`** exits 1 when jscpd analyses no file. Without it, such
   a scan prints a warning and exits 0.
 - **The merge base, not `origin/main`.** When `origin/main` has removed a copy
@@ -82,7 +82,9 @@ Measured with jscpd 5.4.4 on 2026-12-27 (t-cj3q):
 
 Two reasons from August 2026 do not hold for 5.4.4. Version 5.0.15 had no
 baseline, and it exited 0 for a path that does not exist. 5.4.4 has
-`--baseline-from-ref`, and exits 1 for such a path.
+`--baseline-from-ref`, and exits 1 for such a path. One still
+holds: jscpd only warns about a misspelled key in a config file, and exits 0. A
+gate would pass its settings as flags, because an unknown flag exits 2.
 
 ## What would reverse this
 
