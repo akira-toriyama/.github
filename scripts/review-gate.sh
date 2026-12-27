@@ -116,7 +116,10 @@
 #   reviewed       THRESHOLD lines or fewer changed since the review       PASS
 # The last two FAILs remove LABEL from the pull request: the review that it
 # marked does not cover the pull request any more, and adding LABEL again
-# after the next review is then the one step that passes the gate.
+# after the next review is then the one step that passes the gate. Until then
+# the verdict is `review-needed`, and its reason still counts the lines changed
+# since the review that ended (THE RECORD): the next reviewer reads those, and
+# not the whole pull request again.
 # `no-record` leaves LABEL on. The run that the label started can be waiting
 # behind the run that fails, and it records the review only when it finds the
 # label (THE PULL REQUEST AS IT IS NOW). Where no such run is waiting, taking
@@ -147,7 +150,15 @@
 #   <!-- review-gate reviewed-at=<sha> base=<branch> merge-base=<sha> -->
 # Every later run reads it back from there, and writes it again as it read
 # it. Only a comment that github-actions[bot] wrote is read. A pull request
-# without LABEL has no reviewed commit, so the line is rewritten without one.
+# without LABEL has no reviewed commit, so the line is rewritten without one:
+# whoever took LABEL off withdrew the review.
+# A FAIL that takes LABEL off itself ends the review and does not withdraw it.
+# It writes the record under another key, and the runs after it keep it there
+# until the next label:
+#   <!-- review-gate last-reviewed-at=<sha> base=<branch> merge-base=<sha> -->
+# That record is read for the reason that a FAIL gives, and never for a
+# verdict: with LABEL back on the pull request and no run of its `labeled`
+# event yet, the verdict is `no-record`.
 # The same comment carries what to do, in Japanese: it is an instruction to
 # the agent that merges, and this fleet writes those in Japanese.
 # A record that holds the commit alone is one that the gate wrote before it
@@ -324,24 +335,23 @@ found="$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
   || die "cannot read the comments of $REPO#$PR — nothing was judged and nothing was written; re-run the job"
 found="$(printf '%s\n' "$found" | tail -n 1)"
 cid="${found%% *}"
-record_shape='^[0-9]+ <!-- review-gate reviewed-at=([0-9a-f]{40})( base=([^ ]+) merge-base=([0-9a-f]{40}))? -->'
+record_shape='^[0-9]+ <!-- review-gate (reviewed-at|last-reviewed-at)=([0-9a-f]{40})( base=([^ ]+) merge-base=([0-9a-f]{40}))? -->'
 
 # What the review saw: the commit, the base branch of the pull request then,
-# and the merge base of the two (THE RECORD).
-reviewed="" reviewed_base="" reviewed_from=""
-if [ "$labelled" = "true" ]; then
-  if [ "$ACTION" = "labeled" ] && [ "${EVENT_LABEL:-}" = "$LABEL" ]; then
-    # The base branch of the event: the label was put on while that branch
-    # was the base. The pull request has another one once its base branch has
-    # changed, and this one can be deleted by then.
-    reviewed="$HEAD_SHA" reviewed_base="$BASE_REF"
-    reviewed_from="$(merge_base "origin/$BASE_REF" "$HEAD_SHA" 2>/dev/null)" \
-      || die "origin/$BASE_REF, the base branch when the label was added, is not in the checkout at $dir — nothing was judged and nothing was written; take the label off and add it again"
-  elif [[ "$found" =~ $record_shape ]]; then
-    reviewed="${BASH_REMATCH[1]}" reviewed_base="${BASH_REMATCH[3]}" reviewed_from="${BASH_REMATCH[4]}"
-    if [ -z "$reviewed_base" ] && [ -n "${BASE_WAS:-}" ] && [ "$BASE_WAS" != "$base_branch" ]; then
-      reviewed_base="$BASE_WAS" reviewed_from="$reviewed"
-    fi
+# and the merge base of the two. $key is the record's key: `reviewed-at` for a
+# review that counts, `last-reviewed-at` for one that a FAIL ended (THE RECORD).
+reviewed="" reviewed_base="" reviewed_from="" key=""
+if [ "$labelled" = "true" ] && [ "$ACTION" = "labeled" ] && [ "${EVENT_LABEL:-}" = "$LABEL" ]; then
+  # The base branch of the event: the label was put on while that branch was
+  # the base. The pull request has another one once its base branch has
+  # changed, and this one can be deleted by then.
+  key=reviewed-at reviewed="$HEAD_SHA" reviewed_base="$BASE_REF"
+  reviewed_from="$(merge_base "origin/$BASE_REF" "$HEAD_SHA" 2>/dev/null)" \
+    || die "origin/$BASE_REF, the base branch when the label was added, is not in the checkout at $dir — nothing was judged and nothing was written; take the label off and add it again"
+elif [[ "$found" =~ $record_shape ]] && { [ "$labelled" = "true" ] || [ "${BASH_REMATCH[1]}" = "last-reviewed-at" ]; }; then
+  key="${BASH_REMATCH[1]}" reviewed="${BASH_REMATCH[2]}" reviewed_base="${BASH_REMATCH[4]}" reviewed_from="${BASH_REMATCH[5]}"
+  if [ -z "$reviewed_base" ] && [ -n "${BASE_WAS:-}" ] && [ "$BASE_WAS" != "$base_branch" ]; then
+    reviewed_base="$BASE_WAS" reviewed_from="$reviewed"
   fi
 fi
 
@@ -350,18 +360,14 @@ if [ "$labelled" != "true" ] && [ "$ACTION" = "labeled" ] && [ "${EVENT_LABEL:-}
   echo "review-gate: this run's event put the label on ${HEAD_SHA:0:7}, and the pull request does not have the label now — no review is recorded"
 fi
 
-# $was is the base branch that the review saw, when the pull request has
-# another one now.
+reviewed_is_here() { git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; }
+
+# count_since — sets $since, the lines changed since the reviewed commit, and
+# $was, the base branch that the review saw when the pull request has another
+# one now
 since="" was=""
-if [ "$whole" -le "$limit" ]; then
-  verdict=small
-elif [ "$labelled" != "true" ]; then
-  verdict=review-needed
-elif [ -z "$reviewed" ]; then
-  verdict=no-record
-elif ! git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null; then
-  verdict="reviewed-commit-gone"
-else
+count_since() {
+  local from
   if [ -n "$reviewed_base" ] && [ "$reviewed_base" != "$base_branch" ]; then
     was="$reviewed_base" from="$reviewed_from"
     echo "review-gate: the review at ${reviewed:0:7} saw the pull request against $was, from ${from:0:7}, and the base branch is now $base_branch"
@@ -373,6 +379,21 @@ else
   since=$((paired > apart ? paired : apart))
   since=$((since < split ? since : split))
   echo "review-gate: reviewed at ${reviewed:0:7}; $since lines changed since ($paired with every rename paired, $apart with the contradicted ones taken apart, $split with none paired)"
+}
+
+if [ "$whole" -le "$limit" ]; then
+  verdict=small
+elif [ "$labelled" != "true" ]; then
+  verdict=review-needed
+  # For the reason alone: no count passes a pull request without LABEL. When
+  # the commit is gone there is no count, and the whole diff is to be read.
+  if [ -n "$reviewed" ] && reviewed_is_here; then count_since; fi
+elif [ "$key" != "reviewed-at" ]; then
+  verdict=no-record
+elif ! reviewed_is_here; then
+  verdict="reviewed-commit-gone"
+else
+  count_since
   if [ "$since" -le "$limit" ]; then verdict=reviewed; else verdict=re-review; fi
 fi
 
@@ -386,6 +407,7 @@ relabel="gh pr edit $PR --repo $REPO --remove-label $(printf '%q' "$LABEL") && $
 removed="label \`$LABEL\` は外した。"
 case "$verdict" in
   reviewed-commit-gone | re-review)
+    key=last-reviewed-at
     if ! gh api -X DELETE "repos/$REPO/issues/$PR/labels/$(jq -rn --arg l "$LABEL" '$l | @uri')" >/dev/null; then
       echo "::warning title=review-gate::could not remove the label \"$LABEL\" from $REPO#$PR — remove it by hand before adding it again"
       removed="label \`$LABEL\` を外せなかった。外してから付け直すこと。"
@@ -410,18 +432,35 @@ merge の前に、次のとおりにする。
 EOF
 }
 
-# A PASS on a pull request that has a reviewed commit writes the record again.
-marker="<!-- review-gate -->"
-record="<!-- review-gate reviewed-at=$reviewed${reviewed_base:+ base=$reviewed_base merge-base=$reviewed_from} -->"
+marker="<!-- review-gate${reviewed:+ $key=$reviewed}${reviewed_base:+ base=$reviewed_base merge-base=$reviewed_from} -->"
+
+# What a FAIL says of the lines changed since a review, in the reason and in
+# the comment, and what the next reviewer reads. `git diff <reviewed> <head>`
+# does not hold the lines that a new base branch brought in, so the reviewer
+# then reads the whole diff.
+if [ -z "$was" ]; then
+  changed="$since lines changed since the review at ${reviewed:0:7}"
+  who_reads="an agent other than their author reviews them"
+  changed_ja="review（\`${reviewed:0:7}\` の時点）の後に変わった行が **$since 行**"
+  merge_first=""
+  unread="review の後の差分（\`git diff ${reviewed:0:7} ${HEAD_SHA:0:7}\`）"
+else
+  changed="$since lines changed since the review at ${reviewed:0:7}, with the base branch changed from $was to $base_branch"
+  who_reads="an agent other than the author reviews the diff"
+  changed_ja="review（\`${reviewed:0:7}\` の時点）の後に、base が \`$was\` から \`$base_branch\` に替わった。review が見た差分と今の差分とで違う行が **$since 行**"
+  merge_first="\`$was\` の変更がすでに \`$base_branch\` に入っているなら、先に \`$base_branch\` を merge する。その変更の行は、この pull request の差分から消える。
+
+"
+  unread="この pull request の今の差分"
+fi
+
 case "$verdict" in
   small)
-    [ -z "$reviewed" ] || marker="$record"
     reason="$whole changed lines, threshold $limit: no review is needed"
     body="### review-gate: review は要らない
 
 この pull request の変更は $whole 行（追加と削除の合計）で、閾値の $limit 行以下。" ;;
   reviewed)
-    marker="$record"
     if [ -z "$was" ]; then
       reason="reviewed at ${reviewed:0:7}, and $since lines changed since (threshold $limit)"
       body="### review-gate: review 済み
@@ -434,12 +473,23 @@ case "$verdict" in
 \`${reviewed:0:7}\` の時点で review 済み（label \`$LABEL\`）。その後に、base が \`$was\` から \`$base_branch\` に替わった。review が見た差分と今の差分とで違う行は $since 行で、閾値の $limit 行以下。追加の review は要らない。"
     fi ;;
   review-needed)
-    reason="$whole changed lines exceed the threshold $limit and the label \"$LABEL\" is absent — an agent other than the author reviews the diff, then runs: $add_label"
+    reason="$whole changed lines exceed the threshold $limit and the label \"$LABEL\" is absent"
     body="### review-gate: review が要る
 
-この pull request の変更は **$whole 行**（追加と削除の合計）で、閾値の $limit 行を超えている。review の印（label \`$LABEL\`）が無いので、この check は赤になっている。
+この pull request の変更は **$whole 行**（追加と削除の合計）で、閾値の $limit 行を超えている。review の印（label \`$LABEL\`）が無いので、この check は赤になっている。"
+    if [ -z "$since" ]; then
+      reason="$reason — an agent other than the author reviews the diff, then runs: $add_label"
+      body="$body
 
-$(steps "この pull request の差分")" ;;
+$(steps "この pull request の差分")"
+    else
+      reason="$reason; $changed — $who_reads, then runs: $add_label"
+      body="$body
+
+最後の ${changed_ja}ある。
+
+$merge_first$(steps "$unread")"
+    fi ;;
   no-record)
     reason="the label \"$LABEL\" is on the pull request, and no record says which commit it was put on — the run that the label started writes the record and re-runs this one; when every run of the gate on this pull request has finished and this one is still red, the agent that reviewed ${head_now:0:7} takes the label off and adds it again: $relabel"
     body="### review-gate: label の記録が無い
@@ -461,25 +511,12 @@ review した commit \`${reviewed:0:7}\` が、この branch の履歴に無い�
 
 $(steps "この pull request の差分")" ;;
   re-review)
-    if [ -z "$was" ]; then
-      reason="$since lines changed since the review at ${reviewed:0:7}, over the threshold $limit — an agent other than their author reviews them, then runs: $add_label"
-      body="### review-gate: もう一度 review が要る
+    reason="$changed, over the threshold $limit — $who_reads, then runs: $add_label"
+    body="### review-gate: もう一度 review が要る
 
-review（\`${reviewed:0:7}\` の時点）の後に変わった行が **$since 行**で、閾値の $limit 行を超えた。$removed
+${changed_ja}で、閾値の $limit 行を超えた。$removed
 
-$(steps "review の後の差分（\`git diff ${reviewed:0:7} ${HEAD_SHA:0:7}\`）")"
-    else
-      # `git diff <reviewed> <head>` does not hold the lines that the new base
-      # branch brought in, so the reviewer reads the whole diff.
-      reason="$since lines changed since the review at ${reviewed:0:7}, with the base branch changed from $was to $base_branch, over the threshold $limit — an agent other than the author reviews the diff, then runs: $add_label"
-      body="### review-gate: もう一度 review が要る
-
-review（\`${reviewed:0:7}\` の時点）の後に、base が \`$was\` から \`$base_branch\` に替わった。review が見た差分と今の差分とで違う行が **$since 行**で、閾値の $limit 行を超えた。$removed
-
-\`$was\` の変更がすでに \`$base_branch\` に入っているなら、先に \`$base_branch\` を merge する。その変更の行は、この pull request の差分から消える。
-
-$(steps "この pull request の今の差分")"
-    fi ;;
+$merge_first$(steps "$unread")" ;;
 esac
 
 # A small pull request that the gate never spoke on, and that has no reviewed
