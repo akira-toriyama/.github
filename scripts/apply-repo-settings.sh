@@ -4,15 +4,20 @@
 # (t-s7me). fleet-sync distributes *files*; THESE are *repo settings*, so they go
 # through gh api here instead. The safe baseline is reconciled by machine
 # (.github/workflows/repo-settings-sync.yml: daily, and on every push to main that
-# touches this script); the WITH_* opt-ins below are run by hand.
+# touches this script or repos.toml); the WITH_* opt-ins below are run by hand.
+#
+# WHICH REPOS A SETTING REACHES is in repos.toml, and nowhere here: what a repo is
+# left out of and why, and what it opts into. A repo without a table there is not
+# read and not written, and the run ends red with the table to add in its log. The
+# other repos are done first: the red run holds nothing back.
 #
 # Usage:
 #   ./apply-repo-settings.sh                 # DRY RUN: report the diff, change nothing
 #   APPLY=1 ./apply-repo-settings.sh         # apply the SAFE baseline (7 settings), read each write back
-#   APPLY=1 WITH_TOKEN_FLIP=1 ...            # also flip default token -> read (see SKIP_TOKEN_FLIP)
-#   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite, and the review gate and repo-policy where their callers are (additive; see SKIP_PROTECTION)
-#   APPLY=1 WITH_IMMUTABLE=1 ...             # also enable immutable releases on release repos
-#   APPLY=1 WITH_CODEQL_GO=1 ...             # also add CodeQL "go" (build) on GO_REPOS
+#   APPLY=1 WITH_TOKEN_FLIP=1 ...            # also flip default token -> read, except in a repo with skip-token-flip
+#   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite, and the review gate and repo-policy where their callers are (additive; except in a repo with skip-protection)
+#   APPLY=1 WITH_IMMUTABLE=1 ...             # also enable immutable releases in the repos with immutable-releases
+#   APPLY=1 WITH_CODEQL_GO=1 ...             # also add CodeQL "go" (build) in the repos with codeql-go
 #   ONLY=facet APPLY=1 ...                   # limit to one repo (the canary)
 #   NAME_PRIVATE=1 ...                       # name the private repos, which are left out by default because the workflow's log is public
 #
@@ -44,33 +49,6 @@ WITH_PROTECTION="${WITH_PROTECTION:-0}"
 WITH_IMMUTABLE="${WITH_IMMUTABLE:-0}"
 WITH_CODEQL_GO="${WITH_CODEQL_GO:-0}"
 
-# Repos to skip entirely (space-separated).
-EXCLUDE="${EXCLUDE:-}"
-# Token-flip is only safe where every write-needing job already declares
-# explicit permissions:. The only two write-default repos (akira-toriyama,
-# dotfiles) were audited (rollout-analysis workflow) and BOTH verified safe —
-# every write-needing job declares its own permissions: block; tracker writes use
-# PROJECTS_WRITE_PAT, not the default token. So this list is empty. Add a repo
-# here only if a future audit finds a job relying on the implicit write default.
-SKIP_TOKEN_FLIP="${SKIP_TOKEN_FLIP:-}"
-# Repos that run the rolling-DRAFT release flow (immutable-releases candidates).
-RELEASE_REPOS="${RELEASE_REPOS:-chord facet halo perch wand}"
-# Go repos to enable CodeQL `go` (compiled) analysis on, when WITH_CODEQL_GO=1.
-# This is a hand-kept allowlist (CI cost is a per-repo call) — when creating a
-# new Go repo, decide and add it here (t-tndq precedent: glyph).
-GO_REPOS="${GO_REPOS:-cifail pare furrow glyph quern}"
-# Branch-protection allowlist. Empty = every repo with a commit-lint caller. Set it
-# to keep the merge-blocking "lint / lint" check on the originally-intended app
-# repos only (not every repo that gained a caller via a fleet-sync gap-fill).
-PROTECT_REPOS="${PROTECT_REPOS:-}"
-# Public repos whose main stays without required checks: the user's decision of
-# 2026-12-20 (docs/repo-settings.md, "Where the review gate and repo-policy are
-# required"). They carry the callers, so WITH_PROTECTION=1 would otherwise protect
-# them like any other repo. It leaves them alone, and refuses a PROTECT_REPOS that
-# names one.
-# When the user reverses the decision for a repo, take it out of this default.
-SKIP_PROTECTION="${SKIP_PROTECTION-akira-toriyama furrow-usage-example glyph-monorepo-livefire}"
-
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$here")"
 # What a line may print about a repo: $label, never $R or $full.
@@ -87,6 +65,7 @@ async=0      # mutations accepted by the one asynchronous API (code scanning) �
              # confirmed in this run; a repo that shows up here every day is stuck
 drift=0      # mutations a dry run WOULD make
 unread=0     # settings this run could not read — reported, never written, and fatal
+unlisted=0   # repos without a table in repos.toml — neither read nor written, and fatal
 examined=0
 
 errf="$(mktemp "${TMPDIR:-/tmp}/apply-repo-settings.XXXXXX")" || exit 1
@@ -202,17 +181,6 @@ required_by_rulesets() {
     '.[] | select(.type == "required_status_checks").parameters.required_status_checks[].context'
 }
 
-# A repo named in both lists is a contradiction only the operator can settle, so
-# it stops the run before the first call instead of being skipped or protected.
-if [ "$WITH_PROTECTION" = "1" ]; then
-  for r in $PROTECT_REPOS; do
-    in_list "$r" "$SKIP_PROTECTION" || continue
-    echo "::error:: PROTECT_REPOS names $r, which SKIP_PROTECTION keeps without required checks. Nothing was run."
-    echo "          Take $r out of PROTECT_REPOS or, if the decision behind SKIP_PROTECTION has changed, out of SKIP_PROTECTION."
-    exit 1
-  done
-fi
-
 # Read the repo list WITHOUT `mapfile`: this script is run by hand, from the dev
 # machine, and macOS ships bash 3.2 where mapfile does not exist. It used to abort
 # with "mapfile: command not found" followed by "REPOS: unbound variable" — on the
@@ -221,14 +189,35 @@ fi
 #
 # Check the raw text BEFORE building the array, so the array is never empty when
 # it is expanded: bash 3.2 treats an empty array as unset under `set -u`.
-repo_list="$(gh repo list "$OWNER" --no-archived --source --limit 200 \
-  --json name,isFork,visibility -q '.[] | select(.isFork==false) | "\(.name)\t\(.visibility)"' | sort)"
+listing="$(gh repo list "$OWNER" --no-archived --source --limit 200 \
+  --json id,name,isFork,visibility -q 'map(select(.isFork==false))')" || listing=""
+repo_list="$(jq -r '.[] | "\(.name)\t\(.visibility)"' <<<"$listing" | sort)"
 [ -n "$repo_list" ] || { echo "::error:: empty repo list (transient API failure?)"; exit 1; }
 REPOS=()
 while IFS= read -r repo_line; do
   [ -n "$repo_line" ] || continue
   REPOS+=("$repo_line")
 done < <(printf '%s\n' "$repo_list")
+
+# What repos.toml says about them. Each of these variables may hold the name of a
+# private repo: test against it, never print it (scripts/fleet-repos.sh). A file
+# with a finding of its own answers nothing, and then the run ends here, before the
+# first repo: with an empty NO_PROTECTION, WITH_PROTECTION=1 would protect the repos
+# that the file leaves out.
+with_key() { bash "$here/fleet-repos.sh" list "$1" <<<"$listing"; }
+if ! UNLISTED="$(bash "$here/fleet-repos.sh" unlisted <<<"$listing")" \
+  || ! NO_SETTINGS="$(with_key skip-settings)" \
+  || ! NO_TOKEN_FLIP="$(with_key skip-token-flip)" \
+  || ! NO_PROTECTION="$(with_key skip-protection)" \
+  || ! CODEQL_GO="$(with_key codeql-go)" \
+  || ! IMMUTABLE="$(with_key immutable-releases)"; then
+  echo "::error:: could not read repos.toml — nothing was run"
+  exit 1
+fi
+# Its findings, one ::error:: line each with the table to write, are on stderr, so
+# they are in the log here, and the run turns red at its end.
+differs=0
+bash "$here/fleet-repos.sh" compare <<<"$listing" || differs=1
 
 # canonical_uses <file> — the `uses:` line that fleet/<file> gives each repo, without
 # its ref. DERIVED from the canonical rather than restated here. The literal that
@@ -271,10 +260,18 @@ echo
 
 for line in "${REPOS[@]}"; do
   R="${line%%$'\t'*}"; VIS="${line##*$'\t'}"
+  [ -n "$ONLY" ] && [ "$R" != "$ONLY" ] && continue
   label="$(repo_label "$R" "$VIS")"
   stderr_for "$label"
-  in_list "$R" "$EXCLUDE" && { echo "skip(excluded): $label"; continue; }
-  [ -n "$ONLY" ] && [ "$R" != "$ONLY" ] && continue
+  if in_list "$R" "$UNLISTED"; then
+    echo "no-table: $label — NOT examined"
+    unlisted=$((unlisted + 1))
+    continue
+  fi
+  if in_list "$R" "$NO_SETTINGS"; then
+    echo "skip(settings): $label carries skip-settings in repos.toml"
+    continue
+  fi
   full="$OWNER/$R"
   examined=$((examined + 1))
   echo "== $label ($VIS) =="
@@ -376,17 +373,17 @@ for line in "${REPOS[@]}"; do
     echo "    n/a: code scanning default setup (private repo; needs GH Advanced Security)"
   fi
 
-  # 2c) CodeQL `go` — OPT-IN compiled analysis for the curated Go repos. It catches
+  # 2c) CodeQL `go` — OPT-IN compiled analysis for the repos with `codeql-go`. It catches
   #    code patterns (SQL injection / path traversal / tampering) that govulncheck
   #    (reachable known-CVEs) does NOT — the two are complementary. Unlike the
   #    no-build `actions` baseline (2b), `go` runs a BUILD every PR, so it is gated
-  #    behind WITH_CODEQL_GO + the GO_REPOS allowlist (a per-repo CI-cost call — the
+  #    behind WITH_CODEQL_GO + `codeql-go` in repos.toml (a per-repo CI-cost call — the
   #    same axis on which swift/go were kept OUT of the always-on baseline). `go` is
   #    UNIONed into the language set, so it never clobbers the `actions` baseline. It
   #    only unions into an ALREADY-configured setup; a not-yet-configured repo is left
   #    for 2b to set `actions` first (that PATCH is async) and picks `go` up on the
   #    NEXT run — never a same-run clobber of the just-set baseline.
-  if [ "$WITH_CODEQL_GO" = "1" ] && in_list "$R" "$GO_REPOS"; then
+  if [ "$WITH_CODEQL_GO" = "1" ] && in_list "$R" "$CODEQL_GO"; then
     if [ "$VIS" != "PUBLIC" ]; then
       echo "    n/a: CodeQL 'go' opt-in (private repo; needs GH Advanced Security)"
     else
@@ -423,10 +420,12 @@ for line in "${REPOS[@]}"; do
     unreadable "automated-security-fixes"
   fi
 
-  # 5) default workflow GITHUB_TOKEN -> read (opt-in; skip the unverified ones)
+  # 5) default workflow GITHUB_TOKEN -> read (opt-in; safe only where every job that
+  #    writes declares its own permissions:, so a repo with one that does not carries
+  #    skip-token-flip)
   if [ "$WITH_TOKEN_FLIP" = "1" ]; then
-    if in_list "$R" "$SKIP_TOKEN_FLIP"; then
-      echo "    skip(token-flip): $label needs per-workflow permissions verification first"
+    if in_list "$R" "$NO_TOKEN_FLIP"; then
+      echo "    skip(token-flip): $label carries skip-token-flip in repos.toml"
     elif cur=$(get_field "repos/$full/actions/permissions/workflow" '.default_workflow_permissions'); then
       [ "$cur" = "read" ] || run "default_workflow_permissions=read, can_approve=false" default_workflow_permissions \
         gh api -X PUT "repos/$full/actions/permissions/workflow" \
@@ -456,18 +455,18 @@ for line in "${REPOS[@]}"; do
   #    (preserving enforce_admins / force-push / strict / reviews — a full PUT
   #    would reset allow_force_pushes etc.). For unprotected repos we PUT a fresh
   #    config matching the .github reference. Contexts an active ruleset already
-  #    requires, repos outside PROTECT_REPOS, and repos in SKIP_PROTECTION are
-  #    skipped. A caller file or rulesets that cannot be read leave the repo's
-  #    protection untouched: the contexts it lacks are unknown without them. A
+  #    requires, and repos with skip-protection in repos.toml, are skipped. A
+  #    caller file or rulesets that cannot be read leave the repo's protection
+  #    untouched: the contexts it lacks are unknown without them. A
   #    private repo is n/a, not unreadable: this plan answers 403 to every
   #    protection endpoint there (1b), and the 2026-11-02 dry run read all 7
   #    private repos as "unreadable" and exited 1 over a state that will never
   #    change.
-  if [ "$WITH_PROTECTION" = "1" ] && in_list "$R" "$SKIP_PROTECTION"; then
-    echo "    skip(protection): SKIP_PROTECTION keeps $label without required checks"
-  elif [ "$WITH_PROTECTION" = "1" ] && [ "$VIS" != "PUBLIC" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
+  if [ "$WITH_PROTECTION" = "1" ] && in_list "$R" "$NO_PROTECTION"; then
+    echo "    skip(protection): $label carries skip-protection in repos.toml"
+  elif [ "$WITH_PROTECTION" = "1" ] && [ "$VIS" != "PUBLIC" ]; then
     echo "    n/a: branch protection (private repo; branch protection is 403 on this plan)"
-  elif [ "$WITH_PROTECTION" = "1" ] && { [ -z "$PROTECT_REPOS" ] || in_list "$R" "$PROTECT_REPOS"; }; then
+  elif [ "$WITH_PROTECTION" = "1" ]; then
     if ! cl=$(get_file "repos/$full/contents/.github/workflows/commit-lint.yml"); then
       unreadable "commit-lint caller" "branch protection not touched this run"
     elif ! calls "$commit_lint_uses" <<<"$cl"; then
@@ -569,10 +568,10 @@ swift-latest / swift-latest'
     fi
   fi
 
-  # 7) immutable releases (opt-in; release repos only; release.yml hardened in #47).
+  # 7) immutable releases (opt-in; the repos with `immutable-releases`; release.yml hardened in #47).
   #    Toggle endpoint like vulnerability-alerts: bare PUT enables, DELETE disables —
   #    no body. (`enabled` is a GET-response field, not a writable key → 422.)
-  if [ "$WITH_IMMUTABLE" = "1" ] && in_list "$R" "$RELEASE_REPOS"; then
+  if [ "$WITH_IMMUTABLE" = "1" ] && in_list "$R" "$IMMUTABLE"; then
     if cur=$(get_field "repos/$full/immutable-releases" '.enabled'); then
       [ "$cur" = "true" ] || run "immutable-releases=on" immutable-releases \
         gh api -X PUT "repos/$full/immutable-releases"
@@ -585,9 +584,9 @@ stderr_for ""
 
 echo
 if [ "$APPLY" = "1" ]; then
-  echo "done (mode: APPLY): landed=$landed async=$async failed=$failures unreadable=$unread across $examined repo(s)"
+  echo "done (mode: APPLY): landed=$landed async=$async failed=$failures unreadable=$unread unlisted=$unlisted across $examined repo(s)"
 else
-  echo "done (mode: DRY-RUN — NOTHING WAS APPLIED): would=$drift unreadable=$unread across $examined repo(s)"
+  echo "done (mode: DRY-RUN — NOTHING WAS APPLIED): would=$drift unreadable=$unread unlisted=$unlisted across $examined repo(s)"
 fi
 
 # Fail loud on the two ways this script has silently done nothing.
@@ -614,10 +613,15 @@ if [ "$unread" -gt 0 ]; then
   echo "::error:: $unread setting(s) could not be read — this run says nothing about them (see the unreadable: lines above)."
   rc=1
 fi
-# ONLY= is the canary. A name that matches nothing (a typo, an archived repo, a
-# fork) must not read as a clean canary over zero repos.
-if [ -n "$ONLY" ] && [ "$examined" -eq 0 ]; then
-  echo "::error:: ONLY=$ONLY matched no repo — nothing was examined (typo? archived? a fork?)."
+if [ "$differs" -ne 0 ]; then
+  echo "::error:: repos.toml does not match the account — the ::error:: lines about it, at the top of this log, say what to write. $unlisted repo(s) without a table were NOT examined."
+  rc=1
+fi
+# ONLY= is the canary. A name that reaches no repo (a typo, an archived repo, a
+# fork, a repo that repos.toml leaves out) must not read as a clean canary over
+# zero repos. A repo without a table has its own error above.
+if [ -n "$ONLY" ] && [ $((examined + unlisted)) -eq 0 ]; then
+  echo "::error:: ONLY=$ONLY reached no repo — nothing was examined (typo? archived? a fork? skip-settings in repos.toml?)."
   rc=1
 fi
 exit "$rc"

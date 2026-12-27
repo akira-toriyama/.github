@@ -1,7 +1,9 @@
 # Fleet settings reconcile: every owned, non-fork, non-archived repo carries the
 # SAFE BASELINE that scripts/apply-repo-settings.sh defines (Dependabot alerts +
 # security updates, private vulnerability reporting, CodeQL `actions`, branch
-# auto-delete, auto-merge allowed, required checks not `strict`). fleet-sync
+# auto-delete, auto-merge allowed, required checks not `strict`), unless its table
+# in repos.toml leaves it out. A repo without a table there is left alone, and the
+# run ends red with the table to add in its log. fleet-sync
 # distributes FILES; this distributes SETTINGS, in the same shape: dispatch
 # defaults to dry-run, schedule and push apply, every write is read back by the
 # script, and a setting the run could not read is red and never written.
@@ -24,7 +26,7 @@
 # re-run against the newest main (docs/repo-settings.md, t-5t1h). Rollback is a
 # revert of this file; a setting itself is flipped back by hand.
 #
-# Canary before merging a change to this file or the script
+# Canary before merging a change to this file, the script or fleet-repos.sh
 # (docs/fleet-change-policy.md): knock a baseline setting off on glyph-livefire by
 # hand (the fleet is level, so nothing else exercises the write path), then
 # dispatch from the branch, both halves,
@@ -55,15 +57,18 @@ on:
         description: Limit to a single repo name (optional). The public log shows it, so never a private repo.
         type: string
         default: ''
-  # Merging a change to the script IS the deploy (the fleet-sync shape, t-7t07).
+  # Merging a change to the script IS the deploy (the fleet-sync shape, t-7t07), and
+  # so is a change to repos.toml: the push that adds a new repo's table levels it.
   # push events carry no inputs, so DRY_RUN is empty and the apply branch runs.
   push:
     branches: [main]
     paths:
       - 'scripts/apply-repo-settings.sh'
+      - 'scripts/fleet-repos.sh'
+      - 'repos.toml'
       - '.github/workflows/repo-settings-sync.yml'
   schedule:
-    - cron: '15 7 * * *' # daily, after fleet-sync (06:00) and furrow-pin-audit (06:45) — levels a new repo whenever GitHub starts the run
+    - cron: '15 7 * * *' # daily, after fleet-sync (06:00) and furrow-pin-audit (06:45)
 
 concurrency:
   group: repo-settings-sync

@@ -8,6 +8,11 @@ recipe is the one proven on `.github` (t-s7me) and rolled out fleet-wide (t-tvzh
 
 ## What it sets
 
+**Which repositories a setting reaches is in [`repos.toml`](../repos.toml).** The
+script holds no list of repositories. The table of a repository there says what it
+is left out of, with the reason, and which opt-ins it takes. The header of the file
+explains each key.
+
 Safe baseline (always, idempotent):
 
 | Setting | API |
@@ -72,14 +77,20 @@ nightly, dependabot on its own).
   A 2xx whose read-back does not show the change is a `::FAILED::` mutation and a
   non-zero exit — the same honesty fleet-sync applies to files. A read-back that
   itself cannot read is `unreadable:` (the write was sent; nothing is known).
-- `ONLY=` naming no repo is a non-zero exit, not a clean canary over zero repos.
+- A repo without a table in `repos.toml` is neither read nor written. The run
+  prints `no-table:` for it, counts it in `unlisted=`, does the other repos, and
+  exits non-zero with the table to add in its log. A table without a repo is a
+  non-zero exit too. A `repos.toml` with an error of its own, such as an exclusion
+  without a reason, stops the run before the first repo.
+- `ONLY=` that reaches no repo is a non-zero exit, not a clean canary over zero
+  repos.
 
 Opt-in (need per-repo judgement, hence flags):
 
 - `WITH_TOKEN_FLIP=1` — default workflow `GITHUB_TOKEN` → read-only + no PR approvals.
   Only safe where every write-needing job declares its own `permissions:` block.
   `akira-toriyama` and `dotfiles` (the only write-default repos) were audited and
-  cleared; `SKIP_TOKEN_FLIP` lists any repo to hold back.
+  cleared. A repo to hold back carries `skip-token-flip`.
 - `WITH_PROTECTION=1` — make `lint / lint` a required check (admin bypass:
   `enforce_admins:false`), **plus `build`, `bite / bite` and
   `swift-latest / swift-latest` where the default branch HEAD carries a
@@ -104,15 +115,9 @@ Opt-in (need per-repo judgement, hence flags):
   **PATCH**ed (only the
   status-check contexts change, preserving `strict`/force-push/reviews); unprotected
   repos get a fresh **PUT** matching the `.github` template. Contexts whose *ruleset*
-  already requires them (e.g. `canon`) are skipped. `PROTECT_REPOS` is an allowlist so
-  the merge-blocking check stays on the intended app repos, not every repo that
-  has a commit-lint caller. Without it, a run would also protect
-  `glyph-usage-example` and `glyph-monorepo-usage-example`, which require no
-  check (dry runs, 2026-12-23). `SKIP_PROTECTION` lists
-  the repos that stay without required checks
-  ([Where the review gate and repo-policy are required](#where-the-review-gate-and-repo-policy-are-required)). A
-  `PROTECT_REPOS` that names one of them stops the run before it changes
-  anything.
+  already requires them (e.g. `canon`) are skipped, and so is every repo that
+  carries `skip-protection`
+  ([Where the review gate and repo-policy are required](#where-the-review-gate-and-repo-policy-are-required)).
   A repo counts as having a caller when its `.github/workflows/commit-lint.yml`
   carries the `uses:` line that [`fleet/commit-lint.yml`](../fleet/commit-lint.yml)
   distributes — read from that file at run time, not restated in the script. When
@@ -131,17 +136,18 @@ Opt-in (need per-repo judgement, hence flags):
   `repo-policy` are added by hand, with a PATCH of `required_status_checks`
   that keeps the contexts already required. The hub has no fleet commit-lint
   caller, so the script skips it (`skip(protection)`). `dotfiles` requires
-  `ci-gate` in place of `lint / lint`, which the script would add.
-- `WITH_IMMUTABLE=1` — enable immutable releases on the release repos
-  (`RELEASE_REPOS`). Now safe: `release.yml` was hardened first — see below.
-- `WITH_CODEQL_GO=1` — add CodeQL **`go`** (compiled) analysis on the Go repos
-  (`GO_REPOS`, default `cifail pare furrow glyph quern`). The list is hand-kept because
-  the CI cost is a per-repo call — **when creating a new Go repo, decide and add
-  it there** (nothing auto-detects the gap; glyph slipped through until t-tndq).
+  `ci-gate` in place of `lint / lint`, which the script would add, so it carries
+  `skip-protection`.
+- `WITH_IMMUTABLE=1` — enable immutable releases on the repos that carry
+  `immutable-releases`. `release.yml` was hardened for it — see below.
+- `WITH_CODEQL_GO=1` — add CodeQL **`go`** (compiled) analysis on the repos that
+  carry `codeql-go`. The key is set by hand because
+  the CI cost is a per-repo call — **when creating a new Go repo, decide and write
+  it in its table** (nothing auto-detects the gap; glyph slipped through until t-tndq).
   It detects code patterns — SQL
   injection, path traversal, tampering — that `govulncheck` (reachable known-CVEs)
   does not, so the two are **complementary**. Unlike the no-build `actions`
-  baseline, `go` runs a **build every PR**, hence opt-in + allowlisted (the same
+  baseline, `go` runs a **build every PR**, hence opt-in, repo by repo (the same
   CI-cost axis on which the compiled languages are kept out of the always-on
   baseline). `go` is **union**ed into the language set — it never clobbers
   `actions`. A repo not yet code-scanning-configured is **deferred**: the `actions`
@@ -156,25 +162,26 @@ Opt-in (need per-repo judgement, hence flags):
 ./scripts/apply-repo-settings.sh                      # DRY RUN (report only: exit 0 on drift, non-zero on anything unreadable)
 APPLY=1 ./scripts/apply-repo-settings.sh              # apply the safe baseline (what the workflow does)
 APPLY=1 WITH_TOKEN_FLIP=1 ./scripts/apply-repo-settings.sh
-APPLY=1 WITH_PROTECTION=1 PROTECT_REPOS="chord facet glance halo perch sill swift-toml-edit wand" \
-  ./scripts/apply-repo-settings.sh
-APPLY=1 WITH_CODEQL_GO=1 ./scripts/apply-repo-settings.sh   # CodeQL go on GO_REPOS
+APPLY=1 WITH_PROTECTION=1 ./scripts/apply-repo-settings.sh
+APPLY=1 WITH_CODEQL_GO=1 ./scripts/apply-repo-settings.sh
 ONLY=facet APPLY=1 ./scripts/apply-repo-settings.sh   # one repo (the canary)
 ```
 
-New repos are picked up automatically (the repo list is fetched at run time).
+The repo list is fetched at run time. A new repo gets its settings once it has a
+table in `repos.toml`, and until then every run is red.
 
 ## Reconcile (scheduled, and on push)
 
 [`repo-settings-sync.yml`](../.github/workflows/repo-settings-sync.yml) runs the
 script with `APPLY=1` every day (07:15Z) and on every push to `main` that touches
-the script or the workflow — the fleet-sync shape: merging the change *is* the
-deploy, a dispatch defaults to dry-run, and `-f only-repo=<repo>` is the canary.
+the script, `fleet-repos.sh`, `repos.toml` or the workflow — the fleet-sync shape:
+merging the change *is* the deploy, a dispatch defaults to dry-run, and
+`-f only-repo=<repo>` is the canary.
 It passes no `WITH_*` flag, so the opt-ins stay a hand-run with per-repo
-judgement. A new repo is level once the first scheduled run after its creation
-has finished. The cron's time is the earliest GitHub may start that run, not
-when it does, so no interval is promised; to level a repo at once, dispatch the
-workflow with `-f only-repo=<repo> -f dry-run=false`.
+judgement. A new repo is level once the run that the push of its table starts has
+finished. The cron's time is the earliest GitHub may start the daily run, not
+when it does, so no interval is promised; to level a drifted repo at once, dispatch
+the workflow with `-f only-repo=<repo> -f dry-run=false`.
 
 It landed in two steps, because GitHub registers a workflow for dispatch from the
 default branch alone (measured 2026-09-25): #240 put the file on `main` with
@@ -196,8 +203,8 @@ idempotent — six are "on" toggles, and `strict=false` loosens one knob on a `m
 whose required checks still gate the merge (above); rollback is a revert of the
 workflow.
 
-Canary before merging a change to the script or the workflow, from the branch,
-both halves — knock a baseline setting off on `glyph-livefire` by hand (the fleet
+Canary before merging a change to the script, `fleet-repos.sh` or the workflow,
+from the branch, both halves — knock a baseline setting off on `glyph-livefire` by hand (the fleet
 is level, so nothing else exercises the write path; the two merge-flow settings
 are the cheap ones to knock off), then:
 
@@ -212,7 +219,7 @@ and read the setting back with `gh api` before believing the log.
 
 ## Where the review gate and repo-policy are required
 
-25 public repositories require both `review-gate / gate`, the check of the
+24 public repositories require both `review-gate / gate`, the check of the
 [review gate](review-gate.md), and `repo-policy / repo-policy`, the check of
 [`repo-policy.yml`](../.github/workflows/repo-policy.yml). The user decided
 which ones: on 2026-12-20 for the gate, and on 2026-12-21 for `repo-policy`,
@@ -222,15 +229,16 @@ requires the checks there.
 
 | Repositories | The setting that requires the two checks | What adds a check to it |
 |---|---|---|
-| `capsule`, `chord`, `cifail`, `corer`, `facet`, `furrow`, `glance`, `glossary-site`, `glyph`, `glyph-livefire`, `halo`, `homebrew-tap`, `pare`, `perch`, `prq`, `quern`, `ridge`, `sill`, `swift-toml-edit`, `wand` | `required_status_checks` of classic branch protection | `APPLY=1 WITH_PROTECTION=1 PROTECT_REPOS="<repos>"` |
+| `capsule`, `chord`, `cifail`, `facet`, `furrow`, `glance`, `glossary-site`, `glyph`, `glyph-livefire`, `halo`, `homebrew-tap`, `pare`, `perch`, `prq`, `quern`, `ridge`, `sill`, `swift-toml-edit`, `wand` | `required_status_checks` of classic branch protection | `APPLY=1 WITH_PROTECTION=1` |
 | `.github`, `dotfiles` | The same | The PATCH by hand that the opt-in list above describes |
 | `canon`, `zmk-vfx-beacon`, `zmk-vfx-lantern` | The repository ruleset `main protection` | A PUT of the ruleset by hand: the script reads a ruleset and never writes one |
+| `go-template`, `swift-template` | None: `main` is unprotected until their CI jobs are there (t-q6wr, t-8bvs) | `APPLY=1 WITH_PROTECTION=1` |
 | `akira-toriyama`, `furrow-usage-example`, `glyph-monorepo-livefire` | None: the two checks run there, and a merge can pass them while they are red | Nothing: left out by the decision of 2026-12-20 |
 
-The three repositories in the last row are the default of `SKIP_PROTECTION` in
-the script. They carry the callers, so without that list a run with
-`WITH_PROTECTION=1` would protect them. To require the checks in one of them,
-take it out of the default.
+The three repositories in the last row have `skip-protection` in
+[`repos.toml`](../repos.toml). They carry the callers, so without that key a run
+with `WITH_PROTECTION=1` would protect them. To require the checks in one of them,
+take the key out of its table.
 
 ### A repository's own checks
 
@@ -344,6 +352,6 @@ tag name. Full rationale: [`immutable-releases-hardening.md`](immutable-releases
 **Discipline (still required):** never delete a published immutable release or its
 tag. The full "delete release *and* tag" case leaves no trace in either `git tag`
 or the releases API, so the guard can't auto-detect it — if it ever happens, that
-version is permanently burned; bump past it manually. Scope is `RELEASE_REPOS`
-(`chord facet halo perch wand`). `glance` and `sill` also release from a rolling
-draft and are **not** covered.
+version is permanently burned; bump past it manually. The repositories with
+immutable releases carry `immutable-releases` in [`repos.toml`](../repos.toml).
+`glance` and `sill` also release from a rolling draft and are **not** covered.

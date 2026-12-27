@@ -221,32 +221,48 @@ for wf in ${workflows:?no list in scripts/fleet-run-local.sh}; do
   fi
 done
 
-# What glyph-pin-rewrite does with repos.toml. A repository without a table is
-# not touched and turns the run red; the others are done all the same.
-# rewrite <name> <want exit> <the repositories it writes to> <line of repos.toml>...
-rewrite() {
-  local name="glyph-pin-rewrite, $1" want="$2" repos="$3" wrote
-  shift 3
+# What a workflow does with repos.toml. A repository without a table is not
+# touched and turns the run red; the others are done all the same.
+# reads <workflow> <name> <want exit> <the repositories it writes to> <line of repos.toml>...
+reads() {
+  local wf="$1" name="$1, $2" want="$3" repos="$4" wrote
+  shift 4
   tables "$@"
-  apply glyph-pin-rewrite works
+  apply "$wf" works
   wrote="$(grep -oE 'hush-hush|pub-one' "$STUB_WRITES" | sort -u | paste -sd ' ' -)"
   if [ "$rc" -eq "$want" ]; then echo "ok   - $name: exit $want"; else fail "$name: exit $rc, want $want" '::error::'; fi
   if [ "$wrote" = "$repos" ]; then echo "ok   - $name: writes to '$repos'"; else fail "$name: writes to '$wrote', want '$repos'" '::'; fi
   hasnt "$name: the private one is not named" 'hush-hush'
 }
-rewrite "every repository has its table" 0 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]'
+reads glyph-pin-rewrite "every repository has its table" 0 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]'
 hasnt "a file at a dest of fleet-sync is left to it" 'needs-rewrite: .* \.github/workflows/commit-lint\.yml'
-rewrite "a public repository without a table" 1 "hush-hush" '[private.R_kgHush]'
+reads glyph-pin-rewrite "a public repository without a table" 1 "hush-hush" '[private.R_kgHush]'
 has "the log names it and the table to add" '^::error::repos\.toml: pub-one has no table — add \[repos\.pub-one\]'
 has "the done line counts it" '^done: .* skipped=0 unlisted=1 '
-rewrite "a private repository without a table" 1 "pub-one" '[repos.pub-one]'
+reads glyph-pin-rewrite "a private repository without a table" 1 "pub-one" '[repos.pub-one]'
 has "the log gives the table to add" '^::error::repos\.toml: a private repository has no table — add \[private\.R_kgHush\]'
-rewrite "a table without a repository" 1 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' '[repos.gone]'
+reads glyph-pin-rewrite "a table without a repository" 1 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' '[repos.gone]'
 has "the log names the table" '^::error::repos\.toml:3: \[repos\.gone\] is no repository of the list'
-rewrite "a private repository that fleet-sync skips" 0 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = "why"'
+reads glyph-pin-rewrite "a private repository that fleet-sync skips" 0 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = "why"'
 has "its file at a dest of fleet-sync is rewritten" 'needs-rewrite: a private repository \.github/workflows/commit-lint\.yml'
 hasnt "and that of the other one is not" 'needs-rewrite: .*pub-one \.github/workflows/commit-lint\.yml'
-rewrite "a repos.toml with a finding" 1 "" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = ""'
+reads glyph-pin-rewrite "a repos.toml with a finding" 1 "" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = ""'
+
+# The stub keeps no setting, so a run of this one is red with any repos.toml.
+# tests/apply-repo-settings.test.sh has the exits.
+reads repo-settings-sync "a public repository without a table" 1 "hush-hush" '[private.R_kgHush]'
+has "the log names it and the table to add" '^::error::repos\.toml: pub-one has no table — add \[repos\.pub-one\]'
+has "the done line counts it" '^done .* unlisted=1 across 1 repo\(s\)'
+reads repo-settings-sync "a private repository without a table" 1 "pub-one" '[repos.pub-one]'
+has "the log gives the table to add" '^::error::repos\.toml: a private repository has no table — add \[private\.R_kgHush\]'
+reads repo-settings-sync "a private repository with skip-settings" 1 "pub-one" '[repos.pub-one]' '[private.R_kgHush]' 'skip-settings = "why"'
+has "the log says so" '^skip\(settings\): a private repository carries skip-settings'
+# The workflow passes no WITH_*; a run by hand without NAME_PRIVATE=1 may.
+export WITH_TOKEN_FLIP=1 WITH_PROTECTION=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
+reads repo-settings-sync "a private repository with every other key" 1 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' \
+  'skip-token-flip = "why"' 'skip-protection = "why"' 'codeql-go = true' 'immutable-releases = true'
+has "the log says so" 'skip\(protection\): a private repository carries skip-protection'
+unset WITH_TOKEN_FLIP WITH_PROTECTION WITH_CODEQL_GO WITH_IMMUTABLE
 tables '[repos.pub-one]' '[private.R_kgHush]'
 
 # With only-repo these two do not read the list, so they ask for the visibility.
@@ -265,15 +281,15 @@ has "a workflow outside the list is refused" '^usage: fleet-run-local\.sh'
 
 # A line that prints one of these prints a name, or text that may hold one.
 # What the loops do instead is taken out first: text inside unless_private or
-# oneline, the test of a repo against EXCLUDE, and the error of a read of
-# glyph or furrow, which are public.
+# oneline, fleet-sync's test of a repo against EXCLUDE, and the error of a read
+# of glyph or furrow, which are public.
 # shellcheck disable=SC2016  # the loops' text, not expansions of this script
 got="$(for f in .github/workflows/{fleet-sync,glyph-pin-rewrite,glyph-pin-audit,furrow-pin-audit,platform-floor-audit}.yml \
   scripts/{apply-repo-settings,fleet-automerge,fleet-repin,go-toolchain-bump}.sh; do
   grep -nE '(^|[^[:alnum:]_])(echo|fail|skip|unreadable) ' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' \
     | sed -E 's/\$\((unless_private "\$label"|oneline) "(\$\(([^()]|\([^()]*\))*\)|[^"])*"( [0-9]+)?\)//g
-              s/ in \*" \$repo "\*\)//; s/in_list "\$R" "\$EXCLUDE"//; s/\$\(head -c 200 "\$ref_err"\)//' \
-    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|UNLISTED|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
+              s/ in \*" \$repo "\*\)//; s/\$\(head -c 200 "\$ref_err"\)//' \
+    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|UNLISTED|NO_SETTINGS|NO_TOKEN_FLIP|NO_PROTECTION|CODEQL_GO|IMMUTABLE|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
 done)"
 hasnt "no line of a loop prints a name or unfiltered text" '.'
 

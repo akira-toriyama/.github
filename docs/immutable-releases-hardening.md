@@ -110,7 +110,7 @@ In the "Compute next version" step, after computing `next`:
    `@v1` callers pick up the hardened reusable.
 3. Verify on `facet` (see Verification).
 4. `APPLY=1 WITH_IMMUTABLE=1 ./scripts/apply-repo-settings.sh` for the **5 release
-   repos** (`RELEASE_REPOS="chord facet halo perch wand"`); spot-check
+   repos** (`immutable-releases` in [`repos.toml`](../repos.toml)); spot-check
    `gh api repos/{R}/immutable-releases` → `enabled=true`.
 5. Update `docs/` and the task body.
 
