@@ -279,11 +279,11 @@ is never forgotten.
    expiry (e.g. 1 year).
 2. **Update** the hub secret:
    `gh secret set PROJECTS_WRITE_PAT --repo akira-toriyama/.github` (paste the token).
-3. **Redistribute**: run `fleet-sync` (Actions → Run workflow, or wait for the daily
-   run) so every repo gets the new PAT.
-4. **Revoke the OLD token** in the Fine-grained tokens page once step 3 has run —
-   that invalidates any leaked/stale copy. (Leave the old one valid until the new
-   PAT is redistributed, so sync never breaks mid-rotation.)
+3. **Redistribute**: run `fleet-sync` (Actions → Run workflow with dry-run **off**, or
+   wait for the daily run) so every repo gets the new PAT.
+4. **Revoke the OLD token** in the Fine-grained tokens page once the run of step 3 has
+   finished green — that invalidates any leaked/stale copy. (Leave the old one valid
+   until the new PAT is redistributed, so sync never breaks mid-rotation.)
 
 **Audit**: the Fine-grained tokens page lists each token's expiry; `gh secret list --repo <r>`
 shows where `PROJECTS_WRITE_PAT` exists per repo.
@@ -304,8 +304,8 @@ remove-old.
 4. **Redistribute**: run `fleet-sync` (Actions → Run workflow with dry-run **off**, or
    wait for the daily run).
 5. **Delete the OLD deploy key** (`gh api repos/akira-toriyama/homebrew-tap/keys` →
-   `gh api -X DELETE repos/akira-toriyama/homebrew-tap/keys/<id>`) once step 4 has
-   run, and shred the local private-key files.
+   `gh api -X DELETE repos/akira-toriyama/homebrew-tap/keys/<id>`) once the run of
+   step 4 has finished green, and shred the local private-key files.
 
 There is no liveness probe either. The retired PAT's
 `homebrew-tap-token-expiry-reminder` workflow watched for token death by HTTP 401;

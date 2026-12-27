@@ -734,13 +734,6 @@ jobs:
           # is the sync step dying before it defined the list at all.
           [ -n "${PRUNE+defined}" ] || { echo "::error::read-back: PRUNE not inherited from the sync step — refusing a vacuous pass."; exit 1; }
 
-          # Every per-file verdict is also recorded as one JSON line, so the
-          # canary-evidence recorder below can quote what was actually READ
-          # rather than re-fetching (and possibly re-judging) it.
-          RESULTS="$RUNNER_TEMP/readback-results.jsonl"
-          : > "$RESULTS"
-          record() { jq -cn --arg repo "$1" --arg dest "$2" --arg state "$3" '{repo: $repo, dest: $dest, state: $state}' >> "$RESULTS"; }
-
           listing="$(gh repo list "$OWNER" --no-archived --source --limit 200 \
             --json id,name,isFork,visibility -q 'map(select(.isFork==false))')" || listing=""
           mapfile -t REPOS < <(jq -r '.[] | .name + "\t" + .visibility' <<<"$listing" | sort)
@@ -853,7 +846,6 @@ jobs:
             for pair in $MANIFEST $dep_pair; do
               IFS=: read -r src dest probe <<<"$pair"
               if bash scripts/fleet-held.sh "$HELD" "$repo" "$src"; then
-                record "$full" "$dest" "held"
                 held=$((held + 1)); continue
               fi
               # A probed canonical is owed only where every probe exists; a
@@ -863,11 +855,9 @@ jobs:
               for p in ${probe//+/ }; do
                 if ! gh api "repos/$full/contents/$p" >/dev/null 2>"$err"; then
                   if grep -q 'HTTP 404' "$err"; then
-                    record "$full" "$dest" "not-applicable"
                     na=$((na + 1)); owed=false; break
                   fi
                   echo "::error::read-back: cannot probe $label $p — cannot tell whether $dest is owed: $(unless_private "$label" "$(cat "$err")")"
-                  record "$full" "$dest" "unreadable"
                   unreadable=$((unreadable + 1)); owed=error; break
                 fi
               done
@@ -886,7 +876,6 @@ jobs:
                 pr_carries "$src" "$dest" "fleet-sync/${destbase%.*}" || pr_rc=$?
                 if [ "$pr_rc" -eq 0 ]; then
                   echo "pending(pr-open): $label $dest"
-                  record "$full" "$dest" "pending-pr"
                   pending=$((pending + 1)); continue
                 fi
                 # That PR can also merge after the default branch was read and
@@ -895,23 +884,19 @@ jobs:
               fi
               case "$main_rc" in
                 0)
-                  record "$full" "$dest" "ok"
                   ok=$((ok + 1)) ;;
                 3)
                   # `stale` says that no open PR carries the file, so a PR that
                   # cannot be read leaves the file unreadable, not stale.
                   if [ "$pr_rc" -eq 3 ]; then
                     echo "::error::read-back: $label $dest is STALE after an apply run — the write did not land and no open PR carries it"
-                    record "$full" "$dest" "stale"
                     stale=$((stale + 1))
                   else
                     echo "::error::read-back: $label $dest is not on the default branch, and whether an open PR carries it cannot be told: $pr_why"
-                    record "$full" "$dest" "unreadable"
                     unreadable=$((unreadable + 1))
                   fi ;;
                 *)
                   echo "::error::read-back: cannot read $label $dest — cannot confirm it was distributed: $why"
-                  record "$full" "$dest" "unreadable"
                   unreadable=$((unreadable + 1)) ;;
               esac
             done
@@ -923,45 +908,36 @@ jobs:
                 reusable_rc=0
                 printf '%s' "$dead_json" | jq -r '.content // empty' | bash scripts/contents-has.sh workflow_call || reusable_rc=$?
                 if [ "$reusable_rc" -eq 0 ]; then
-                  record "$full" "$dead" "prune-skipped-reusable"
                   ok=$((ok + 1)); continue
                 elif [ "$reusable_rc" -ne 1 ]; then
                   echo "::error::read-back: cannot decode $label $dead to tell a caller from a reusable"
-                  record "$full" "$dead" "prune-unreadable"
                   unreadable=$((unreadable + 1)); continue
                 fi
                 deadbase="$(basename "$dead")"
                 pr_rc=0; pr_drops "$dead" "fleet-sync/prune-${deadbase%.*}" || pr_rc=$?
                 if [ "$pr_rc" -eq 0 ]; then
                   echo "pending(prune-pr-open): $label $dead"
-                  record "$full" "$dead" "prune-pending-pr"
                   pending=$((pending + 1)); continue
                 fi
                 # Read again, for the reason given for a synced file above.
                 if ! gh api "repos/$full/contents/$dead" >/dev/null 2>"$err"; then
                   if grep -q 'HTTP 404' "$err"; then
                     echo "prune-clean(second read): $label $dead"
-                    record "$full" "$dead" "prune-clean"
                     ok=$((ok + 1)); continue
                   fi
                   echo "::error::read-back: cannot read $label $dead again: $(unless_private "$label" "$(cat "$err")")"
-                  record "$full" "$dead" "prune-unreadable"
                   unreadable=$((unreadable + 1)); continue
                 fi
                 if [ "$pr_rc" -ne 3 ]; then
                   echo "::error::read-back: $label still carries retired $dead, and whether an open PR deletes it cannot be told: $pr_why"
-                  record "$full" "$dead" "prune-unreadable"
                   unreadable=$((unreadable + 1)); continue
                 fi
                 echo "::error::read-back: $label still carries retired $dead after an apply run"
-                record "$full" "$dead" "prune-stale"
                 stale=$((stale + 1))
               elif ! grep -q 'HTTP 404' "$err"; then
                 echo "::error::read-back: cannot read $label $dead: $(unless_private "$label" "$(cat "$err")")"
-                record "$full" "$dead" "prune-unreadable"
                 unreadable=$((unreadable + 1))
               else
-                record "$full" "$dead" "prune-clean"
                 ok=$((ok + 1))
               fi
             done
