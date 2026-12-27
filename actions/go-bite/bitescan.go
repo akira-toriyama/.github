@@ -39,6 +39,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // exemptMarker opts a test function out of the gate. It is deliberately spelled
@@ -99,15 +101,22 @@ func scan(path string, out *strings.Builder) error {
 // nothing. Fuzz targets are included — `go test -run` runs their seed corpus,
 // which is exactly the regression pin a fuzz fix adds.
 func isTestFunc(name string) bool {
-	switch {
-	case name == "TestMain":
+	if name == "TestMain" {
 		return false
-	case strings.HasPrefix(name, "Test"),
-		strings.HasPrefix(name, "Fuzz"),
-		strings.HasPrefix(name, "Example"):
-		return true
 	}
-	return false
+	return hasTestPrefix(name, "Test") || hasTestPrefix(name, "Fuzz") || hasTestPrefix(name, "Example")
+}
+
+// hasTestPrefix is go's own rule (isTest in cmd/go/internal/load/test.go): the
+// prefix alone is a test name, and so is the prefix before anything but a lowercase
+// letter. `Testdata` is therefore an ordinary function.
+func hasTestPrefix(name, prefix string) bool {
+	rest, ok := strings.CutPrefix(name, prefix)
+	if !ok {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(rest)
+	return !unicode.IsLower(first)
 }
 
 // outputComment is go/doc's rule for a runnable example: the LAST comment in the

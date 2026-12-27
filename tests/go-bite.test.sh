@@ -619,6 +619,37 @@ run_gate
 expect 0 "a case added to a package-level fixture table puts the suite on trial" \
   'whole test suite on trial' 'fails without the change'
 
+# go reads `Test`, `Fuzz` or `Example` as the start of a test name only when no lowercase
+# letter follows. A helper such as `Testdata` is therefore no test, and a change in it is a
+# change outside every test function. A gate that goes by the prefix alone waits for a
+# result that `Testdata` never gives, which is exit 2, and it takes `Exampletext` for an
+# example that does not run, which judges nothing.
+for helper in Testdata Fuzzinput Exampletext; do
+  repo_new
+  cat >"$REPO/pkg/helper_test.go" <<EOF
+package pkg
+
+import "testing"
+
+func $helper() string { return "hi a" }
+
+func TestGreetWithAHelper(t *testing.T) {
+	if got := Greet("a"); got != $helper() {
+		t.Fatalf("got %q, want %q", got, $helper())
+	}
+}
+EOF
+  commit "helper before"
+  BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+  sed 's/"hi "/"hello "/' "$REPO/pkg/pkg.go" >"$REPO/pkg/pkg.go.new"
+  mv "$REPO/pkg/pkg.go.new" "$REPO/pkg/pkg.go"
+  sed 's/"hi a"/"hello a"/' "$REPO/pkg/helper_test.go" >"$REPO/pkg/helper_test.go.new"
+  mv "$REPO/pkg/helper_test.go.new" "$REPO/pkg/helper_test.go"
+  run_gate
+  expect 0 "a changed helper named $helper is no test, so it puts the suite on trial" \
+    'whole test suite on trial' 'TestGreetWithAHelper — bites — fails without the change'
+done
+
 # The trailer waives the whole pull request, so every commit has to carry it — and
 # it has to be a real trailer, not a line that happens to start a paragraph.
 repo_new
