@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Table-test scripts/fleet-held.sh — the answer fleet-sync's sync step and its
-# read-back act on when HOLD keeps a canonical out of a repo that is not ready
+# read-back act on when a `hold` keeps a canonical out of a repo that is not ready
 # for it. A wrong "held" withholds a file the repo is owed; a wrong "not held"
 # writes a lint into a repo whose files would fail it. Runs the REAL script;
 # self-test.yml invokes this. Needs bash only.

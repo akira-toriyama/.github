@@ -172,8 +172,10 @@ has() { if grep -qE -- "$2" <<<"$got"; then echo "ok   - $1"; else fail "$1 (mis
 hasnt() { if grep -qE -- "$2" <<<"$got"; then fail "$1 (found /$2/)" "$2"; else echo "ok   - $1"; fi; }
 
 # apply <workflow> <mode>: run the workflow's steps that hold the fleet
-# credential, as a scheduled run does. What they print, the step summary
-# included, lands in $got, and the first non-zero exit of a step in $rc.
+# credential, as a scheduled run does. What the log shows lands in $got: what
+# the steps print, the step summary, and before each step the values that
+# GITHUB_ENV hands it, which the runner prints. The exit of the first step, the
+# one with the loop, lands in $rc.
 # shellcheck disable=SC2016  # the ${{ }} is the workflow's text
 steps='[.jobs[].steps[] | select(.env.GH_TOKEN == "${{ secrets.FLEET_SYNC_PAT }}")]'
 apply() {
@@ -186,12 +188,15 @@ apply() {
       RUNNER_TEMP="$tmp" GITHUB_ENV="$tmp/env" GITHUB_OUTPUT="$tmp/output" GITHUB_STEP_SUMMARY="$tmp/summary"
     for ((i = 0; i < n; i++)); do
       while IFS='=' read -r key value; do export "$key=$value"; done < "$tmp/env"
+      sed 's/^/  env: /' "$tmp/env"
       yq "$steps | .[$i].run" "$file" > "$tmp/step.sh"
-      bash -e "$tmp/step.sh" 2>&1 || echo "$?" >> "$tmp/exits"
+      code=0
+      bash -e "$tmp/step.sh" 2>&1 || code=$?
+      echo "$code" >> "$tmp/exits"
     done
     cat "$tmp/summary" 2>/dev/null
   )"
-  rc="$(head -1 "$tmp/exits")"; rc="${rc:-0}"
+  rc="$(head -1 "$tmp/exits")"
 }
 
 # The workstation runner's own list, so that no workflow on it goes untested.
@@ -248,6 +253,30 @@ has "its file at a dest of fleet-sync is rewritten" 'needs-rewrite: a private re
 hasnt "and that of the other one is not" 'needs-rewrite: .*pub-one \.github/workflows/commit-lint\.yml'
 reads glyph-pin-rewrite "a repos.toml with a finding" 1 "" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = ""'
 
+# The stub keeps no file that is written, so the read-back is red here whatever
+# repos.toml says. $rc is the exit of the step before it, which writes.
+reads fleet-sync "every repository has its table" 0 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]'
+has "the read-back reads both" '^read-back: 2 repo\(s\) verified / 2 listed'
+reads fleet-sync "a public repository without a table" 1 "hush-hush" '[private.R_kgHush]'
+has "the log names it and the table to add" '^::error::repos\.toml: pub-one has no table — add \[repos\.pub-one\]'
+has "the done line counts it" '^done: .* failed=0 .* unlisted=1;'
+has "the read-back does not count it" '^read-back: 1 repo\(s\) verified / 2 listed'
+reads fleet-sync "a private repository without a table" 1 "pub-one" '[repos.pub-one]'
+has "the log gives the table to add" '^::error::repos\.toml: a private repository has no table — add \[private\.R_kgHush\]'
+reads fleet-sync "a table without a repository" 1 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' '[repos.gone]'
+has "the log names the table" '^::error::repos\.toml:3: \[repos\.gone\] is no repository of the list'
+reads fleet-sync "a private repository with skip-fleet-sync" 0 "pub-one" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = "why"'
+has "the log says so" '^skip\(excluded\): a private repository$'
+has "the read-back does not count it" '^read-back: 1 repo\(s\) verified / 2 listed'
+reads fleet-sync "a private repository with a hold" 0 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' \
+  'hold = [{ src = "fleet/vale*", reason = "why", task = "t-0000" }]'
+has "the held file is not synced to it" '^hold: a private repository \.vale\.ini$'
+hasnt "in no other line either" '^needs-sync: a private repository (\.vale\.ini|\.github/vale/|\.github/workflows/vale\.yml)'
+has "the other repository gets it" '^needs-sync: .*pub-one \.vale\.ini$'
+has "the read-back counts the five files as held" '^read-back: 2 repo\(s\) verified .* 5 held$'
+reads fleet-sync "a repos.toml with a finding" 1 "" '[repos.pub-one]' '[private.R_kgHush]' 'skip-fleet-sync = ""'
+has "the read-back does not pass either" '^::error::read-back: could not read repos\.toml'
+
 # The stub keeps no setting, so a run of this one is red with any repos.toml.
 # tests/apply-repo-settings.test.sh has the exits.
 reads repo-settings-sync "a public repository without a table" 1 "hush-hush" '[private.R_kgHush]'
@@ -281,15 +310,14 @@ has "a workflow outside the list is refused" '^usage: fleet-run-local\.sh'
 
 # A line that prints one of these prints a name, or text that may hold one.
 # What the loops do instead is taken out first: text inside unless_private or
-# oneline, fleet-sync's test of a repo against EXCLUDE, and the error of a read
-# of glyph or furrow, which are public.
+# oneline, and the error of a read of glyph or furrow, which are public.
 # shellcheck disable=SC2016  # the loops' text, not expansions of this script
 got="$(for f in .github/workflows/{fleet-sync,glyph-pin-rewrite,glyph-pin-audit,furrow-pin-audit,platform-floor-audit}.yml \
   scripts/{apply-repo-settings,fleet-automerge,fleet-repin,go-toolchain-bump}.sh; do
   grep -nE '(^|[^[:alnum:]_])(echo|fail|skip|unreadable) ' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' \
     | sed -E 's/\$\((unless_private "\$label"|oneline) "(\$\(([^()]|\([^()]*\))*\)|[^"])*"( [0-9]+)?\)//g
-              s/ in \*" \$repo "\*\)//; s/\$\(head -c 200 "\$ref_err"\)//' \
-    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|UNLISTED|NO_SETTINGS|NO_TOKEN_FLIP|NO_PROTECTION|CODEQL_GO|IMMUTABLE|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
+              s/\$\(head -c 200 "\$ref_err"\)//' \
+    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|HELD|UNLISTED|NO_SETTINGS|NO_TOKEN_FLIP|NO_PROTECTION|CODEQL_GO|IMMUTABLE|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
 done)"
 hasnt "no line of a loop prints a name or unfiltered text" '.'
 

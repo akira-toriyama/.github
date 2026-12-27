@@ -23,9 +23,9 @@ fleet-sync writes the caller, [`fleet/review-gate.yml`](../fleet/review-gate.yml
 into every repository it manages. The hub calls the gate on its own pull
 requests with
 [`self-review-gate.yml`](../.github/workflows/self-review-gate.yml), which is
-kept by hand. The repositories that fleet-sync excludes have no caller: a
-template and two worked examples, each with its reason in the `EXCLUDE`
-comment of [`fleet-sync.yml`](../.github/workflows/fleet-sync.yml).
+kept by hand. The other repositories that fleet-sync skips have no caller: a
+template and two worked examples. `skip-fleet-sync` in
+[`repos.toml`](../repos.toml) marks each of them, and its value says why.
 
 The caller passes no input, so every repository runs the defaults that
 [`review-gate.yml`](../.github/workflows/review-gate.yml) declares for

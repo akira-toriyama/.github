@@ -5,7 +5,7 @@
 # address, and a mailbox in a public commit stays public. The repo-policy
 # reusable refuses such a commit in a pull request. This audit covers what that
 # check does not see: a direct push, a repo that fleet-sync leaves alone
-# (EXCLUDE in fleet-sync.yml), a repo where the check is not required, and a
+# (skip-fleet-sync in repos.toml), a repo where the check is not required, and a
 # repo created tomorrow. The repo list is fetched on every run, so a new repo
 # needs no registration.
 #

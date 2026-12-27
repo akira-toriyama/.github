@@ -1,9 +1,11 @@
 # fleet — repo standardizer
 
 Keeps a set of **standard files** present in every owned, non-fork, non-archived
-repo, and distributes the secrets those files need. New repos are onboarded
-automatically (the repo list is fetched at run time), so there is never a
-"this repo has it / that one doesn't" gap.
+repo, and distributes the secrets those files need. [`repos.toml`](../repos.toml)
+says which repos and which files it leaves out, and why. A new repo gets the files
+on the first run after its table is there. A repo without a table gets nothing and
+turns every run red, so there is never a silent "this repo has it / that one
+doesn't" gap.
 
 It is **general on purpose**: `task-lane` is just the first managed file. To
 standardize more files across the fleet, drop the canonical copy here and add a
@@ -112,7 +114,8 @@ one) counts that copy stale.
   `.github/vale/config/vocabularies/Repo/accept.txt`, is that repo's file and is
   never written. The hub lints itself with byte-identical copies of the four
   config files, which `tests/fleet-manifest.test.sh` compares. The set is held
-  back from the repos named in `HOLD` (see "Holding a canonical back" below).
+  back from each repo whose table in `repos.toml` has a `hold` for it (see "Holding
+  a canonical back" below).
 
 - The Japanese text lint, two files that ship as one set to each repo whose root
   carries a `CLAUDE.md` (the probe on both `MANIFEST` entries):
@@ -171,7 +174,7 @@ one) counts that copy stale.
 
 - `repin-vendorhash.sh` → `scripts/repin-vendorhash.sh` in each repo whose root
   carries both a `flake.nix` and a `go.sum` (the probe on its `MANIFEST` entry:
-  the Go tools furrow, glyph, cifail, pare, rundiff and prq, and the live-fire
+  the Go tools furrow, glyph, cifail, pare and prq, and the live-fire
   harness glyph-livefire. The flake of each of those repos pins a
   `buildGoModule` `vendorHash`; `flake.nix` alone would also match dotfiles).
   The one-command re-pin ritual (fakeHash → `nix build` → paste the `got:` hash →
@@ -203,7 +206,8 @@ them on the next run.
 
 `fleet-sync.yml` applies **on the push that lands a `fleet/**` change on main** —
 merging a canonical is the deploy. It also runs daily (cron `06:00Z`, onboarding
-new repos and repairing drift) and on demand via **Run workflow**.
+each repo whose table is new and repairing drift) and on demand via **Run
+workflow**. A change to `repos.toml` alone starts no run.
 
 GitHub starts a scheduled run when it gets to it, hours after the cron minute
 on a busy day, so a "daily" apply promises a day and not a time of day; the pin
@@ -224,19 +228,20 @@ public log shows its value, so never name a private repo there
 
 ## Holding a canonical back
 
-`EXCLUDE` in `fleet-sync.yml` takes a repo out of the fleet for good. `HOLD`
-keeps a new canonical out of a repo that is not ready for it yet, for example a
-lint whose findings that repo has not fixed. An entry is `repo:src-glob`
-(`canon:fleet/vale*`), matched by
-[`scripts/fleet-held.sh`](../scripts/fleet-held.sh). A held file is neither
-written nor counted stale: the read-back reports it as held.
+In a repo's table in [`repos.toml`](../repos.toml), `skip-fleet-sync` takes the
+repo out of the fleet for good. `hold` keeps a new canonical out of a repo that is
+not ready for it yet, for example a lint whose findings that repo has not fixed.
+An entry of `hold` names a glob over the canonicals (`src = "fleet/vale*"`, matched
+by [`scripts/fleet-held.sh`](../scripts/fleet-held.sh)), the reason, and the task
+that ends it. A held file is neither written nor counted stale: the read-back
+reports it as held.
 
-Every entry is owed a removal. The repo's own task names the work that makes it
+Every entry is owed a removal. The task it names does the work that makes the repo
 ready, and its last step is the hub PR that deletes the entry. That PR changes
 no file under `fleet/`, so its merge starts no apply: dispatch the workflow
 with `only-repo` set to the repo and dry-run off, and the read-back of that run
-confirms the files landed (the daily run would write them too). `HOLD` is a list a
-person edits, not a status: nothing removes an entry by itself, and nothing
+confirms the files landed (the daily run would write them too). A person edits
+`hold`, and it is not a status: nothing removes an entry by itself, and nothing
 notices one that stayed too long.
 
 ## Notes
@@ -254,7 +259,8 @@ notices one that stayed too long.
   actually **referencing** `HOMEBREW_TAP_DEPLOY_KEY` for the tap credential
   (existence alone was too broad: some repos release without pushing a cask) — so
   each credential lands only in repos that actually use it (a stub still in an open
-  fleet-sync PR waits for merge). Narrow it further via `EXCLUDE` if needed.
+  fleet-sync PR waits for merge). `skip-fleet-sync` in a repo's table in
+  `repos.toml` keeps both credentials from it, and the files too.
 - No GitHub App is involved any more (the furrow-status-bot App master key was
   retired in t-ke0v). Auth is the credential-only PAT above — no App install, no
   server, no token minting.

@@ -67,10 +67,10 @@ differ. The same holds for `.vale.ini` and the two rules.
 ### Distribution
 
 fleet-sync writes the four configuration files and the caller
-(`.github/workflows/vale.yml`) into every repo it manages, a new repo included:
-the daily run lists it like any other. A repo's own word list is not among
-them, so a new repo starts with none and adds one when Vale first flags a word
-there.
+(`.github/workflows/vale.yml`) into every repo it manages. A new repo is one of
+them once it has a table in [`repos.toml`](../repos.toml). A repo's own word list
+is not among the files, so a new repo starts with none and adds one when Vale
+first flags a word there.
 
 The caller is not a required check, so a red Vale run does not stop a merge by
 itself.

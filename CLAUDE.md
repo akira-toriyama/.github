@@ -27,7 +27,7 @@
   適用される。だから、merge の前に手で canary をし（`-f only-repo=<repo>`）、どの段階を実際に行い、どれを
   飛ばしたかを述べる。この規則と、何が機械で強制され、何がされないかの正直な一覧は、
   [`docs/fleet-change-policy.md`](docs/fleet-change-policy.md) にある。
-- **`.github/workflows/task-lane.yml` は手で保守する。** fleet-sync は `.github` を EXCLUDE する（それ*自体*が hub で
+- **`.github/workflows/task-lane.yml` は手で保守する。** fleet-sync は `.github` に何も書かない（それ*自体*が hub で
   ある）ので、正本の `fleet/task-lane.yml` がこのファイルに同期されることはない。このファイルの caller の本体 —
   furrow の pin、`on` / `permissions` / `secrets` — を、`fleet/task-lane.yml` と同一に保つ。違うのは、先頭の由来の
   コメントだけ。furrow の pin は**両方**で上げる。

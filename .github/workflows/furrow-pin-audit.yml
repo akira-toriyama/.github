@@ -40,7 +40,7 @@
 # incidents. Failure is the point: the scheduled run turns red and stays red
 # until the fleet is level again. Bump the pin by editing fleet/task-lane.yml
 # AND the hub's own hand-maintained .github/workflows/task-lane.yml (fleet-sync
-# EXCLUDEs the hub; tests/fleet-manifest.test.sh §6 fails first), then let
+# skips the hub; tests/fleet-manifest.test.sh §6 fails first), then let
 # fleet-sync distribute it — never by editing a repo's synced copy, which is the
 # churn loop this audit exists to catch.
 

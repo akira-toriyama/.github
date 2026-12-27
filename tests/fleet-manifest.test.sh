@@ -7,11 +7,12 @@
 # default to dry-run, so a MANIFEST that names a file that does not exist shows up
 # (at best) a day later in a log nobody opens — and a canonical that nobody
 # documented simply lands in ~36 repos unannounced. The hand-maintained hub copy
-# of task-lane.yml is worse still: fleet-sync EXCLUDEs `.github`, so there is no
+# of task-lane.yml is worse still: fleet-sync skips `.github`, so there is no
 # sync to correct a drift, ever. A PR-time check is the only moment any of this is
 # cheap to fix.
 #
-# Static and offline: reads the repo, calls no API, needs bash + awk only.
+# Static and offline: reads the repo, calls no API. Needs awk, and the yq and jq
+# that scripts/fleet-repos.sh reads repos.toml with.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -190,7 +191,7 @@ fi
 
 # 6. The hub's hand-maintained task-lane caller matches the canonical.
 #
-# fleet-sync EXCLUDEs `.github` (it IS the hub), so fleet/task-lane.yml never
+# fleet-sync skips `.github` (it IS the hub), so fleet/task-lane.yml never
 # syncs onto the hub and the hub's own copy is maintained BY HAND. The two must
 # agree below their provenance headers — most importantly on the furrow pin, which
 # has to be bumped in BOTH files. Only the leading comment block may differ.
@@ -206,7 +207,7 @@ elif diff_out="$(diff -u <(strip_header "$canonical") <(strip_header "$hub"))"; 
   ok "hub task-lane caller matches the canonical"
 else
   bad "hub task-lane caller matches the canonical" \
-    "fleet-sync EXCLUDEs .github, so nothing will ever reconcile these two by itself" \
+    "fleet-sync skips .github, so nothing will ever reconcile these two by itself" \
     "$(printf '%s' "$diff_out" | head -30)"
 fi
 
@@ -214,7 +215,7 @@ fi
 #    canonical, and runs on the same events.
 #
 # The SECOND hand-maintained twin, kept by hand for the same reason as
-# task-lane: fleet-sync EXCLUDEs the hub. Its job id differs on purpose
+# task-lane: fleet-sync skips the hub. Its job id differs on purpose
 # (`commit-lint`, so main's required check keeps its context), so this compares
 # the PIN and the `on:` block rather than the file.
 pin_of() { # $1 = file — the tag of the first akira-toriyama `uses:` in it
@@ -231,7 +232,7 @@ else
   bad "the hub commit-lint caller pins the canonical glyph" \
     "fleet/commit-lint.yml pins $canonical_glyph" \
     ".github/workflows/self-commit-lint.yml pins $hub_glyph" \
-    "bump both in the same PR — fleet-sync EXCLUDEs .github and will not fix this"
+    "bump both in the same PR — fleet-sync skips .github and will not fix this"
 fi
 # The `on:` block without its comment lines, which differ between the two files.
 on_block() { # $1 = file
@@ -249,7 +250,7 @@ else
   bad "the hub commit-lint caller runs on the canonical's events" \
     "fleet/commit-lint.yml:" "$canonical_on" \
     ".github/workflows/self-commit-lint.yml:" "$hub_on" \
-    "change both in the same PR — fleet-sync EXCLUDEs .github and will not fix this"
+    "change both in the same PR — fleet-sync skips .github and will not fix this"
 fi
 
 # 8. Every furrow reference in the repo names the same release.
@@ -315,7 +316,7 @@ fi
 # 10. The hub's own Vale and textlint configs are byte-identical to the canonicals.
 #
 # The third hand-maintained twin set, kept for the reason the two above are:
-# fleet-sync EXCLUDEs the hub, so the .vale.ini, the Fleet style and the shared
+# fleet-sync skips the hub, so the .vale.ini, the Fleet style and the shared
 # word list that self-vale.yml lints the hub with are copies nothing syncs, and
 # so is the .github/textlint.yml that self-textlint.yml reads. The pairs are read
 # out of MANIFEST (every dest that is .vale.ini, under .github/vale/ or
@@ -334,24 +335,26 @@ if [ "$prose_pairs" -eq 0 ]; then
     "no MANIFEST dest is a Vale or textlint config — the matcher has drifted from the manifest"
 elif [ -n "$prose_drift" ]; then
   bad "the hub's prose-lint config matches the canonicals" "differs:$prose_drift" \
-    "change the fleet/ copy and the hub's copy in the same PR — fleet-sync EXCLUDEs .github and will not fix this"
+    "change the fleet/ copy and the hub's copy in the same PR — fleet-sync skips .github and will not fix this"
 else
   ok "the hub's prose-lint config matches the canonicals ($prose_pairs file(s))"
 fi
 
-# 11. Every HOLD entry is `repo:src-glob` and its glob names a MANIFEST src.
+# 11. The src glob of every `hold` in repos.toml names a MANIFEST src.
 #
-# scripts/fleet-held.sh answers "not held" for an entry it cannot read, and a
-# glob that matches no src (a canonical renamed under it) holds nothing either:
-# both would write the held canonical into the repo the entry was protecting.
-HOLD="$(assign_value HOLD)" || {
-  echo "FAIL - could not read HOLD=\"...\" from $sync"
+# A glob that matches no src (a canonical renamed under it) holds nothing, so the
+# next run writes the held canonical into the repo that the entry was protecting.
+# scripts/fleet-repos.sh judges the rest of an entry. It gives a private repository
+# by the name that the list on its stdin has for the id, so here the id is the name.
+private="$(yq -p toml -o json '.private // {}' "$root/repos.toml" \
+  | jq -c '[{id: "-", name: "-", visibility: "PUBLIC"}] + (keys | map({id: ., name: ., visibility: "PRIVATE"}))')"
+held="$(bash "$root/scripts/fleet-repos.sh" list hold <<<"$private")" || {
+  echo "FAIL - could not read the holds from repos.toml"
   exit 1
 }
 badhold=""
-read -r -a hold_entries <<<"$HOLD"
+read -r -a hold_entries <<<"$held"
 for entry in ${hold_entries[@]+"${hold_entries[@]}"}; do
-  case "$entry" in ?*:?*) ;; *) badhold="$badhold $entry(not repo:glob)"; continue ;; esac
   glob="${entry#*:}"
   matched=false
   for pair in $MANIFEST; do
@@ -359,13 +362,13 @@ for entry in ${hold_entries[@]+"${hold_entries[@]}"}; do
     # shellcheck disable=SC2254 # the glob is the pattern on purpose
     case "$src" in $glob) matched=true; break ;; esac
   done
-  [ "$matched" = true ] || badhold="$badhold $entry(matches no src)"
+  [ "$matched" = true ] || badhold="$badhold $entry"
 done
 if [ -n "$badhold" ]; then
-  bad "every HOLD entry is repo:glob and names a MANIFEST src" "bad:$badhold" \
-    "an entry fleet-held.sh cannot use holds nothing, and the repo it names gets the canonical"
+  bad "every hold names a MANIFEST src" "matches no src:$badhold" \
+    "such an entry holds nothing, and the repo it names gets the canonical — correct the src in repos.toml"
 else
-  ok "every HOLD entry is repo:glob and names a MANIFEST src (${#hold_entries[@]} entr(ies))"
+  ok "every hold names a MANIFEST src (${#hold_entries[@]} entr(ies))"
 fi
 
 [ "$fails" -eq 0 ] || { echo "$fails fleet-manifest case(s) failed"; exit 1; }

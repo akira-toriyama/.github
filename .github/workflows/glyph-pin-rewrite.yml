@@ -40,7 +40,7 @@
 #      already-frozen tree. Six such lines were in scope by hand. The scanner
 #      skips comment lines, so they are never in the rewrite set.
 #   3. DO NOT TOUCH A STRANGER'S `version:`. It is a generic input name.
-#   4. THE HUB'S OWN PIN IS NOT FLEET-MANAGED EITHER. fleet-sync EXCLUDEs
+#   4. THE HUB'S OWN PIN IS NOT FLEET-MANAGED EITHER. fleet-sync skips
 #      `.github`, so `self-commit-lint.yml` is hand-maintained. This workflow does
 #      NOT exclude the hub: a stale self-pin gets the same pull request as anyone
 #      else's. tests/fleet-manifest.test.sh case 7 remains the PR-time guard.
