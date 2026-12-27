@@ -9,10 +9,12 @@ name: self repo-policy
 # its check. self-test.yml has a path filter, and a pull request it does not run
 # for would wait on the required check for good. So this file has no `paths:`.
 # The job id gives the check the name it has in every other repo,
-# `repo-policy / repo-policy`.
+# `repo-policy / repo-policy`. `types` is the fleet caller's, which says what
+# `edited` is for (fleet/repo-policy.yml).
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
