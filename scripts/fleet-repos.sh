@@ -47,8 +47,9 @@ file="${REPOS_TOML:-$(dirname "$here")/repos.toml}"
 shown="${file##*/}"
 
 # The keys, by the kind of value they take. `hold` is the only one of its kind.
-reason_keys='skip-fleet-sync skip-settings skip-token-flip skip-protection'
+# Each flag key has a reason key that answers the same question with a no.
 flag_keys='codeql-go immutable-releases'
+reason_keys='skip-fleet-sync skip-settings skip-token-flip skip-protection skip-codeql-go skip-immutable-releases'
 # The one private repository that public files may name (CONTRIBUTING.md,
 # "Measured claims in committed documents").
 board=projects
@@ -144,7 +145,7 @@ if doc="$(yq -p toml -o json '.' "$file" 2>&1)"; then
         end;
       def judge($k):
         if ($reasons | index([$k])) then select(blank) | "`\($k)` has no reason — its value is the reason: \($k) = \"<reason>\""
-        elif ($flags | index([$k])) then select(. != true) | "`\($k)` is true or not there — take the key out"
+        elif ($flags | index([$k])) then select(. != true) | "`\($k)` is true or not there — take the key out, or write the reason: skip-\($k) = \"<reason>\""
         elif $k == "hold" then judge_hold
         else "unknown key `\($k)` — the keys are \($reasons + $flags + ["hold"] | join(", "))"
         end;
@@ -155,8 +156,10 @@ if doc="$(yq -p toml -o json '.' "$file" 2>&1)"; then
       then "fault\t0\tyq reads other tables than the table headers show — write each table with a header of its own, and no text of more than one line"
       else $parsed[] as $t | ($t / "\t") as [$kind, $name] | $doc[$kind][$name]
         | if type != "object" then "fault\t\($tables[$t] // 0)\tnot a table — write [repos.<name>] or [private.<id>]"
-          else to_entries[] | .key as $k | .value | judge($k)
-            | "fault\t\($keys["\($t)\t\($k)"] // $tables[$t] // 0)\t\(.)"
+          else (to_entries[] | .key as $k | .value | judge($k) | [$k, .]),
+              ($flags[] as $f | select(has($f) and has("skip-\($f)"))
+                | ["skip-\($f)", "`\($f)` and `skip-\($f)` are both in this table — keep the one that is true"])
+            | "fault\t\($keys["\($t)\t\(.[0])"] // $tables[$t] // 0)\t\(.[1])"
           end
       end
   ' <<<"$doc")" || die "jq cannot judge $file"

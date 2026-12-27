@@ -36,11 +36,13 @@ trap 'rm -rf "$stub_dir"' EXIT
 #                                     the id of each is R_<name>
 #   $STUB_HOME/commit-lint.<name>     that repo's .github/workflows/commit-lint.yml
 #                                     (absent = 404, like a repo with no caller)
-#   $STUB_HOME/review-gate.<name>, repo-policy.<name>
-#                                     the same for those two caller files
-#   $STUB_HOME/commit-lint-502.<name>, review-gate-502.<name>, repo-policy-502.<name>
-#                                     present = every GET of that caller file fails
-#                                     502; the rest of the repo answers
+#   $STUB_HOME/review-gate.<name>, repo-policy.<name>, release.<name>
+#                                     the same for those three caller files
+#   $STUB_HOME/go.<name>              that repo's go.mod (absent = 404)
+#   $STUB_HOME/commit-lint-502.<name>, review-gate-502.<name>, repo-policy-502.<name>,
+#   $STUB_HOME/release-502.<name>, go-502.<name>
+#                                     present = every GET of that file fails 502; the
+#                                     rest of the repo answers
 #   $STUB_HOME/ruleset.<name>         the contexts that repo's ruleset requires on
 #                                     main, one per line (absent = no ruleset)
 #   $STUB_HOME/rulesets-502.<name>    present = every GET of the rules on that repo's
@@ -190,8 +192,8 @@ case "$rest" in
     if [ "$rest" = branches/main/protection ]; then emit "$(cat "$f")"
     elif jq -e '.required_status_checks != null' "$f" >/dev/null 2>&1; then emit "$(jq -c '.required_status_checks' "$f")"
     else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
-  contents/.github/workflows/commit-lint.yml|contents/.github/workflows/review-gate.yml|contents/.github/workflows/repo-policy.yml)
-    caller="${rest##*/}"; caller="${caller%.yml}"
+  contents/go.mod|contents/.github/workflows/commit-lint.yml|contents/.github/workflows/review-gate.yml|contents/.github/workflows/repo-policy.yml|contents/.github/workflows/release.yml)
+    caller="${rest##*/}"; caller="${caller%.*}"
     if [ -e "$STUB_HOME/$caller-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
     f="$STUB_HOME/$caller.$name"
     [ -f "$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -502,9 +504,9 @@ cp "$canonical" "$STUB_HOME/commit-lint.hasit"
 run_script
 if [ "$RC" -ne 0 ] \
   && ! grep -q "would:" <<<"$OUT" \
-  && [ "$(printf '%s\n' "$OUT" | grep -c "unreadable: .* in ghost")" -eq 7 ] \
-  && grep -q "would=0 unreadable=7" <<<"$OUT" \
-  && grep -q "7 setting(s) could not be read" <<<"$OUT"; then
+  && [ "$(printf '%s\n' "$OUT" | grep -c "unreadable: .* in ghost")" -eq 9 ] \
+  && grep -q "would=0 unreadable=9" <<<"$OUT" \
+  && grep -q "9 setting(s) could not be read" <<<"$OUT"; then
   pass "an unreadable repo is reported per setting, never counted as drift, and fails the dry run"
 else
   fail "an unreadable repo is reported per setting, never counted as drift, and fails the dry run"
@@ -514,7 +516,7 @@ run_script APPLY=1
 if [ "$RC" -ne 0 ] \
   && ! grep -qE "landed:|applied:|::FAILED::" <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ] \
-  && grep -q "landed=0 async=0 failed=0 unreadable=7" <<<"$OUT"; then
+  && grep -q "landed=0 async=0 failed=0 unreadable=9" <<<"$OUT"; then
   pass "APPLY never writes to a setting it could not read"
 else
   fail "APPLY never writes to a setting it could not read"
@@ -529,13 +531,13 @@ printf 'fresh\tPUBLIC\n' >"$STUB_HOME/repos"
 : >"$STUB_HOME/alerts-off.fresh"
 : >"$STUB_HOME/unreadable-after-write.fresh"
 
-# unreadable=2: the read-back, and the automated-security-fixes pre-read that
-# follows it on the same now-unreadable repo (never written, as above).
+# unreadable=3: the read-back, and the two reads that follow it on the same
+# now-unreadable repo: automated-security-fixes and release.yml.
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
   && grep -q "unreadable: vulnerability-alerts=on in fresh — read-back after the write: the call returned 2xx" <<<"$OUT" \
   && ! grep -qE "::FAILED::|landed:" <<<"$OUT" \
-  && grep -q "landed=0 async=0 failed=0 unreadable=2" <<<"$OUT" \
+  && grep -q "landed=0 async=0 failed=0 unreadable=3" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/fresh/vulnerability-alerts" ]; then
   pass "a write whose read-back cannot read is unreadable, not a failed mutation"
 else
@@ -551,7 +553,7 @@ printf 'blip\tPUBLIC\n' >"$STUB_HOME/repos"
 run_script
 if [ "$RC" -eq 0 ] \
   && ! grep -qE "unreadable:|would:" <<<"$OUT" \
-  && grep -q "would=0 unreadable=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
+  && grep -q "would=0 unreadable=0 undecided=0 misplaced=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
   pass "a single transient GET failure is retried and leaves no trace"
 else
   fail "a single transient GET failure is retried and leaves no trace"
@@ -630,7 +632,7 @@ if [ "$RC" -eq 0 ] \
   && grep -q "would: allow_auto_merge=true" <<<"$OUT" \
   && grep -q "would: required_status_checks.strict=false (checks preserved)" <<<"$OUT" \
   && grep -q "n/a: required_status_checks.strict (no protected main with required checks in bare)" <<<"$OUT" \
-  && grep -q "would=2 unreadable=0 unlisted=0 across 3 repo(s)" <<<"$OUT" \
+  && grep -q "would=2 unreadable=0 undecided=0 misplaced=0 unlisted=0 across 3 repo(s)" <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ]; then
   pass "auto-merge off and strict on are drift; a level repo and an unprotected main are quiet"
 else
@@ -787,11 +789,15 @@ else
   fail "without the key the same repo is protected, so the key is what held it back"
 fi
 
-# The other three opt-ins, over two repos in the same state: `marked` carries their
-# keys and `plain` does not.
+# The other three opt-ins, over two repos in the same state: `marked` takes CodeQL's
+# go and immutable releases and is left out of the token flip, and `plain` is the
+# other way round.
+printf 'jobs:\n  release:\n    uses: akira-toriyama/glyph/.github/workflows/release.yml@v0.0.1\n' >"$stub_dir/release"
 STUB_HOME="$stub_dir/fleet-keys"; mkdir -p "$STUB_HOME"
 printf 'marked\tPUBLIC\nplain\tPUBLIC\n' >"$STUB_HOME/repos"
-tables 'marked skip-token-flip = "why"' 'marked codeql-go = true' 'marked immutable-releases = true'
+for n in marked plain; do echo 'module x' >"$STUB_HOME/go.$n"; cp "$stub_dir/release" "$STUB_HOME/release.$n"; done
+tables 'marked skip-token-flip = "why"' 'marked codeql-go = true' 'marked immutable-releases = true' \
+  'plain skip-codeql-go = "why"' 'plain skip-immutable-releases = "why"'
 
 run_script WITH_TOKEN_FLIP=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
 want="== marked (PUBLIC) ==
@@ -807,15 +813,84 @@ else
   fail "the token flip, CodeQL's go and immutable releases follow the keys of repos.toml"
 fi
 
-# Each opt-in asks for its own key: here no two of them reach the same repos.
-tables 'marked skip-token-flip = "why"' 'plain codeql-go = true'
+# Each opt-in asks for its own key: here no two of them reach the same repos, and
+# each repo leaves one of the two questions without an answer.
+tables 'marked skip-token-flip = "why"' 'marked skip-immutable-releases = "why"' 'plain codeql-go = true'
 run_script WITH_TOKEN_FLIP=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
-if [ "$(grep -oE "skip.*carries|'go'.*|would: imm.*" <<<"$OUT")" = "skip(token-flip): marked carries
-'go' to configured set [\"actions\"] in plain" ]; then
+if [ "$(grep -oE "skip.*carries|'go'.*|would: imm.*|undecided: [a-z]+ is a public repo (with|whose)" <<<"$OUT")" = "undecided: marked is a public repo with
+skip(token-flip): marked carries
+'go' to configured set [\"actions\"] in plain
+undecided: plain is a public repo whose" ]; then
   pass "each opt-in asks for its own key"
 else
   fail "each opt-in asks for its own key"
 fi
+
+# CodeQL's go and immutable releases are questions that a repo with the file must
+# answer in repos.toml. `silent` has both files and no answer. `yes` and `no` have
+# them and answer. `early` has neither file and says no already. `wrong` has neither
+# and says yes: its release.yml names glyph's reusable in a comment and calls another
+# one. `vault` is private, where no file is a question, and says yes.
+STUB_HOME="$stub_dir/fleet-questions"; mkdir -p "$STUB_HOME"
+printf 'silent\tPUBLIC\nyes\tPUBLIC\nno\tPUBLIC\nearly\tPUBLIC\nwrong\tPUBLIC\nvault\tPRIVATE\nmute\tPRIVATE\n' >"$STUB_HOME/repos"
+for n in silent yes no vault mute; do echo 'module x' >"$STUB_HOME/go.$n"; cp "$stub_dir/release" "$STUB_HOME/release.$n"; done
+sed 's|uses:.*|uses: someone/else/.github/workflows/release.yml@v1|; s|^jobs:|#   uses: akira-toriyama/glyph/.github/workflows/release.yml@v1\n&|' \
+  "$stub_dir/release" >"$STUB_HOME/release.wrong"
+: >"$STUB_HOME/alerts-off.silent"
+answers=()
+for key in codeql-go immutable-releases; do
+  answers+=("yes $key = true" "wrong $key = true" "vault $key = true" "no skip-$key = \"why\"" "early skip-$key = \"why\"")
+done
+tables "${answers[@]}"
+
+# The daily run passes no WITH_*. It asks all the same, and applies the baseline.
+go_rule="a public repo with a go.mod at its root"
+release_rule="a public repo whose release.yml calls glyph's release reusable"
+want="landed: vulnerability-alerts=on
+misplaced: 'codeql-go' is on in repos.toml for a private repository, which is not $go_rule — take the key out
+misplaced: 'codeql-go' is on in repos.toml for wrong, which is not $go_rule — take the key out
+misplaced: 'immutable-releases' is on in repos.toml for a private repository, which is not $release_rule — take the key out
+misplaced: 'immutable-releases' is on in repos.toml for wrong, which is not $release_rule — take the key out
+undecided: silent is $release_rule — write in its table in repos.toml immutable-releases = true, or skip-immutable-releases = \"<reason>\"
+undecided: silent is $go_rule — write in its table in repos.toml codeql-go = true, or skip-codeql-go = \"<reason>\""
+run_script APPLY=1
+if [ "$RC" -ne 0 ] \
+  && [ "$(sed -nE 's/^    ((landed|misplaced|undecided): )/\1/p' <<<"$OUT" | LC_ALL=C sort)" = "$want" ] \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=2 misplaced=4 unlisted=0 across 7 repo(s)" <<<"$OUT" \
+  && grep -q "^::error:: repos.toml has 2 opt-in(s) to decide and 4 where the setting cannot be" <<<"$OUT" \
+  && ! grep -q "vault\|mute" <<<"$OUT"; then
+  pass "a repo that does not answer, and one that says yes where it cannot, are named and end a run without WITH_* red"
+else
+  fail "a repo that does not answer, and one that says yes where it cannot, are named and end a run without WITH_* red"
+fi
+
+rm "$STUB_HOME/mutations.log"
+run_script APPLY=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
+if [ "$(LC_ALL=C sort "$STUB_HOME/mutations.log")" = "PATCH repos/akira-toriyama/yes/code-scanning/default-setup
+PUT repos/akira-toriyama/yes/immutable-releases" ]; then
+  pass "the two opt-ins are written only where the repo says yes and has the file"
+else
+  fail "the two opt-ins are written only where the repo says yes and has the file"
+fi
+
+# A file the run could not read is not a file that is not there: read as such, it
+# would make a repo that says yes a wrong one, and one without an answer a clean one.
+for n in yes silent; do
+  rm "$STUB_HOME/mutations.log"
+  : >"$STUB_HOME/go-502.$n"
+  : >"$STUB_HOME/release-502.$n"
+  : >"$STUB_HOME/alerts-off.$n"
+  run_script APPLY=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1 ONLY="$n"
+  if [ "$RC" -ne 0 ] \
+    && grep -q "unreadable: whether 'codeql-go' needs an answer in $n — the setting is left alone" <<<"$OUT" \
+    && grep -q "unreadable: whether 'immutable-releases' needs an answer in $n — the setting is left alone" <<<"$OUT" \
+    && grep -q "failed=0 unreadable=2 undecided=0 misplaced=0" <<<"$OUT" \
+    && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/$n/vulnerability-alerts" ]; then
+    pass "a file that cannot be read is unreadable, and its setting is not written ($n)"
+  else
+    fail "a file that cannot be read is unreadable, and its setting is not written ($n)"
+  fi
+done
 
 # A repo that repos.toml leaves out whole is not read, and it is no canary either.
 STUB_HOME="$stub_dir/fleet-out"; mkdir -p "$STUB_HOME"
@@ -827,7 +902,7 @@ tables 'out skip-settings = "why"'
 run_script APPLY=1
 if [ "$RC" -eq 0 ] \
   && grep -q "skip(settings): out carries skip-settings" <<<"$OUT" \
-  && grep -q "landed=1 async=0 failed=0 unreadable=0 unlisted=0 across 1 repo(s)" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 unlisted=0 across 1 repo(s)" <<<"$OUT" \
   && ! grep -q "/out" "$STUB_HOME/reads.log" "$STUB_HOME/mutations.log"; then
   pass "a repo with skip-settings is neither read nor written"
 else
@@ -853,7 +928,7 @@ if [ "$RC" -ne 0 ] \
   && grep -q "^::error::repos.toml: born has no table — add \[repos.born\]" <<<"$OUT" \
   && grep -q "^::error::repos.toml: a private repository has no table — add \[private.R_vault\]" <<<"$OUT" \
   && grep -q "no-table: born — NOT examined" <<<"$OUT" \
-  && grep -q "landed=1 async=0 failed=0 unreadable=0 unlisted=2 across 1 repo(s)" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 unlisted=2 across 1 repo(s)" <<<"$OUT" \
   && ! grep -q "/born\|/vault" "$STUB_HOME/reads.log" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/fresh/vulnerability-alerts" ]; then
   pass "a repo without a table is left alone and counted, and the run ends red after the others"
@@ -879,7 +954,7 @@ printf '[repos.fresh]\n[repos.retired]\n' >"$STUB_HOME/repos.toml"
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
   && grep -q "^::error::repos.toml:2: \[repos.retired\] is no repository of the list" <<<"$OUT" \
-  && grep -q "landed=1 async=0 failed=0 unreadable=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
   pass "a table without a repo turns the run red after the repos are done"
 else
   fail "a table without a repo turns the run red after the repos are done"

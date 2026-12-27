@@ -77,6 +77,9 @@ nightly, dependabot on its own).
   A 2xx whose read-back does not show the change is a `::FAILED::` mutation and a
   non-zero exit — the same honesty fleet-sync applies to files. A read-back that
   itself cannot read is `unreadable:` (the write was sent; nothing is known).
+- A repo whose table lacks an answer it must hold gets the safe baseline, keeps the
+  setting in question as it is, and turns the run red
+  ([The two questions](#the-two-questions-that-a-repo-must-answer)).
 - A repo without a table in `repos.toml` is neither read nor written. The run
   prints `no-table:` for it, counts it in `unlisted=`, does the other repos, and
   exits non-zero with the table to add in its log. A table without a repo is a
@@ -146,9 +149,7 @@ Opt-in (need per-repo judgement, hence flags):
 - `WITH_IMMUTABLE=1` — enable immutable releases on the repos that carry
   `immutable-releases`. `release.yml` was hardened for it — see below.
 - `WITH_CODEQL_GO=1` — add CodeQL **`go`** (compiled) analysis on the repos that
-  carry `codeql-go`. The key is set by hand because
-  the CI cost is a per-repo call — **when creating a new Go repo, decide and write
-  it in its table** (nothing auto-detects the gap; glyph slipped through until t-tndq).
+  carry `codeql-go`. The key is set by hand because the CI cost is a per-repo call.
   It detects code patterns — SQL
   injection, path traversal, tampering — that `govulncheck` (reachable known-CVEs)
   does not, so the two are **complementary**. Unlike the no-build `actions`
@@ -160,6 +161,33 @@ Opt-in (need per-repo judgement, hence flags):
   same-run clobber of the just-set baseline. If the default query suite is noisy on
   a repo, narrow it there (`query_suite=extended`/filters) — a per-repo follow-up,
   not baked in here.
+
+### The two questions that a repo must answer
+
+CodeQL's `go` and immutable releases are decided repo by repo, so the script asks
+each repo that could have them. The answer is in its table in `repos.toml`:
+
+| The repo that must answer | Yes | No |
+|---|---|---|
+| a public one with a `go.mod` at its root | `codeql-go = true` | `skip-codeql-go = "<reason>"` |
+| a public one whose `.github/workflows/release.yml` calls glyph's release reusable | `immutable-releases = true` | `skip-immutable-releases = "<reason>"` |
+
+The script looks for the two files on every run, the daily one included. It reads
+neither in a repo whose answer is no. Three results turn a run red:
+
+- `undecided:` — the repo has the file and no answer. The line says what to write.
+- `misplaced:` — the answer is yes, and the repo is private or does not have the
+  file. The setting is not switched on.
+- `unreadable:` — the file could not be read, so the run cannot tell whether the
+  repo must answer.
+
+A no is allowed in a repo without the file, and a yes is not. So write a no before
+the pull request that adds the file, and no run is red in between. Where the answer
+is to be yes, the reason of that no is `not yet`, and the yes replaces it after the
+pull request is merged.
+
+The daily run does not check that a repo with a yes has the setting. A dry run by
+hand with the `WITH_*` flag does.
 
 ## Usage
 
@@ -359,4 +387,5 @@ tag. The full "delete release *and* tag" case leaves no trace in either `git tag
 or the releases API, so the guard can't auto-detect it — if it ever happens, that
 version is permanently burned; bump past it manually. The repositories with
 immutable releases carry `immutable-releases` in [`repos.toml`](../repos.toml).
-`glance` and `sill` also release from a rolling draft and are **not** covered.
+A repository that releases through glyph's reusable and leaves them out says why
+there, in `skip-immutable-releases`.

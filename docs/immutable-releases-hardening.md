@@ -7,7 +7,9 @@
 > delete-drafts-by-id). The retired file remains readable at
 > [`v1.5.0`](https://github.com/akira-toriyama/.github/blob/v1.5.0/.github/workflows/release.yml).
 > The immutable-release *findings* below (what immutability does, the burned-tag
-> deadlock, the discipline) are still true and still load-bearing.
+> deadlock, the discipline) are still true and still load-bearing. Which
+> repositories have immutable releases, and why others do not, is in
+> [`repos.toml`](../repos.toml).
 
 A decision record for the final piece of t-tvzh: enabling GitHub
 [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
@@ -110,7 +112,7 @@ In the "Compute next version" step, after computing `next`:
    `@v1` callers pick up the hardened reusable.
 3. Verify on `facet` (see Verification).
 4. `APPLY=1 WITH_IMMUTABLE=1 ./scripts/apply-repo-settings.sh` for the **5 release
-   repos** (`immutable-releases` in [`repos.toml`](../repos.toml)); spot-check
+   repos** (chord, facet, halo, perch and wand); spot-check
    `gh api repos/{R}/immutable-releases` → `enabled=true`.
 5. Update `docs/` and the task body.
 
