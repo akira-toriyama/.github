@@ -311,3 +311,23 @@ one run there.
 | `dry_run=true`, dispatched from a branch | Green. The draft's target, its time and each file's sha256 were unchanged, and GitHub held no attestation for the four archives of that commit. | 52294640988 |
 | A pull request, with a token that had `contents: read` and `metadata: read` | The snapshot `1.0.0-SNAPSHOT-327bbcf` was built and checked. | 52296275960 |
 | GoReleaser 2.20.7 on the runner, with the action's configuration and no stated name, on a module path that ends in `/v2` | `project_name: v2`, and `couldn't find main file: stat cmd/v2`. | 52296276129 |
+
+### Measured after a publish, 2026-12-28
+
+The same repository, with immutable releases enabled and the caller of
+`update-tap.yml` at the branch that added `cask`. Its input `tap` names
+`akira-toriyama/homebrew-go-release-trial`, a tap that was made for this. Each run
+is one of `go-release-trial`.
+
+| What was done | What it left | Run |
+|---|---|---|
+| The draft `v2.0.0` was published, and the tap held no cask | The release was immutable, its tag was on the draft's target, and none of its six files was newer than the publish. The tap got the cask 26 seconds after the publish, with the bytes of the release's file. Without a token, the four URLs in it answered 200, and each file had the sha256 that the cask and `checksums.txt` give. | 52307988644 |
+| `gh attestation verify` on each of the six files, downloaded from that release | Exit 0 for each. | |
+| The target of the draft `v2.0.1` was moved to the next commit by hand, its files stayed, and it was published | Red, with both commits in the error. The tap stayed at `v2.0.0`. | 52308458167 |
+| A commit that raises the version was pushed, and the draft `v2.0.2` was published after its release run | The tap went from `v2.0.0` to `v2.0.2`. | 52308860919 |
+| The caller was dispatched again without a tag | It took `v2.0.2`, the latest release, and pushed nothing. | 52308999580 |
+| The caller was dispatched with `v2.0.0` | Red, because the tap held `v2.0.2`. | 52309112090 |
+| The same with `allow-downgrade: true`, from a temporary branch | The tap went back to `v2.0.0`. | 52309302355 |
+| `v2.1.0-rc.1` was published as a prerelease | Green. The tap stayed at `v2.0.2`. | 52309219774 |
+| The caller was dispatched with a tag whose release was still a draft | Red, with the advice to publish it. | 52306862721 |
+| A caller with `formula`, first without and then with `formula-source` | The tap's formula went to `v1.0.0`, then to `v2.0.0`. | 52306723117, 52308154750 |
