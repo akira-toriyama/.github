@@ -33,7 +33,9 @@ name: self test
 #                 swift-format run via `uses: $/`. update-tap's formula-mutation
 #                 half (actions/bump-formula) is EXTRACTED into a composite and
 #                 table-tested: bump-formula-test runs the real .sh over a case
-#                 table, bump-formula-smoke runs the composite wrapper.
+#                 table, bump-formula-smoke runs the composite wrapper. Its cask
+#                 half (actions/bump-cask) has a table with a stubbed gh and no
+#                 smoke: the wrapper needs a published release, so a caller runs it.
 #                 Its I/O half — the tap git push — and fleet-sync stay lint-only:
 #                 a runtime smoke there needs a heavy fixture (fake tap / fleet),
 #                 deliberately out of scope. And because a reusable skip-passes on
@@ -395,6 +397,22 @@ jobs:
           grep -q 'head "https://github.com/akira-toriyama/facet.git", branch: "main"' tests/fixtures/tap/plain.rb
           grep -q "github.com/akira-toriyama/facet/archive/refs/tags/v3.0.0.tar.gz" tests/fixtures/tap/plain.rb
           grep -q 'sha256 "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"' tests/fixtures/tap/plain.rb
+
+  # The cask half of update-tap.yml over a case table (the real .sh, with a
+  # stubbed gh). It is the last check between a release whose files come from
+  # another commit and every `brew upgrade`, so most cases are refusals that must
+  # leave the tap's file as it was.
+  bump-cask-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Makes its own releases and taps under mktemp; never pushes (zizmor
+          # artipacked).
+          persist-credentials: false
+      - name: Table-test bump-cask
+        run: bash tests/bump-cask.test.sh
 
   # RUN the pin extractor over a case table (the real .sh). glyph-pin-audit.yml
   # reads every workflow in every owned repo through this script, and it is the only
@@ -918,6 +936,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tests/bump-formula.test.sh
+          bash tests/bump-cask.test.sh
           bash tests/glyph-pin-scan.test.sh
           bash tests/furrow-pin-scan.test.sh
           bash tests/glyph-pin-rewrite.test.sh

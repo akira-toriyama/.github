@@ -17,6 +17,8 @@ Publishing the draft is the release, and the files are on the draft before that.
 No workflow adds a file to a published release, which GitHub refuses where
 releases are immutable
 ([Immutable releases](repo-settings.md#immutable-releases--enabled-hardened)).
+The publish starts the tool's `update-tap.yml`, which writes the release's cask to
+the Homebrew tap ([The tap](#the-tap)).
 
 The GoReleaser configuration,
 [`goreleaser.yaml`](../actions/go-release/goreleaser.yaml), and the version of
@@ -183,7 +185,8 @@ covers both:
 ## Publish
 
 [Releasing a family app](app-release.md) is the procedure: check the draft, ask
-the human, and publish with the same command. Two things differ for a Go tool:
+the human, and publish with the same command. The variables of its commands are
+used here too, and `app` is the tool's name. Three things differ for a Go tool:
 
 - **The draft also has to hold the six files.**
 
@@ -191,8 +194,65 @@ the human, and publish with the same command. Two things differ for a Go tool:
   gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name'
   ```
 
-- **The cask is a file of the release.** The repository holds no formula and no
-  `update-tap.yml`, and this action writes nothing to the tap.
+- **There is no formula**, so nothing in the tap has to be compared before the
+  publish.
+- **The release is checked [by its cask](#check-the-release).**
+
+## The tap
+
+The tool's `update-tap.yml` calls
+[the hub's reusable workflow](../.github/workflows/update-tap.yml) with
+`cask: <name>`. The header of that file has the caller to copy. The run takes
+`<name>.rb` from the published release and writes it to `Casks/<name>.rb` in
+[homebrew-tap](https://github.com/akira-toriyama/homebrew-tap), byte for byte.
+[`actions/bump-cask`](../actions/bump-cask/bump-cask.sh) checks the release first.
+It leaves the tap as it is, and the run ends red, in these cases:
+
+- **A file of the release was built from another commit than the one the tag is
+  on.** The draft was then published before the release run of its commit had
+  replaced the files. The check is the attestation of each of the six files, read
+  with `--source-digest <the tag's commit>`.
+- **The release holds no `<name>.rb`.** The draft was published while it held no
+  files. Or `cask` in the caller is not the name of the tool: correct it there.
+- **The cask does not fit its own release**: another version, a URL that is no
+  file of the release, or the sha256 of other bytes.
+- **The tap holds a newer version.** The input `allow-downgrade` permits the move.
+  The header of the reusable workflow says how to pass it.
+
+A prerelease ends green and changes nothing, and so does a second run for the same
+tag. A tap that has no cask of the tool gets its first one the same way.
+
+### Check the release
+
+1. The run of `update-tap.yml` for the tag succeeded:
+
+   ```sh
+   gh run list --repo "$repo" --workflow update-tap.yml --limit 1
+   ```
+
+2. The tap's cask is the release's. The `diff` prints nothing:
+
+   ```sh
+   diff <(gh api "repos/akira-toriyama/homebrew-tap/contents/Casks/$app.rb" -H 'Accept: application/vnd.github.raw') \
+        <(gh release download "$tag" --repo "$repo" --pattern "$app.rb" --output -)
+   ```
+
+### When `update-tap.yml` fails
+
+The release stays published, and the tap keeps the version before it. The error in
+the run's log names the cause and says what to do.
+
+- **A file comes from another commit, or the cask is missing or wrong.** Release the
+  next version: land a change that raises the version, and publish its draft after
+  the release run of that commit has succeeded. Another run for the same tag is
+  refused again. Do not delete the release or its tag
+  ([Publish](app-release.md#publish)).
+- **A request to GitHub or the push to the tap failed.** Run the workflow again for
+  the same tag:
+
+  ```sh
+  gh workflow run update-tap.yml --repo "$repo" -f tag="$tag"
+  ```
 
 ## Verify a file
 
@@ -209,7 +269,8 @@ action runs inside the job that calls it:
 So the command needs no flag that names this repository.
 
 With `--source-digest <commit>`, the command also fails unless the file was built
-from that commit. Step 7 runs it that way on each file before it attaches one.
+from that commit. Step 7 runs it that way on each file before it attaches one, and
+`actions/bump-cask` on each file of the published release.
 
 ## Raise GoReleaser
 
@@ -228,7 +289,8 @@ with the action at the branch and `dry_run=true`.
 | Where | What |
 |---|---|
 | [`tests/go-release.test.sh`](../tests/go-release.test.sh), in `go-release-test` | The real script and the action's own configuration through the real GoReleaser, over modules that the test makes. `gh` is a stub, so no case touches GitHub. |
-| A caller | The steps of `action.yml` itself: the checkout, the installs, the attestation, and the requests to GitHub. No job of this repository runs them. |
+| [`tests/bump-cask.test.sh`](../tests/bump-cask.test.sh), in `bump-cask-test` | The real script of `actions/bump-cask`, over releases and taps that the test makes. `gh` is a stub here too. |
+| A caller | The steps of both `action.yml` files and of the reusable `update-tap.yml`: the checkouts, the installs, the attestation, the requests to GitHub and the push to the tap. No job of this repository runs them. |
 
 ### Measured in a caller, 2026-12-28
 
@@ -251,3 +313,23 @@ one run there.
 | `dry_run=true`, dispatched from a branch | Green. The draft's target, its time and each file's sha256 were unchanged, and GitHub held no attestation for the four archives of that commit. | 52294640988 |
 | A pull request, with a token that had `contents: read` and `metadata: read` | The snapshot `1.0.0-SNAPSHOT-327bbcf` was built and checked. | 52296275960 |
 | GoReleaser 2.20.7 on the runner, with the action's configuration and no stated name, on a module path that ends in `/v2` | `project_name: v2`, and `couldn't find main file: stat cmd/v2`. | 52296276129 |
+
+### Measured after a publish, 2026-12-28
+
+The same repository, with immutable releases enabled and the caller of
+`update-tap.yml` at the branch that added `cask`. Its input `tap` names
+`akira-toriyama/homebrew-go-release-trial`, a tap that was made for this. Each run
+is one of `go-release-trial`.
+
+| What was done | What it left | Run |
+|---|---|---|
+| The draft `v2.0.0` was published, and the tap held no cask | The release was immutable, its tag was on the draft's target, and none of its six files was newer than the publish. The tap got the cask 26 seconds after the publish, with the bytes of the release's file. Without a token, the four URLs in it answered 200, and each file had the sha256 that the cask and `checksums.txt` give. | 52307988644 |
+| `gh attestation verify` on each of the six files, downloaded from that release | Exit 0 for each. | |
+| The target of the draft `v2.0.1` was moved to the next commit by hand, its files stayed, and it was published | Red, with both commits in the error. The tap stayed at `v2.0.0`. | 52308458167 |
+| A commit that raises the version was pushed, and the draft `v2.0.2` was published after its release run | The tap went from `v2.0.0` to `v2.0.2`. | 52308860919 |
+| The caller was dispatched again without a tag | It took `v2.0.2`, the latest release, and pushed nothing. | 52308999580 |
+| The caller was dispatched with `v2.0.0` | Red, because the tap held `v2.0.2`. | 52309112090 |
+| The same with `allow-downgrade: true`, from a temporary branch | The tap went back to `v2.0.0`. | 52309302355 |
+| `v2.1.0-rc.1` was published as a prerelease | Green. The tap stayed at `v2.0.2`. | 52309219774 |
+| The caller was dispatched with a tag whose release was still a draft | Red, with the advice to publish it. | 52306862721 |
+| A caller with `formula`, first without and then with `formula-source` | The tap's formula went to `v1.0.0`, then to `v2.0.0`. | 52306723117, 52308154750 |

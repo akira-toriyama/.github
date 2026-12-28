@@ -33,7 +33,7 @@ uses: akira-toriyama/.github/.github/workflows/<name>.yml@v2
 | [`go-bite.yml`](.github/workflows/go-bite.yml) | Runs a pull request's new/changed Go tests against the source **before** it; fails the ones that all still pass | per-repo caller |
 | [`swift-bite.yml`](.github/workflows/swift-bite.yml) | The same gate for the Swift half of the fleet (XCTest and swift-testing alike) | per-repo caller |
 | [`swift-latest.yml`](.github/workflows/swift-latest.yml) | Build + test of a Swift package on the newest Xcode that a standard runner label offers (the label `xcode-27`); the repo's own job that runs `actions/swift-build` on macos-26 covers the oldest toolchain the family supports. The macOS job is skipped, and the check passes, for a pull request that changes nothing the build or the tests read and for a push that changes no dependency | fleet-sync (repos with a root `Package.swift`) |
-| [`update-tap.yml`](.github/workflows/update-tap.yml) | Bump the Homebrew formula in `homebrew-tap` on release publish; with `formula-source`, copy the app repo's own formula from the release tag instead | per-repo caller (app repos) |
+| [`update-tap.yml`](.github/workflows/update-tap.yml) | Bring `homebrew-tap` to a published release. With `formula`, bump the app's formula; with `formula-source` too, copy the app repo's own formula from the release tag instead. With `cask`, copy the cask that the release carries, after checking that every file of the release was built from the tag's commit | per-repo caller (app repos, Go tools) |
 
 Retired in `v2.0.0` (frozen `@v1` still serves stragglers, never moved):
 `release.yml` — the git-cliff rolling-DRAFT release, superseded by
@@ -47,7 +47,7 @@ pins glyph's reusable at a concrete release tag, so workflow and binary ship
 lockstep from that one tag. A per-repo caller is edited in place: the **Go**
 callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
 `uses:` job; `swift-format` / `design-md-lint` are opt-in and paths-limited;
-`update-tap` carries the app name.
+`update-tap` carries the name of the formula or the cask.
 
 ### Adopting Go CI in a new Go repo
 
@@ -81,6 +81,7 @@ callers keep repo-specific jobs (fuzz / smoke / drift guards) alongside the
 | [`actions/swift-bite`](actions/swift-bite/action.yml) | The swift-bite gate as a step (the reusable above wraps it) |
 | [`actions/swift-scope`](actions/swift-scope/action.yml) | Decide whether a change can alter what `swift-latest.yml` builds or tests (output `run`, `false` only when it cannot). Needs a checkout with the full history |
 | [`actions/bump-formula`](actions/bump-formula/action.yml) | Move a Homebrew formula to a new tag + source sha256 in place. With `source-path`, replace it instead with the copy at that path in the tag's source tarball. The pure file-mutation half of `update-tap.yml`, extracted so it can be table-tested. A backward move is refused unless `allow-downgrade`. A copy that would drop an edit made in the tap is refused unless `discard-tap-edits` |
+| [`actions/bump-cask`](actions/bump-cask/action.yml) | Write the cask of a published release over the tap's copy. The cask half of `update-tap.yml`. It refuses a release that holds a file built from another commit than the tag's, and a backward move unless `allow-downgrade`; a prerelease changes nothing. Why and what to do then: [`go-release.md`](docs/go-release.md#the-tap) |
 | [`actions/textlint`](actions/textlint/action.yml) | Install the textlint that its lockfile pins and lint the files that the given git `pathspec` patterns match (the reusable above wraps it) |
 
 ```yaml
@@ -281,7 +282,7 @@ all it takes to surface a Sponsor button fleet-wide, should that ever change.
 - [`swift-format-adoption.md`](docs/swift-format-adoption.md) — the house procedure for turning the `swift-format` gate green in a new Swift repo.
 - [`go-bite.md`](docs/go-bite.md) — why a test that passes without its own fix is refused, what the gate does and does not judge, and when opting out is honest.
 - [`go-deadcode.md`](docs/go-deadcode.md) — why a function that no binary reaches fails CI, what the gate reads and misses, the three ways out of a finding, and how to turn it on.
-- [`go-release.md`](docs/go-release.md) — how a Go tool's release gets its files: the caller of `actions/go-release`, what the repository must hold, what a run does to the draft and why, and how to raise GoReleaser.
+- [`go-release.md`](docs/go-release.md) — how a Go tool is released: the caller of `actions/go-release`, what the repository must hold, what a run does to the draft and why, how the cask gets to the tap and what to do when it does not, and how to raise GoReleaser.
 - [`jscpd-adoption.md`](docs/jscpd-adoption.md) — jscpd stays an on-demand duplication-measuring tool, never a CI gate: the pinned command, the load-bearing ignore list, and the fleet measurements behind the call.
 - [`prose-lint.md`](docs/prose-lint.md) — Vale checks every repo's committed English Markdown (spelling against vocabularies, repeated words, sentences over 100 words) and fails CI on a finding; textlint does the same for the Japanese sentences of the documents written for Claude and of one private repository; the decisions behind both, Vale's configuration and how to add a word, and the measurements.
 - [`swift-bite.md`](docs/swift-bite.md) — the same gate for Swift, and the measured `swift test` semantics (filter dialect, verdict lines, the empty-match exit 0) the design rests on.
