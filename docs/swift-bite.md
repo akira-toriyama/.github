@@ -85,7 +85,7 @@ there, which is a bite — the safe direction.
 
 The reusable has two jobs, and both run the same script. `scope` runs it on
 `ubuntu-latest` with `scope-only: true`, which stops it before the first step that
-needs Swift. By then the script has asked the three questions that git alone can
+needs Swift. By then the script has asked the four questions that git alone can
 answer, in this order:
 
 | Question | If yes |
@@ -93,9 +93,10 @@ answer, in this order:
 | Are all the changed files under `Tests/`? | stood down |
 | Does every commit carry a `Bite-exempt: <reason>` trailer? | waived |
 | Is there no Swift test file that was added or changed? | stood down |
+| Is there no `Package.swift` at the root of the pre-change tree? | stood down |
 
 After a yes, the summary of `bite / scope` gives the reason, and `bite / bite` is
-skipped, so the pull request takes no macOS runner. After three noes, `bite` starts on
+skipped, so the pull request takes no macOS runner. After four noes, `bite` starts on
 macOS and gives the verdict. It also decides everything that needs the scanner: a
 `bite-exempt:` comment above a test, and an edit that changes only comments.
 

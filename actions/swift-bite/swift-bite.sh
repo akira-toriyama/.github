@@ -35,6 +35,8 @@
 #   - The pull request changes nothing outside Tests/ — it claims nothing about
 #     shipping behaviour.
 #   - No test function was added, and none changed beyond comments/blank lines.
+#   - The pre-change tree has no Package.swift at its root: the pull request brings
+#     the package, so there is no earlier one for its tests to fail against.
 #   - Every selected test carries `bite-exempt: <reason>` in the comment block
 #     directly above it (a characterisation test pinning CURRENT behaviour).
 #   - EVERY commit in the range carries a `Bite-exempt: <reason>` git trailer
@@ -233,6 +235,14 @@ fi
 
 if [ ! -s "$work/added" ] && [ ! -s "$work/modified" ]; then
   stand_down "no Swift test file was added or changed"
+fi
+
+# Asked with ls-tree: it exits 0 when the path is absent, so a git error is not read as
+# "no package". A tree WITH a manifest that does not compile stays exit 2, below.
+manifest="$(git ls-tree --name-only "$before" -- Package.swift)" \
+  || die "cannot read the pre-change tree at $before"
+if [ -z "$manifest" ]; then
+  stand_down "there is no Package.swift in $short, the source before this pull request, so there is no earlier package for the new tests to fail against"
 fi
 
 # Everything below reads Swift. Whatever can be decided without it belongs above.
