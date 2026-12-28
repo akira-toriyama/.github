@@ -42,4 +42,4 @@ permissions:
 
 jobs:
   commit-lint:
-    uses: akira-toriyama/glyph/.github/workflows/lint.yml@v8.1.1
+    uses: akira-toriyama/glyph/.github/workflows/lint.yml@v8.1.2
