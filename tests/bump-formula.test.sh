@@ -112,6 +112,18 @@ else
   fail "url mismatch loud-fails, formula untouched"
 fi
 
+# An app's first release: the tap holds no formula yet. The error must name the
+# formula and say to add it by hand, and nothing may be created at the path.
+WORK="$(mktemp -u "${TMPDIR:-/tmp}/bump-formula-test.XXXXXX")" || exit 1
+run_on v1.0.0 "$NEWSHA" akira-toriyama/facet facet false
+if [ "$RC" -eq 1 ] && [ ! -e "$WORK" ] \
+  && grep -q "::error::The tap holds no Formula/facet.rb" <<<"$OUT" \
+  && grep -q "open a pull request to the tap that adds Formula/facet.rb" <<<"$OUT"; then
+  pass "a formula missing from the tap fails and says to add the first one by hand"
+else
+  fail "a formula missing from the tap fails and says to add the first one by hand"
+fi
+
 # Two consecutive bumps across the double-digit boundary, on ONE file — the real
 # release loop, where each bump reads the formula the previous one wrote. Both
 # hops are live today (the fleet is at v0.11.x), and each pins a different thing
@@ -353,6 +365,20 @@ if [ "$RC" -eq 1 ] && untouched \
 else
   src_fail "copy: a tag without the file fails, formula untouched"
 fi
+
+# An app's first release: the source is there, the tap's formula is not.
+# discard-tap-edits must not turn the copy into the one that creates it.
+for discard in false true; do
+  src_case; release v1.0.0 v0.0.0 "$ZEROSHA" "$A"
+  run_src v1.0.0 false "$discard"
+  if [ "$RC" -eq 1 ] && [ ! -e "$WORK" ] && fetched "" \
+    && grep -q "::error::The tap holds no Formula/facet.rb" <<<"$OUT" \
+    && grep -q "open a pull request to the tap that adds Formula/facet.rb" <<<"$OUT"; then
+    src_pass "copy: a formula missing from the tap fails (discard-tap-edits=$discard)"
+  else
+    src_fail "copy: a formula missing from the tap fails (discard-tap-edits=$discard)"
+  fi
+done
 
 src_case; tap v1.0.0 "$OLDSHA" "$A"; release v0.9.0 v0.0.0 "$ZEROSHA" "$B"
 run_src v0.9.0 false false
