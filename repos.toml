@@ -192,6 +192,7 @@ skip-fleet-sync = "a GitHub template repository for other people: a repository m
 
 [repos.prq]
 codeql = ["go"]
+skip-immutable-releases = "not yet: t-3adv attaches the files to the draft, before the publish, and t-9kpz then asks the user to enable it"
 
 [repos.quern]
 codeql = ["go"]
