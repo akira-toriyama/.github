@@ -5,6 +5,7 @@ updates:
     # lives nested, so it needs its own directory entry to get bumped too.
     directories:
       - "/"
+      - "/actions/go-release"
       - "/actions/swift-build"
       - "/actions/textlint"
     schedule:

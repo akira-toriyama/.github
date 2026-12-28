@@ -964,6 +964,47 @@ jobs:
       - name: Table-test go-bite
         run: bash tests/go-bite.test.sh
 
+  # actions/go-release builds the release of every Go tool of the fleet, and a
+  # caller reaches it only through the moving tag. The table runs the real script
+  # and the action's own goreleaser.yaml through the real GoReleaser, over modules
+  # it makes itself, with a stubbed gh. The GoReleaser is the version that
+  # action.yml names, read from that file: the pull request that raises the
+  # version is judged by the version it raises to. The wrapper's own steps (its
+  # checkout, the attestation, the requests to GitHub) run in no job here,
+  # because they need a repository in the shape of a Go tool and a draft
+  # release: a caller runs them (docs/go-release.md, "What is tested where").
+  go-release-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Builds its own repos under mktemp; never pushes (zizmor artipacked).
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          # The table's modules import nothing, so a cache would hold nothing.
+          # zizmor asks for this line in a job that has GoReleaser in it
+          # (cache-poisoning).
+          cache: false
+      - name: Read the GoReleaser that the action installs
+        id: pin
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^ *version: *(v[0-9]+\.[0-9]+\.[0-9]+) *$/\1/p' actions/go-release/action.yml)"
+          if [ "$(printf '%s\n' "$version" | grep -c .)" -ne 1 ]; then
+            echo "::error::want one line 'version: vX.Y.Z' in actions/go-release/action.yml, the GoReleaser to install"
+            exit 1
+          fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: ${{ steps.pin.outputs.version }}
+          install-only: true
+      - name: Table-test go-release
+        run: bash tests/go-release.test.sh
+
   # The gate that go-ci.yml runs for a caller with `deadcode: true`. A gate that
   # sees less reads like a module without dead code, so the table holds each pass
   # next to the finding it must not hide. It runs the deadcode that the gate's own
