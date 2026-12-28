@@ -652,8 +652,9 @@ same lines at the same place, is left out. The header of
 [`scripts/review-gate.sh`](../scripts/review-gate.sh) holds the rule, and says
 which lines of such a hunk count all the same.
 
-All of this was measured on 2026-12-28, with the scripts of `e2beca3` and
-`b1328b3`. `b1328b3` is the first with the rule.
+All of this was measured on 2026-12-28, with three scripts: `e2beca3` is
+without the rule, `b1328b3` is the first with it, and `b29f98c` also fails two
+shapes of a pull request that `b1328b3` passes.
 
 **The pull request that showed the count.** On
 [wand#293](https://github.com/akira-toriyama/wand/pull/293) the review was at
@@ -695,6 +696,32 @@ and was merged in. The threshold was the default 10.
   lines had changed. On the last one 12 had, and the gate counts 9: the head
   holds three reviewed lines twice, and a line that reads like a reviewed one of
   its file counts as reviewed ([Limits](#limits)).
+
+**Two shapes that `b1328b3` passes and `b29f98c` fails.** In each, the merge
+into the base branch does what the review did not see: it adds lines that the
+base branch deleted, or keeps lines that the pull request took out. The table
+test holds both.
+
+| Pull request | `b1328b3` counts | `b29f98c` counts |
+|---|---|---|
+| It moves three functions to another file, and the base branch deletes them. `git merge` prints no conflict, and the head puts back the 12 lines that the base branch deleted | 0 | 12, and at GitHub too ([#326](https://github.com/akira-toriyama/glyph-livefire/pull/326), [52212177682](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52212177682)) |
+| It takes 20 lines of the base branch out. After the review the branch is built again on the commit before those lines, so a merge keeps them. Another branch holds the reviewed commit, so the checkout has it | 0 | 20 |
+
+`b29f98c` was also run on these:
+
+- **The pins at GitHub**
+  ([#327](https://github.com/akira-toriyama/glyph-livefire/pull/327)): `PASS`
+  with 10 lines pushed beside the merge
+  ([52212149060](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52212149060)),
+  and `FAIL` with one more
+  ([52212207882](https://github.com/akira-toriyama/glyph-livefire/actions/runs/52212207882)).
+- **405 pairs of commits** from 125 merged pull requests of 21 repositories,
+  chosen as above, at most 4 pairs from each. The count is lower than that of
+  `e2beca3` on 7 pairs and higher on none, and the verdict is the same on all.
+- **136 random pull requests** that also move blocks of lines between files, in
+  which no two lines read the same. The count is never below the number of lines
+  that had changed. On the first 93 of them the count of `b1328b3` is below it
+  5 times, and passes two pull requests with 28 and 31 changed lines.
 
 **Five broader rules were not taken**, because each passes a pull request that
 the gate fails. Each row is a rule, a pull request that it passes at the
@@ -917,6 +944,8 @@ review, so a lower threshold also sends more fixes to a second reviewer.
   needed. The two that name a file of 40 lines were measured on 2026-12-28:
   - The two sides differ in one line of the hunk, or one of them changes a line
     next to it. The hunk counts in full.
+  - Both take a line out, and the head or the base branch puts in one that reads
+    the same at another place, such as a `}`. That line counts.
   - The pull request also renames a file after the review. The count without
     pairing then holds that file in full under both names, and the smaller count
     can be the one that leaves nothing out.
