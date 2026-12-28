@@ -221,6 +221,8 @@ language. When it is red for a repo:
 
 - `undecided:` names the languages. Look at the files, because the name of a language does
   not say what its code is for, and write each language in `codeql` or in `skip-codeql`.
+  If the last file of the language is gone, write nothing: GitHub counts it for a while.
+  `glyph-livefire` still had its Ruby 55 minutes after the push that deleted it.
 - `mismatched:` — if the answer is right, make the setup follow it:
   `APPLY=1 WITH_CODEQL=1 ONLY=<repo> ./scripts/apply-repo-settings.sh`. If the setup is
   right, change the answer.
