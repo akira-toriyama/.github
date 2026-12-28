@@ -69,11 +69,15 @@
 # A hunk that differs in one line stays in the set and counts in full: the head
 # then lacks a line that the review saw, as when a conflict was resolved to the
 # base's line. Two kinds of lines of a hunk that both hold stay in the set too:
-#   - one that the diff at the head undoes: the pull request took it back after
-#     the merge, and it counts as it did before the base branch had it
-#   - one that both took out and that the base branch put in at another place,
-#     unless the pull request put it there as well: the base branch moved the
-#     line, so the head holds what the review saw deleted
+#   - one that both put in and that the diff at the head takes out: the pull
+#     request took it back after the merge, and it counts as it did before the
+#     base branch had it
+#   - one that both took out and that the head holds all the same: the pull
+#     request put it back, or had moved it to another place, or the base branch
+#     moved it, and not to the place where the pull request did
+# Nothing is left out once the branch is built again on an older commit of the
+# base branch: the diff between the two merge bases then runs backwards, and
+# holds a change that the pull request undid at the review and undoes no more.
 # The `-M` count leaves nothing out, and the smaller count is the one used.
 #
 # A BASE BRANCH THAT CHANGES AFTER A REVIEW. `gh pr edit --base` gives a pull
@@ -345,7 +349,7 @@ leave_out() {
   pr_lines "$1" "$2" --no-renames hunks >"$tmp/base.hunks" \
     && pr_lines "$1" "$reviewed" --no-renames hunks >"$tmp/reviewed.hunks" \
     && LC_ALL=C awk -F '\t' '
-      from == "head" { at_head[$0]++; next }
+      from == "head" { if ($2 ~ /^-/) cut[$0]++; else put[substr($0, length($1) + 3)]++; next }
       { hunk = $1 FS $2; line = substr($0, length(hunk) + 2) }
       from == "base" { theirs[hunk, ++in_theirs[hunk]] = line; base_hunk[++b] = hunk; base_line[b] = line; next }
       {
@@ -354,11 +358,11 @@ leave_out() {
         path[++n] = $1; hunk_of[n] = hunk; text[n] = line
       }
       function both(h) { return in_ours[h] == in_theirs[h] && !(h in differs) }
-      function undone(i) { return at_head[path[i] FS (text[i] ~ /^-/ ? "+" : "-") substr(text[i], 2)]-- > 0 }
-      function moved(i) { return text[i] ~ /^-/ && put[substr(text[i], 2)]-- > 0 }
+      function undone(i) { return text[i] ~ /^\+/ && cut[path[i] FS "-" substr(text[i], 2)]-- > 0 }
+      function kept(i) { return text[i] ~ /^-/ && put[substr(text[i], 2)]-- > 0 }
       END {
         for (i = 1; i <= b; i++) if (base_line[i] ~ /^\+/ && !both(base_hunk[i])) put[substr(base_line[i], 2)]++
-        for (i = 1; i <= n; i++) if (!both(hunk_of[i]) || undone(i) || moved(i)) print path[i] FS text[i]
+        for (i = 1; i <= n; i++) if (!both(hunk_of[i]) || undone(i) || kept(i)) print path[i] FS text[i]
       }
     ' from=head "$tmp/head.split" from=base "$tmp/base.hunks" from=reviewed "$tmp/reviewed.hunks" >"$tmp/reviewed.own"
 }
@@ -428,7 +432,9 @@ count_since() {
   else
     from="$(merge_base "$base" "$reviewed")" \
       || die "cannot count the lines changed since the reviewed commit $reviewed: it has no merge base with $base"
-    to="$head_from"
+    # The base branch went from one to the other only when it holds them in
+    # that order (A CHANGE THAT THE BASE BRANCH MAKES TOO).
+    if git -C "$dir" merge-base --is-ancestor "$from" "$head_from"; then to="$head_from"; else to="$from"; fi
   fi
   since_counts "$from" "$to" || die "cannot count the lines changed since the reviewed commit $reviewed"
   since=$((paired > apart ? paired : apart))

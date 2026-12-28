@@ -533,6 +533,18 @@ gate synchronize "" '["reviewed"]'
 expect "12 lines that the pull request puts back count, though the base branch took lines that read the same out of the file" 1 \
   "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
 
+# The pull request moves f1 to f3 to another file, and the base branch deletes
+# them. git merges the two without a conflict, and the head puts back what the
+# base branch deleted.
+fresh; go_funcs a.go 12; more_base
+go_funcs a.go 12 4; go_funcs b.go 3; lines a.txt 1 30; reviewed_at="$(commit "move f1 to f3 to b.go, add a.txt")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+g switch -q main; go_funcs a.go 12 4; main_does "main deletes f1 to f3"
+g merge -q --no-edit main
+gate synchronize "" '["reviewed"]'
+expect "12 lines that the pull request moved to another file, and that the base branch deletes, count" 1 \
+  "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
 # The base branch renames f.txt to g.txt, and the review saw g.txt as that
 # rename leaves it, beside f.txt with 12 more lines. The merge that git 2.54
 # makes has no f.txt, and prints no conflict: the 12 lines are gone.
@@ -558,6 +570,17 @@ commit "merge, keeping the renamed file" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "a file that the review saw deleted, and that the merge keeps under the name the base branch gave it, counts its 40 lines" 1 \
   "FAIL re-review — 40 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# The review saw the pull request take 20 lines of the base branch out. The
+# branch is built again on the commit before them, so a merge keeps them. Another
+# branch holds the reviewed commit, and the checkout has it.
+fresh; older="$(g rev-parse HEAD)"; lines base.txt 1 60; more_base
+lines base.txt 1 40; lines a.txt 1 30; reviewed_at="$(commit "take 20 lines out, add a.txt")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+g branch -q keep; g reset -q --hard "$older"; lines a.txt 1 30; commit "a.txt on the older commit" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "20 lines that the review saw taken out, and that a branch built again on an older base commit leaves in, count" 1 \
+  "FAIL re-review — 20 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
 
 # --- renames after a review -----------------------------------------------------
 # mix <n> — new.txt holds the first <n> of old.txt's 40 lines, then lines of its
