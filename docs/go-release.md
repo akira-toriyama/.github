@@ -81,7 +81,8 @@ builds and checks and writes nothing: no attestation, and no change to a draft.
 
 The same build runs on a pull request with a token that can only read. With an
 empty `tag`, GoReleaser builds a snapshot, whose version is the last tag's with
-`-SNAPSHOT-` and the short commit after it.
+`-SNAPSHOT-` and the short commit after it: `1.0.0-SNAPSHOT-327bbcf` after the
+tag `v1.0.0`, and `0.0.0-SNAPSHOT-…` in a repository without a tag.
 
 ```yaml
   release-dryrun:
@@ -112,8 +113,9 @@ from the repository.
 Three of these have a reason that the files do not show:
 
 - **The name is stated to GoReleaser.** Left to itself, GoReleaser 2.20.7 takes
-  the last element of the module path, so it names a module whose path ends in
-  `/v2` "v2" and looks for `cmd/v2`. The table test builds such a module.
+  the last element of the module path, and not the name in the URL of `origin`.
+  So it names a module whose path ends in `/v2` "v2" and looks for `cmd/v2`.
+  The table test builds such a module under the stated name.
 - **The description is the repository's**, so that no file holds a second wording
   of it.
 - **Every date in a build is the commit's.** One commit and one version give the
@@ -160,14 +162,23 @@ points at. A draft with `checksums.txt` holds all six.
   ones.
 - **They are deleted before the build**, so a build that fails leaves a draft
   without files, not one with the files of an earlier commit.
-- **The target is read twice.** A second run of an older workflow run is refused
-  at step 1. A draft that a later push moved during the build is refused at
-  step 7.
+- **The target is read twice.** When the failed job of an older workflow run is
+  run again, it is refused at step 1. A draft that a later push moved during the
+  build is refused at step 7.
 
-Before step 1, the draft can hold the files of an earlier commit: glyph points
-the draft at the new commit before this action starts. So the rule of
-[Check the draft](app-release.md#check-the-draft) holds here too: publish only
-after the release run of the commit that the draft points at has succeeded.
+Two states are outside that rule, and [Check the draft](app-release.md#check-the-draft)
+covers both:
+
+- **Before step 1, the draft holds the files of the commit before.** glyph points
+  the draft at the new commit, and this action's job starts after that: 22 and
+  90 seconds later in the two runs that were timed. So publish only after the
+  release run of the commit that the draft points at has succeeded.
+- **When every job of an older workflow run is run again, the draft goes back to
+  that run's commit.** glyph's job runs first and points the draft at the older
+  commit, with the version that it computes there. The action then finds the
+  draft at its own commit and attaches that commit's files. The draft agrees
+  with itself and is behind `main`, so check that it points at the head of
+  `main`.
 
 ## Publish
 
@@ -182,6 +193,23 @@ the human, and publish with the same command. Two things differ for a Go tool:
 
 - **The cask is a file of the release.** The repository holds no formula and no
   `update-tap.yml`, and this action writes nothing to the tap.
+
+## Verify a file
+
+This command checks that a workflow of the repository built a file of the
+release. All six files pass it, `checksums.txt` and the cask included.
+
+```sh
+gh attestation verify <file> --repo akira-toriyama/<name>
+```
+
+The signer is the repository's own `release.yml` on `main`, because a composite
+action runs inside the job that calls it:
+`https://github.com/akira-toriyama/<name>/.github/workflows/release.yml@refs/heads/main`.
+So the command needs no flag that names this repository.
+
+With `--source-digest <commit>`, the command also fails unless the file was built
+from that commit. Step 7 runs it that way on each file before it attaches one.
 
 ## Raise GoReleaser
 
@@ -201,3 +229,25 @@ with the action at the branch and `dry_run=true`.
 |---|---|
 | [`tests/go-release.test.sh`](../tests/go-release.test.sh), in `go-release-test` | The real script and the action's own configuration through the real GoReleaser, over modules that the test makes. `gh` is a stub, so no case touches GitHub. |
 | A caller | The steps of `action.yml` itself: the checkout, the installs, the attestation, and the requests to GitHub. No job of this repository runs them. |
+
+### Measured in a caller, 2026-12-28
+
+`akira-toriyama/go-release-trial` is a repository that was made to run the
+action: a tool that prints its version, with the caller above at the branch of
+the action, glyph v8.1.2, and the tag `v1.0.0` on its first commit. Each row is
+one run there.
+
+| What was done | What the run left | Run |
+|---|---|---|
+| A commit that raises the version was pushed to `main` | The draft `v1.0.1` pointed at that commit and held the six files. No tag `v1.0.1` existed. | 52290910057 |
+| `gh attestation verify` on each of the six files, downloaded from that draft | Exit 0 for each. The signer was `release.yml@refs/heads/main` of the repository, and the source commit was the draft's. | 52290910057 |
+| The same commit and version, built on a Mac with the same script | `checksums.txt` and the cask had the same bytes as the runner's. | 52290910057 |
+| A commit that raises the version to `v1.1.0` | Six files named `1.1.0`, and none named `1.0.1`. | 52291360028 |
+| A commit that does not compile | The run ended red. The draft pointed at that commit and held no file. | 52292253623 |
+| A commit that makes the next version `v2.0.0`, with a module path without `/v2` | The run ended red before the build, with the path to move the module to. The draft held no file. | 52292818331 |
+| A commit that moves the module path to `/v2` | Six files named `2.0.0`. | 52293082502 |
+| The failed job of run 52292818331, run again after that | Red at step 1: the draft pointed at the later commit. The draft's files stayed as they were. | 52292818331, attempt 2 |
+| Every job of run 52292512557, an older green run, run again | glyph pointed the draft back at that run's commit and named it `v1.1.0`. The action attached that commit's files, with the bytes of the first attempt. | 52292512557, attempt 2 |
+| `dry_run=true`, dispatched from a branch | Green. The draft's target, its time and each file's sha256 were unchanged, and GitHub held no attestation for the four archives of that commit. | 52294640988 |
+| A pull request, with a token that had `contents: read` and `metadata: read` | The snapshot `1.0.0-SNAPSHOT-327bbcf` was built and checked. | 52296275960 |
+| GoReleaser 2.20.7 on the runner, with the action's configuration and no stated name, on a module path that ends in `/v2` | `project_name: v2`, and `couldn't find main file: stat cmd/v2`. | 52296276129 |
