@@ -445,7 +445,7 @@ for line in "${REPOS[@]}"; do
       misplaced=$((misplaced + 1))
     fi
   else
-    have="" code=""
+    have="" code="" differs_by=""
     if ! cs=$(get_field "repos/$full/code-scanning/default-setup" '"\(.state) \(.languages // [] | join(" "))"'); then
       unreadable "code scanning default setup"
     elif [ "${cs%% *}" != configured ] && ! in_list actions "${cs#* }"; then
@@ -467,7 +467,7 @@ for line in "${REPOS[@]}"; do
         fi
       fi
       if [ -z "$(without "$want" "$have")$(without "$have" "$want")" ]; then
-        echo "    ok: code scanning runs [$(commas "$have")] in $label"
+        [ -n "$differs_by" ] || echo "    ok: code scanning runs [$(commas "$have")] in $label"
       else
         body=$(jq -nc --arg languages "$want" '{state: "configured", languages: ($languages | [splits(" +") | select(. != "")])}')
         run "code scanning in $label: [$(commas "$have")] -> $(jq -r '"[\(.languages | join(", "))]"' <<<"$body")" - \

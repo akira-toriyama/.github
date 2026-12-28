@@ -948,6 +948,7 @@ if [ "$RC" -ne 0 ] \
   && [ "$(findings)" = "$want" ] \
   && grep -q "undecided=1 misplaced=0 mismatched=4 unlisted=0 across 7 repo(s)" <<<"$OUT" \
   && grep -q "and 4 repo(s) whose CodeQL languages are not the ones it gives" <<<"$OUT" \
+  && ! grep -qE "ok: code scanning .* in (both|grown|short)" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/bodies.log")" = "repos/akira-toriyama/fresh/code-scanning/default-setup	{\"state\":\"configured\",\"languages\":[\"actions\"]}" ]; then
   pass "a run without WITH_CODEQL names every difference from the answers, and writes nothing but the baseline"
 else
