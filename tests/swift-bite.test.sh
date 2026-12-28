@@ -134,6 +134,16 @@ commit() {
   git -C "$REPO" commit --quiet --allow-empty -m "$1" >/dev/null
 }
 
+# repo_new_without_package leaves the package of repo_new in the working tree, and sets
+# $BEFORE to a commit that does not have it yet.
+repo_new_without_package() {
+  repo_new
+  git -C "$REPO" rm -r --quiet .
+  commit "before, with no package"
+  BEFORE="$(git -C "$REPO" rev-parse HEAD)"
+  git -C "$REPO" checkout --quiet HEAD~1 -- .
+}
+
 # run_gate commits the working tree as the head state and runs the gate over it.
 # Sets OUT (stdout+stderr) and RC.
 run_gate() {
@@ -223,6 +233,13 @@ fix_greet
 run_gate
 expect 0 "a fix with no test change stands the gate down" \
   'no Swift test file was added or changed'
+
+# The pull request that brings the package: the old tree has nothing its tests could fail
+# against, and nothing to compile either.
+repo_new_without_package
+run_gate
+expect 0 "a pull request that brings the package stands the gate down" \
+  'there is no Package.swift in'
 
 # A path that git quotes is refused, also when a long list of paths follows it: 600 KB
 # is more than any pipe holds, so a search that reads the list through a pipe from
@@ -383,6 +400,12 @@ commit "after"
 run_scope "$BEFORE" HEAD
 expect 0 "the scope run stands down on a fix with no test change" \
   '^Stood down: no Swift test file was added or changed' '^GITHUB_OUTPUT=\[judge=false\]$'
+
+repo_new_without_package
+commit "after"
+run_scope "$BEFORE" HEAD
+expect 0 "the scope run stands down on a pull request that brings the package" \
+  '^Stood down: there is no Package.swift in' '^GITHUB_OUTPUT=\[judge=false\]$'
 
 repo_new
 fix_greet

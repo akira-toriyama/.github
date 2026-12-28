@@ -12,8 +12,9 @@ name: swift-bite
 # go-bite already replaced it for the Go half.
 #
 # It stands down on its own when there is nothing to prove (a test-only pull
-# request, no new or changed test function, an explicit opt-out) and says so in
-# the job summary — so it is safe to make a required check.
+# request, no new or changed test function, no package before the pull request,
+# an explicit opt-out) and says so in the job summary — so it is safe to make a
+# required check.
 #
 # Caller skeleton (beside the `build:` job in build.yml):
 #   bite:
