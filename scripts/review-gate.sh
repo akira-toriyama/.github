@@ -44,8 +44,10 @@
 # set at the head and the set at the reviewed commit do not share. That is
 # compared, and not `git diff <reviewed> <head>`, so that merging the base
 # branch into the pull request after a review adds nothing: the base's lines
-# leave both sets when the merge base moves. The price: a line that moves
-# within its file is in both sets and counts as unchanged.
+# leave both sets when the merge base moves, and a change that the base branch
+# makes too leaves the set at the reviewed commit (A CHANGE THAT THE BASE
+# BRANCH MAKES TOO). The price: a line that moves within its file is in both
+# sets and counts as unchanged.
 # The number at the head pairs renamed files (`-M`), as GitHub does. The lines
 # since a review are counted with `-M` and again with `--no-renames`, and the
 # smaller count is used. Each of the two counts whole files for a small change:
@@ -55,12 +57,32 @@
 # `--no-renames` compares a path with the same base text at both commits, so
 # where it is the smaller it has left out no changed line but a moved one.
 #
+# A CHANGE THAT THE BASE BRANCH MAKES TOO. Once the base branch is merged in,
+# such a change is in the diff at the reviewed commit and not in the one at the
+# head, though nobody changed it since the review. The diff at the reviewed
+# commit and the base branch's own diff, from that commit's merge base to the
+# head's, start at one text. So a hunk that both hold, with the same lines at
+# the same place, is one change that both made, and the `--no-renames` count
+# leaves it out of the set at the reviewed commit. The place is compared, and
+# not the text alone: a line can read the same as one that the base branch
+# changed elsewhere in the file.
+# A hunk that differs in one line stays in the set and counts in full: the head
+# then lacks a line that the review saw, as when a conflict was resolved to the
+# base's line. Two kinds of lines of a hunk that both hold stay in the set too:
+#   - one that the diff at the head undoes: the pull request took it back after
+#     the merge, and it counts as it did before the base branch had it
+#   - one that both took out and that the base branch put in at another place,
+#     unless the pull request put it there as well: the base branch moved the
+#     line, so the head holds what the review saw deleted
+# The `-M` count leaves nothing out, and the smaller count is the one used.
+#
 # A BASE BRANCH THAT CHANGES AFTER A REVIEW. `gh pr edit --base` gives a pull
 # request another base branch, and GitHub does when the base branch is merged
 # and deleted. The head is then measured against the new base branch. The
 # reviewed commit is measured from the merge base that the review saw, which
 # THE RECORD keeps. So each line that enters or leaves the pull request's diff
-# with the new base branch counts as changed since the review.
+# with the new base branch counts as changed since the review, and no change
+# that the new base branch holds is left out.
 # While the base branch is the one that the review saw, the reviewed commit is
 # measured against that branch as it is now, and the recorded merge base is
 # not read. The two differ when the base branch takes in commits of the pull
@@ -240,26 +262,28 @@ pr_diff() {
   git -C "$dir" diff --no-color --no-ext-diff --no-textconv "$@" "$from" "$commit" --
 }
 
-# pr_lines <from> <commit> <-M | --no-renames> — the pull request's changed
-# lines at <commit>, one "<path>\t<+ or -><text>" each, and
+# pr_lines <from> <commit> <-M | --no-renames> [hunks] — the pull request's
+# changed lines at <commit>, one "<path>\t<+ or -><text>" each, and
 # "<old path>\t<new path>\t-<text>" for a line that a renamed file lost (see
-# THE PATH OF A LINE). A file header is read only before the file's first hunk
-# and content only after it, so a removed `-- x` (printed `--- x`) is content
-# and never a header. git prints both paths of a file with one prefix, so the
-# two are equal strings for a file that stays, however git quotes them. It
-# ends a path that holds a space with a tab, which is dropped: no path here
-# holds a tab, and each reads as pr_files prints it.
+# THE PATH OF A LINE). With `hunks`, the place of the line's hunk in <from>,
+# `-<line>[,<count>]`, stands between the path and the line. A file header is
+# read only before the file's first hunk and content only after it, so a
+# removed `-- x` (printed `--- x`) is content and never a header. git prints
+# both paths of a file with one prefix, so the two are equal strings for a
+# file that stays, however git quotes them. It ends a path that holds a space
+# with a tab, which is dropped: no path here holds a tab, and each reads as
+# pr_files prints it.
 pr_lines() {
   pr_diff "$1" "$2" "$3" -U0 --src-prefix=b/ --dst-prefix=b/ \
-    | LC_ALL=C awk '
+    | LC_ALL=C awk -v hunks="${4:-}" '
         /^diff --git / { hunk = 0; old = new = ""; next }
         !hunk && /^--- / { old = substr($0, 5); sub(/\t$/, "", old); next }
         !hunk && /^\+\+\+ / { new = substr($0, 5); sub(/\t$/, "", new); next }
         /^@@ / {
           if (!hunk) lost = (new == "/dev/null" || new == old) ? old : (old "\t" new)
-          hunk = 1; next }
-        hunk && /^-/ { print lost "\t" $0 }
-        hunk && /^\+/ { print new "\t" $0 }'
+          hunk = 1; at = hunks ? $2 "\t" : ""; next }
+        hunk && /^-/ { print lost "\t" at $0 }
+        hunk && /^\+/ { print new "\t" at $0 }'
 }
 
 # pr_files <from> <commit> — the files that the pull request's diff holds at
@@ -313,14 +337,44 @@ unshared() {
   ' side=1 "$1" side=-1 "$2"
 }
 
-# since_counts <from> — sets $paired, $apart and $split: the lines changed
+# leave_out <from> <to> — writes $tmp/reviewed.own: the `--no-renames` lines of
+# the reviewed commit, whose diff starts at <from>, without the changes that the
+# base branch made too on its way from <from> to <to> (see A CHANGE THAT THE
+# BASE BRANCH MAKES TOO); reads $tmp/head.split
+leave_out() {
+  pr_lines "$1" "$2" --no-renames hunks >"$tmp/base.hunks" \
+    && pr_lines "$1" "$reviewed" --no-renames hunks >"$tmp/reviewed.hunks" \
+    && LC_ALL=C awk -F '\t' '
+      from == "head" { at_head[$0]++; next }
+      { hunk = $1 FS $2; line = substr($0, length(hunk) + 2) }
+      from == "base" { theirs[hunk, ++in_theirs[hunk]] = line; base_hunk[++b] = hunk; base_line[b] = line; next }
+      {
+        i = ++in_ours[hunk]
+        if (!((hunk, i) in theirs) || theirs[hunk, i] != line) differs[hunk]
+        path[++n] = $1; hunk_of[n] = hunk; text[n] = line
+      }
+      function both(h) { return in_ours[h] == in_theirs[h] && !(h in differs) }
+      function undone(i) { return at_head[path[i] FS (text[i] ~ /^-/ ? "+" : "-") substr(text[i], 2)]-- > 0 }
+      function moved(i) { return text[i] ~ /^-/ && put[substr(text[i], 2)]-- > 0 }
+      END {
+        for (i = 1; i <= b; i++) if (base_line[i] ~ /^\+/ && !both(base_hunk[i])) put[substr(base_line[i], 2)]++
+        for (i = 1; i <= n; i++) if (!both(hunk_of[i]) || undone(i) || moved(i)) print path[i] FS text[i]
+      }
+    ' from=head "$tmp/head.split" from=base "$tmp/base.hunks" from=reviewed "$tmp/reviewed.hunks" >"$tmp/reviewed.own"
+}
+
+# since_counts <from> <to> — sets $paired, $apart and $split: the lines changed
 # since the reviewed commit, whose diff starts at <from>, with every rename
-# paired, with the contradicted ones taken apart, and with none paired
+# paired, with the contradicted ones taken apart, and with none paired. $split
+# is without the $left_out reviewed lines that the base branch changed the same
+# way between <from> and <to>.
 since_counts() {
   measure reviewed "$1" "$reviewed" && take_apart head reviewed && take_apart reviewed head \
+    && leave_out "$1" "$2" \
     && paired="$(unshared "$tmp/head.paired" "$tmp/reviewed.paired")" \
     && apart="$(unshared "$tmp/head.apart" "$tmp/reviewed.apart")" \
-    && split="$(unshared "$tmp/head.split" "$tmp/reviewed.split")"
+    && split="$(unshared "$tmp/head.split" "$tmp/reviewed.own")" \
+    && left_out=$(($(wc -l <"$tmp/reviewed.split") - $(wc -l <"$tmp/reviewed.own")))
 }
 
 head_from="$(merge_base "$base" "$HEAD_SHA")" \
@@ -367,18 +421,20 @@ reviewed_is_here() { git -C "$dir" cat-file -e "$reviewed^{commit}" 2>/dev/null;
 # one now
 since="" was=""
 count_since() {
-  local from
+  local from to
   if [ -n "$reviewed_base" ] && [ "$reviewed_base" != "$base_branch" ]; then
-    was="$reviewed_base" from="$reviewed_from"
+    was="$reviewed_base" from="$reviewed_from" to="$reviewed_from"
     echo "review-gate: the review at ${reviewed:0:7} saw the pull request against $was, from ${from:0:7}, and the base branch is now $base_branch"
   else
     from="$(merge_base "$base" "$reviewed")" \
       || die "cannot count the lines changed since the reviewed commit $reviewed: it has no merge base with $base"
+    to="$head_from"
   fi
-  since_counts "$from" || die "cannot count the lines changed since the reviewed commit $reviewed"
+  since_counts "$from" "$to" || die "cannot count the lines changed since the reviewed commit $reviewed"
   since=$((paired > apart ? paired : apart))
   since=$((since < split ? since : split))
   echo "review-gate: reviewed at ${reviewed:0:7}; $since lines changed since ($paired with every rename paired, $apart with the contradicted ones taken apart, $split with none paired)"
+  [ "$left_out" -eq 0 ] || echo "review-gate: the count with none paired leaves out $left_out reviewed lines, because $base_branch makes the same change"
 }
 
 if [ "$whole" -le "$limit" ]; then

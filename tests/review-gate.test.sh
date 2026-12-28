@@ -12,6 +12,15 @@
 #     from the last push, and merging the base branch in adds none of the
 #     base's lines (the fixture proves `git diff <reviewed> <head>` would have
 #     failed that pull request);
+#   - a change that the base branch makes too, with the same lines at the same
+#     place, adds nothing once the base branch is merged in: a pin that both
+#     raise, and a file that both delete;
+#   - what the pull request itself takes back then still counts: a pin that
+#     both raised, a reviewed line that gave way to the base's as a conflict
+#     was resolved, and functions put back that read in part like the ones the
+#     base branch took out. So do reviewed lines that the merge lost beside a
+#     file that both added, and a file that the pull request deletes and the
+#     base branch renames, which the merge keeps;
 #   - a small fix after which git no longer pairs a file as a rename, and a
 #     rename alone, do not count the whole file as changed since the review,
 #     and more than the threshold of changed lines beside either one fails;
@@ -395,9 +404,9 @@ expect "exactly 10 lines after the review pass" 0 "PASS reviewed — reviewed at
 # review saw, the comm of ubuntu-26.04 (uutils 0.10.0) counts every indented
 # line of the file twice, on every run: 28 here. GNU's and macOS's count 4.
 fresh
-go_funcs() { # go_funcs <file> <count> — <count> functions, a blank line after each
+go_funcs() { # go_funcs <file> <last> [<first>] — functions f<first, or 1> to f<last>, a blank line after each
   local n
-  for ((n = 1; n <= $2; n++)); do printf 'func f%d() int {\n\treturn %d\n}\n\n' "$n" "$n"; done >"$repo/$1"
+  for ((n = ${3:-1}; n <= $2; n++)); do printf 'func f%d() int {\n\treturn %d\n}\n\n' "$n" "$n"; done >"$repo/$1"
 }
 go_funcs a.go 12; reviewed_at="$(commit "twelve functions")"
 comment "github-actions[bot]" "$(record "$reviewed_at")"
@@ -439,6 +448,116 @@ if [ "$two_dot" = "54" ]; then
 else
   bad "the merge fixture should differ by 54 lines two-dot, got $two_dot"
 fi
+
+# --- a change that the base branch makes too ------------------------------------
+# more_base — the base branch is the work tree as it is now
+more_base() { commit "more base" >/dev/null; g update-ref refs/remotes/origin/main HEAD; g branch -q -f main HEAD; }
+# main_does <message> — the work tree becomes the base branch's next commit;
+# called after `g switch -q main` and the change
+main_does() { commit "$1" >/dev/null; g update-ref refs/remotes/origin/main HEAD; g switch -q wo/topic; }
+# pins <version> [<pull request's line>] [<base's line>] — pins.txt: four pins
+# at the version in two places, and lines that stay between them
+pins() {
+  local n
+  for ((n = 1; n <= 30; n++)); do
+    case "$n" in
+      5 | 6 | 20 | 21) echo "pin $n = $1" ;;
+      12) echo "${2:-pins.txt line 12}" ;;
+      28) echo "${3:-pins.txt line 28}" ;;
+      *) echo "pins.txt line $n" ;;
+    esac
+  done >"$repo/pins.txt"
+}
+# both_raise — fresh, with the four pins raised by the reviewed pull request
+# and then by the base branch, each with a line of its own in the file, and
+# the base branch merged in
+both_raise() {
+  fresh; pins 13.2; more_base
+  pins 13.3 "the pull request's line"; lines a.txt 1 30; reviewed_at="$(commit "raise the pins, add a.txt")"
+  comment "github-actions[bot]" "$(record "$reviewed_at")"
+  g switch -q main; pins 13.3 "" "the base's line"; main_does "main raises the pins too"
+  g merge -q --no-edit main
+}
+
+# The shape of wand#293: 8 lines leave the pull request's diff because the base
+# branch holds them, and the pull request changes 10 more.
+both_raise; lines b.txt 1 10; commit "ten lines" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "pins that the base branch raises too leave the diff with the merge and do not count: 10 lines changed since, not 18" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 10 lines changed since" "$PATCH_COMMENT"
+if grep -q "leaves out 8 reviewed lines, because main makes the same change" <<<"$out"; then ok "and the log says how many it left out"; else bad "and the log says how many it left out"; fi
+lines b.txt 1 11; commit "one more" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "and with one more line they are 11, which fail" 1 "FAIL re-review — 11 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# The pull request takes the pins back after the merge. The base branch holds
+# them, so the head's diff has the 8 lines the other way round, and they count
+# beside the 8 that the review saw.
+both_raise; pins 13.2 "the pull request's line" "the base's line"; commit "take the pins back" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "pins that the pull request takes back after the merge count as they did: nothing is left out" 1 \
+  "FAIL re-review — 16 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# Both raise the pins, to two versions, and the conflict is resolved to the
+# base's. The reviewed lines are gone, and nothing is left out.
+fresh; pins 13.2; more_base
+pins 13.3; lines a.txt 1 30; reviewed_at="$(commit "raise the pins, add a.txt")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+g switch -q main; pins 13.4; main_does "main raises the pins further"
+g merge -q --no-edit main >/dev/null 2>&1; pins 13.4; lines b.txt 1 3; commit "merge, resolved to the base's pins" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "reviewed lines that give way to the base's as a conflict is resolved count: 8, and 3 more" 1 \
+  "FAIL re-review — 11 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+fresh; lines gone.txt 1 30; more_base
+g rm -q gone.txt; lines a.txt 1 30; reviewed_at="$(commit "delete gone.txt, add a.txt")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+g switch -q main; g rm -q gone.txt; main_does "main deletes gone.txt too"
+g merge -q --no-edit main
+gate synchronize "" '["reviewed"]'
+expect "a file that the base branch deletes too is 0 lines changed since once the base branch is merged in, not its 30 lines" 0 \
+  "PASS reviewed — reviewed at ${reviewed_at:0:7}, and 0 lines changed since" "$PATCH_COMMENT"
+
+# The pull request and the base branch each take three functions out of a.go,
+# and after the merge the pull request puts its own back. Of those 12 lines, 6
+# read the same as lines that the base took out (`}` and the blank line).
+# Leaving out each reviewed line that the base's own diff prints, wherever it
+# prints it, counts 6 here.
+fresh; go_funcs a.go 12; more_base
+go_funcs a.go 12 4; lines a.txt 1 30; reviewed_at="$(commit "drop f1 to f3, add a.txt")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+g switch -q main; go_funcs a.go 9; main_does "main drops f10 to f12"
+g merge -q --no-edit main >/dev/null
+go_funcs a.go 9; commit "put f1 to f3 back" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "12 lines that the pull request puts back count, though the base branch took lines that read the same out of the file" 1 \
+  "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# The base branch renames f.txt to g.txt, and the review saw g.txt as that
+# rename leaves it, beside f.txt with 12 more lines. The merge that git 2.54
+# makes has no f.txt, and prints no conflict: the 12 lines are gone.
+fresh; lines f.txt 1 40; more_base
+lines a.txt 1 30; cp "$repo/f.txt" "$repo/g.txt"; for ((i = 1; i <= 12; i++)); do echo "one more line $i"; done >>"$repo/f.txt"
+reviewed_at="$(commit "copy f.txt to g.txt, and 12 more lines in f.txt")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+g switch -q main; g mv f.txt g.txt; main_does "main renames f.txt to g.txt"
+g merge -q --no-commit --no-ff main >/dev/null 2>&1
+rm -f "$repo/f.txt"; g show main:g.txt >"$repo/g.txt"; commit "merge, as git 2.54 leaves it" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "12 reviewed lines that the merge lost count, and the 40 of the file that both added do not" 1 \
+  "FAIL re-review — 12 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
+
+# The base branch's own diff without rename pairing holds the deletion of
+# base.txt too, and its 40 lines at the new name.
+fresh; g rm -q base.txt; lines a.txt 1 30; reviewed_at="$(commit "delete base.txt, add a.txt")"
+comment "github-actions[bot]" "$(record "$reviewed_at")"
+g switch -q main; g mv base.txt renamed.txt; main_does "main renames base.txt"
+g merge -q --no-commit --no-ff main >/dev/null 2>&1
+g rm -q --cached --ignore-unmatch base.txt; rm -f "$repo/base.txt"; g show main:renamed.txt >"$repo/renamed.txt"
+commit "merge, keeping the renamed file" >/dev/null
+gate synchronize "" '["reviewed"]'
+expect "a file that the review saw deleted, and that the merge keeps under the name the base branch gave it, counts its 40 lines" 1 \
+  "FAIL re-review — 40 lines changed since" "$DELETE_LABEL|$PATCH_COMMENT"
 
 # --- renames after a review -----------------------------------------------------
 # mix <n> — new.txt holds the first <n> of old.txt's 40 lines, then lines of its
@@ -548,15 +667,15 @@ expect "a rename undone with nothing left at the new path stays paired: the two 
 
 # The first and the third case again, in a pull request that also deletes
 # gone.txt, after the base branch deletes gone.txt too and is merged in. The 30
-# lines of gone.txt count then (Limits in docs/review-gate.md), and a count that
-# leaves them out must still fail these two.
+# lines of gone.txt are in the counts with rename pairing, and the count without
+# it leaves them out and is the smaller.
 olds; lines a.txt 1 30; g rm -q gone.txt; g mv old1.txt new.txt; reviewed_at="$(commit "old1.txt becomes new.txt, gone.txt goes")"
 comment "github-actions[bot]" "$(record "$reviewed_at")"
 main_deletes gone.txt
 g mv new.txt old1.txt; g mv old2.txt new.txt; commit "old2.txt becomes new.txt instead" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "another file renamed to the path still counts after the base branch is merged in" 1 \
-  "$(apart 190 30)" "$DELETE_LABEL|$PATCH_COMMENT"
+  "160 lines changed since \\(30 with every rename paired, 190 with the contradicted ones taken apart, 160 with none paired\\)" "$DELETE_LABEL|$PATCH_COMMENT"
 
 olds; lines a.txt 1 30; g rm -q gone.txt; g mv old1.txt new.txt; extra new.txt 12
 reviewed_at="$(commit "old1.txt becomes new.txt, with twelve lines, gone.txt goes")"
@@ -565,7 +684,7 @@ main_deletes gone.txt
 lines old1.txt 1 40; : >"$repo/new.txt"; extra new.txt 12; commit "undo the rename, and leave the twelve lines" >/dev/null
 gate synchronize "" '["reviewed"]'
 expect "and so does a rename undone with its added lines left at the new path" 1 \
-  "$(apart 110 30)" "$DELETE_LABEL|$PATCH_COMMENT"
+  "80 lines changed since \\(30 with every rename paired, 110 with the contradicted ones taken apart, 80 with none paired\\)" "$DELETE_LABEL|$PATCH_COMMENT"
 
 # In a patch git ends the path of a file whose name holds a space with a tab,
 # and quotes a path that holds a quote. The lines of a rename are taken by the
