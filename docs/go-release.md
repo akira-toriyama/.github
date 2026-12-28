@@ -212,6 +212,8 @@ It leaves the tap as it is, and the run ends red, in these cases:
   on.** The draft was then published before the release run of its commit had
   replaced the files. The check is the attestation of each of the six files, read
   with `--source-digest <the tag's commit>`.
+- **The release holds no `<name>.rb`.** The draft was published while it held no
+  files. Or `cask` in the caller is not the name of the tool: correct it there.
 - **The cask does not fit its own release**: another version, a URL that is no
   file of the release, or the sha256 of other bytes.
 - **The tap holds a newer version.** The input `allow-downgrade` permits the move.
@@ -240,7 +242,7 @@ tag. A tap that has no cask of the tool gets its first one the same way.
 The release stays published, and the tap keeps the version before it. The error in
 the run's log names the cause and says what to do.
 
-- **The files come from another commit, or the cask does not fit.** Release the
+- **A file comes from another commit, or the cask is missing or wrong.** Release the
   next version: land a change that raises the version, and publish its draft after
   the release run of that commit has succeeded. Another run for the same tag is
   refused again. Do not delete the release or its tag

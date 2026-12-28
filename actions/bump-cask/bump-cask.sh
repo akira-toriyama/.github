@@ -87,7 +87,7 @@ if [ -f "$f" ]; then
 fi
 
 jq -e --arg name "$CASK.rb" 'any(.assets[]; .name == $name)' "$work/release.json" >/dev/null \
-  || die "the release $TAG of $REPO holds no $CASK.rb. The tap is untouched. $next"
+  || die "the release $TAG of $REPO holds no $CASK.rb. The tap is untouched. If its cask has another name, pass that name as cask in the caller's update-tap.yml. If it holds no cask, its files are incomplete. $next"
 # refs/tags/, although GitHub documents tags/: that form answers 422 for an
 # annotated tag (measured on glyph's v8.1.2, 2026-12-28).
 commit="$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha)" \

@@ -228,7 +228,7 @@ check "refused: no such release, or a draft" 1 "acme/tool has no published relea
 release 1.2.0; in_tap 1.1.0; write_release nightly false; run nightly
 check "refused: a tag that is no version" 1 "the tag nightly is not vX.Y.Z" untouched
 release 1.2.0; in_tap 1.1.0; rm "$STUB_HOME/files/tool.rb"; write_release v1.2.0 false; run v1.2.0
-check "refused: the release holds no cask" 1 "holds no tool.rb" untouched
+check "refused: the release holds no cask" 1 "holds no tool.rb. The tap is untouched. If its cask has another name" untouched
 for request in fail-release fail-commit fail-download; do
   release 1.2.0; in_tap 1.1.0; : >"$STUB_HOME/$request"; run v1.2.0
   check "$request: a failed request says to run again" 1 "Run this workflow again" untouched
