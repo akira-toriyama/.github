@@ -1,0 +1,21 @@
+
+  # Nix flake updates: every input of flake.lock, batched into one weekly PR.
+  # Appended by fleet-sync only where a root flake.lock exists AND the repo's
+  # table in the hub's repos.toml says `dependabot = ["nix"]`
+  # (fleet/dependabot.d/nix.yml — see the base fleet/dependabot.yml header for
+  # the assembly scheme).
+  - package-ecosystem: nix
+    directory: /
+    schedule:
+      interval: weekly
+    # Same 7-day supply-chain cooldown as github-actions above. An input follows
+    # a branch, so this proposes the newest commit that is 7 days old, not the
+    # head (measured with the Dependabot CLI 1.97.0 on 2026-12-27, t-1p3s).
+    cooldown:
+      default-days: 7
+    groups:
+      nix:
+        patterns: ["*"]
+    commit-message:
+      # Trailing space is load-bearing — see the base fleet/dependabot.yml.
+      prefix: ":arrow_up:(deps) "

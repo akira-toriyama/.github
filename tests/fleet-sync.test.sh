@@ -34,10 +34,11 @@ mkdir "$work/bin"
 #           and the three release workflows in the order it asks for them. A word
 #           is uses (it names the secret), other, broken (does not decode) or an
 #           HTTP status
+#   LOCK    flake.lock in the root: there, or an HTTP status
 # Each read of FILE is a line of $STATE/file-reads, each write one of $STATE/writes.
 # A write to the default branch through the Contents API is refused.
 export SRC=fleet/repo-policy.yml DEST=.github/workflows/repo-policy.yml
-export STATE="$work/state" FILE TREE PR LANE RELEASE
+export STATE="$work/state" FILE TREE PR LANE RELEASE LOCK=404
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -uo pipefail
@@ -99,6 +100,7 @@ case "$cmd $verb $rest" in
       *) fail "$word" ;;
     esac ;;
   "api GET contents/.github/dependabot.yml") holding < fleet/dependabot.yml ;;
+  "api GET contents/flake.lock") echo read >> "$STATE/lock-reads"; [ "$LOCK" = there ] || fail "$LOCK"; echo '{}' | holding ;;
   "api GET contents/.github/workflows/task-lane.yml") workflow "$LANE" ;;
   "api GET contents/.github/workflows/release.yml" | "api GET contents/.github/workflows/update-tap.yml" \
     | "api GET contents/.github/workflows/goreleaser.yml")
@@ -131,7 +133,7 @@ grep -qx ": the PRUNE of the case" "$work/sync.sh" || { echo "FAIL - no PRUNE li
 # run <step>: with FILE, TREE and PR as set. What it prints lands in $got.
 run() {
   rm -rf "$STATE" "$work/tmp"; mkdir -p "$STATE" "$work/tmp"
-  : > "$STATE/writes"; : > "$STATE/file-reads"
+  : > "$STATE/writes"; : > "$STATE/file-reads"; : > "$STATE/lock-reads"
   rc=0
   got="$(MANIFEST="$SRC:$DEST" PRUNE="${PRUNE-}" GH_TOKEN=x OWNER=akira-toriyama EVENT=schedule DRY_RUN='' ONLY_REPO='' \
     WRITE_PAT=x TAP_KEY=x RUNNER_TEMP="$work/tmp" GITHUB_ENV="$work/tmp/env" GITHUB_OUTPUT="$work/tmp/output" \
@@ -259,6 +261,31 @@ RELEASE="500 uses"
 sync "a release workflow that cannot be read, and the next one uses the key" new 0 "tap-secret-set: akira-toriyama/pub-one" \
   "failed=0 secrets-set=1" ! "::warning::"
 LANE=404 RELEASE=404
+
+# The nix block of dependabot.yml: for a repository whose table asks for it and
+# whose root has a flake.lock. The stub's dependabot.yml holds the base alone.
+# assembled <name> <file>...: what the sync step made for the repository.
+assembled() {
+  local name="$1"; shift
+  if cat "$@" | cmp -s - "$work/tmp/assembled/pub-one.yml"; then echo "ok   - sync: $name"; else
+    echo "FAIL - sync: $name (dependabot.yml is not $*)"; fails=$((fails + 1))
+  fi
+}
+base=fleet/dependabot.yml no_dep="ok(up-to-date): akira-toriyama/pub-one .github/dependabot.yml"
+LOCK=there
+sync "a flake.lock, and a table that does not ask for nix" new 0 "$no_dep" "queued=0"
+assembled "and dependabot.yml has no nix block" "$base"
+count "sync: and flake.lock is not even read" 0 lock-reads
+printf '[repos.pub-one]\ndependabot = ["nix"]\n' > "$REPOS_TOML"
+sync "a flake.lock, and a table that asks for nix" new 0 "needs-sync: akira-toriyama/pub-one .github/dependabot.yml" "queued=1 applied=1"
+assembled "and dependabot.yml has the nix block" "$base" fleet/dependabot.d/nix.yml
+LOCK=404
+sync "a table that asks for nix, and no flake.lock" new 0 "$no_dep" "queued=0"
+assembled "and dependabot.yml has no nix block then either" "$base"
+LOCK=500
+sync "a table that asks for nix, and a flake.lock that cannot be read" new 1 \
+  "::warning::fleet: dependabot probe failed for akira-toriyama/pub-one flake.lock" "HTTP 500" "queued=0 applied=0 pending(pr)=0 failed=1"
+echo '[repos.pub-one]' > "$REPOS_TOML"; LOCK=404
 
 # A retired path, which is DEST once more: the first read of FILE is the canonical's.
 PRUNE="$DEST"

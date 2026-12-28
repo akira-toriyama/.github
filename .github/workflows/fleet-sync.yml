@@ -241,14 +241,15 @@ jobs:
           # t-dk1e tracks: verify what landed instead of trusting what was sent.
           [ "${#REPOS[@]}" -ge 1 ] || { echo "::error::empty repo list from gh repo list — aborting (transient API failure?)."; exit 1; }
 
-          # What repos.toml says about them. SKIPPED, HELD and UNLISTED hold the
-          # names of private repos too: test against them, never print them, and
-          # never hand them to GITHUB_ENV, which the log of the next step shows
-          # (scripts/fleet-repos.sh). A file with a finding of its own answers
+          # What repos.toml says about them. SKIPPED, HELD, DEPENDABOT and UNLISTED
+          # hold the names of private repos too: test against them, never print
+          # them, and never hand them to GITHUB_ENV, which the log of the next step
+          # shows (scripts/fleet-repos.sh). A file with a finding of its own answers
           # nothing, and then the run ends here: an empty SKIPPED would write the
           # canonicals over the files that the skipped repos own.
           if ! SKIPPED="$(bash scripts/fleet-repos.sh list skip-fleet-sync <<<"$listing")" \
             || ! HELD="$(bash scripts/fleet-repos.sh list hold <<<"$listing")" \
+            || ! DEPENDABOT="$(bash scripts/fleet-repos.sh list dependabot <<<"$listing")" \
             || ! UNLISTED="$(bash scripts/fleet-repos.sh unlisted <<<"$listing")"; then
             echo "::error::could not read repos.toml — refusing to write without knowing which repos and which canonicals to leave out"
             exit 1
@@ -305,8 +306,14 @@ jobs:
             dep_src="$RUNNER_TEMP/assembled/$repo.yml"
             cp fleet/dependabot.yml "$dep_src"
             dep_ok=true
-            for probe in go.mod:gomod Package.swift:swift package.json:npm; do
+            for probe in go.mod:gomod Package.swift:swift package.json:npm flake.lock:nix; do
               manifest="${probe%%:*}"; eco="${probe##*:}"
+              # nix needs the repo's `dependabot` key in repos.toml as well: nine
+              # repos have a root flake.lock (2026-12-28), and the weekly bump
+              # was asked for on dotfiles alone (t-v4wd).
+              if [ "$eco" = nix ]; then
+                case " $DEPENDABOT " in *" $repo:nix "*) ;; *) continue ;; esac
+              fi
               probe_err="$RUNNER_TEMP/dep-probe.err"
               if gh api "repos/$full/contents/$manifest" >/dev/null 2>"$probe_err"; then
                 cat "fleet/dependabot.d/$eco.yml" >> "$dep_src"
