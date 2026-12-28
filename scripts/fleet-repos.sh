@@ -13,8 +13,11 @@
 #           --json id,name,visibility` prints; more fields do no harm
 #   stdout: check, compare: one line that says how much was read
 #           unlisted: the names of the repositories without a table
-#           list: the names of the repositories that carry <key>, or, for the
-#           key `hold`, the `repo:src-glob` pairs that fleet-held.sh takes
+#           list: the names of the repositories that carry <key>. For the key
+#           `hold`: the `repo:src-glob` pairs that fleet-held.sh takes. For
+#           `codeql` and `skip-codeql`: `repo:language` pairs, and the second
+#           holds the languages that [fleet] leaves out too, for each
+#           repository whose own table does not switch them on
 #           show: one line for each table: the table, the repository, the keys
 #   stderr: one `::error::` line for each finding, with the way to repair it
 #   exit:   0  no finding
@@ -46,17 +49,23 @@ here="$(cd "$(dirname "$0")" && pwd)"
 file="${REPOS_TOML:-$(dirname "$here")/repos.toml}"
 shown="${file##*/}"
 
-# The keys, by the kind of value they take. `hold` is the only one of its kind.
+# The keys, by the kind of value they take.
 # Each flag key has a reason key that answers the same question with a no.
-flag_keys='codeql-go immutable-releases'
-reason_keys='skip-fleet-sync skip-settings skip-token-flip skip-protection skip-codeql-go skip-immutable-releases'
+flag_keys='immutable-releases'
+reason_keys='skip-fleet-sync skip-settings skip-token-flip skip-protection skip-immutable-releases'
+# The keys whose value has a form of its own.
+other_keys='codeql skip-codeql hold'
+# What the default setup of code scanning takes, without `actions`, which every
+# public repository has (GitHub's REST docs, "Update a code scanning default setup
+# configuration", read 2026-12-28).
+codeql_languages='c-cpp csharp go java-kotlin javascript-typescript python ruby swift'
 # The one private repository that public files may name (CONTRIBUTING.md,
 # "Measured claims in committed documents").
 board=projects
 
 usage() {
   echo "usage: fleet-repos.sh check | { compare | unlisted | list <key> | show } < <repositories.json>" >&2
-  echo "  keys: $reason_keys $flag_keys hold" >&2
+  echo "  keys: $reason_keys $flag_keys $other_keys" >&2
   exit 2
 }
 die() { echo "::error::fleet-repos: $1" >&2; exit 2; }
@@ -64,7 +73,7 @@ die() { echo "::error::fleet-repos: $1" >&2; exit 2; }
 command="${1:-}" key="${2:-}"
 case "$command:$#" in
   check:1 | compare:1 | unlisted:1 | show:1) ;;
-  list:2) case " $reason_keys $flag_keys hold " in *" $key "*) ;; *) usage ;; esac ;;
+  list:2) case " $reason_keys $flag_keys $other_keys " in *" $key "*) ;; *) usage ;; esac ;;
   *) usage ;;
 esac
 for tool in yq jq; do command -v "$tool" >/dev/null || die "$tool is missing"; done
@@ -83,7 +92,8 @@ finding() {
 # --- the file ---------------------------------------------------------------
 
 # One row for each table header (`table <line> <kind> <name>`), each key
-# (`key <line> <kind> <name> <key>`) and each fault (`fault <line> <text>`).
+# (`key <line> <kind> <name> <key>`) and each fault (`fault <line> <text>`). The
+# [fleet] table is of the kind `fleet` and has the name `-`.
 # A fault in a header gives the line and never the text, which may be a name.
 scan="$(awk '
   function fault(text) { print "fault\t" NR "\t" text }
@@ -93,8 +103,9 @@ scan="$(awk '
     kind = head; sub(/\..*$/, "", kind)
     name = substr(head, length(kind) + 2)
     table = "?"
-    if ((kind != "repos" && kind != "private") || !sub(/\][ \t]*(#.*)?$/, "", name)) {
-      fault("not a table header this file uses — write [repos.<name>], or [private.<id>] for a private repository"); next
+    if (head ~ /^fleet\][ \t]*(#.*)?$/) { kind = "fleet"; name = "-" }
+    else if ((kind != "repos" && kind != "private") || !sub(/\][ \t]*(#.*)?$/, "", name)) {
+      fault("not a table header this file uses — write [repos.<name>], [private.<id>] for a private repository, or [fleet]"); next
     }
     quoted = (name ~ /^"[^"]*"$/ || name ~ /^\047[^\047]*\047$/)
     if (quoted) name = substr(name, 2, length(name) - 2)
@@ -109,7 +120,7 @@ scan="$(awk '
       fault("this table is here twice, first on line " first[table] " — merge the two"); next
     }
     first[table] = NR
-    print "table\t" NR "\t" table
+    print (kind == "fleet" ? "fleet" : "table") "\t" NR "\t" table
     next
   }
   match($0, /^[ \t]*("[^"]*"|\047[^\047]*\047|[A-Za-z0-9_.-]+)[ \t]*=/) {
@@ -129,12 +140,13 @@ faults="$(grep '^fault' <<<"$scan")"
 if doc="$(yq -p toml -o json '.' "$file" 2>&1)"; then
   # What the parsed file says, judged: `fault <line> <text>` again.
   # shellcheck disable=SC2016  # $scan and the rest are jq's variables
-  judged="$(jq -r --arg scan "$scan" --arg reasons "$reason_keys" --arg flags "$flag_keys" '
+  judged="$(jq -r --arg scan "$scan" --arg reasons "$reason_keys" --arg flags "$flag_keys" \
+    --arg others "$other_keys" --arg languages "$codeql_languages" '
     def blank: type != "string" or test("^\\s*$");
     ($scan | split("\n") | map(split("\t"))) as $rows
     | ($rows | map(select(.[0] == "table") | {key: "\(.[2])\t\(.[3])", value: .[1]}) | from_entries) as $tables
     | ($rows | map(select(.[0] == "key") | {key: "\(.[2])\t\(.[3])\t\(.[4])", value: .[1]}) | from_entries) as $keys
-    | ($reasons / " ") as $reasons | ($flags / " ") as $flags
+    | ($reasons / " ") as $reasons | ($flags / " ") as $flags | ($languages / " ") as $languages
     | def judge_hold:
         if type != "array" or length == 0 or any(.[]; type != "object")
         then "`hold` is a list: hold = [{ src = \"<src-glob>\", reason = \"<reason>\", task = \"<task id>\" }]"
@@ -143,24 +155,52 @@ if doc="$(yq -p toml -o json '.' "$file" 2>&1)"; then
             (("src", "reason", "task") as $f | select(.[$f] | blank) | "a `hold` without `\($f)` — write it: a hold names its src glob, its reason and the task that ends it"),
             (select((.src | blank | not) and (.src | test("\\s"))) | "the `src` of a `hold` is one glob without a space — write one entry for each glob")
         end;
+      def judge_language($k):
+        if . == "actions" then "`\($k)` names `actions`, which every public repository has — take it out"
+        elif . as $l | $languages | index([$l]) then empty
+        else "`\($k)` names \(tojson), which is no language of CodeQL — the languages are \($languages | join(", "))"
+        end;
+      def judge_codeql:
+        if type != "array" or length == 0 or any(.[]; type != "string")
+        then "`codeql` is a list of languages: codeql = [\"<language>\"]"
+        else (.[] | judge_language("codeql")),
+             (group_by(.)[] | select(length > 1) | "`codeql` names `\(.[0])` twice — keep one")
+        end;
+      def judge_skip_codeql:
+        if type != "object" or length == 0
+        then "`skip-codeql` gives each language its reason: skip-codeql = { <language> = \"<reason>\" }"
+        else to_entries[]
+          | (.key | judge_language("skip-codeql")),
+            (select(.value | blank) | "`skip-codeql` has no reason for `\(.key)` — its value is the reason: skip-codeql = { \(.key) = \"<reason>\" }")
+        end;
       def judge($k):
         if ($reasons | index([$k])) then select(blank) | "`\($k)` has no reason — its value is the reason: \($k) = \"<reason>\""
         elif ($flags | index([$k])) then select(. != true) | "`\($k)` is true or not there — take the key out, or write the reason: skip-\($k) = \"<reason>\""
         elif $k == "hold" then judge_hold
-        else "unknown key `\($k)` — the keys are \($reasons + $flags + ["hold"] | join(", "))"
+        elif $k == "codeql" then judge_codeql
+        elif $k == "skip-codeql" then judge_skip_codeql
+        else "unknown key `\($k)` — the keys are \($reasons + $flags + ($others / " ") | join(", "))"
         end;
     (. // {}) as $doc
     | [("repos", "private") as $kind | ($doc[$kind] // {}) | keys_unsorted[] | "\($kind)\t\(.)"] as $parsed
     | if ($parsed | length) == 0 then "fault\t0\tholds no table — every repository of the account has one"
-      elif ($rows | any(.[0] == "fault") | not) and ($parsed | sort) != ($tables | keys | sort)
+      elif ($rows | any(.[0] == "fault") | not) and (($parsed | sort) != ($tables | keys | sort) or has("fleet") != any($rows[]; .[0] == "fleet"))
       then "fault\t0\tyq reads other tables than the table headers show — write each table with a header of its own, and no text of more than one line"
-      else $parsed[] as $t | ($t / "\t") as [$kind, $name] | $doc[$kind][$name]
+      else
+        ((.fleet // {}) | to_entries[] | .key as $k
+          | if $k == "skip-codeql" then .value | judge($k)
+            else "`\($k)` is no key of [fleet] — it holds skip-codeql, and every other key belongs to the table of a repository"
+            end
+          | "fault\t\($keys["fleet\t-\t\($k)"] // 0)\t\(.)"),
+        ($parsed[] as $t | ($t / "\t") as [$kind, $name] | $doc[$kind][$name]
         | if type != "object" then "fault\t\($tables[$t] // 0)\tnot a table — write [repos.<name>] or [private.<id>]"
           else (to_entries[] | .key as $k | .value | judge($k) | [$k, .]),
               ($flags[] as $f | select(has($f) and has("skip-\($f)"))
-                | ["skip-\($f)", "`\($f)` and `skip-\($f)` are both in this table — keep the one that is true"])
+                | ["skip-\($f)", "`\($f)` and `skip-\($f)` are both in this table — keep the one that is true"]),
+              (.codeql as $yes | select($yes | type == "array") | (.["skip-codeql"] | objects | keys[]) as $l | select($yes | index([$l]))
+                | ["skip-codeql", "`\($l)` is in `codeql` and in `skip-codeql` of this table — keep the one that is true"])
             | "fault\t\($keys["\($t)\t\(.[0])"] // $tables[$t] // 0)\t\(.[1])"
-          end
+          end)
       end
   ' <<<"$doc")" || die "jq cannot judge $file"
 elif [ -n "$faults" ]; then
@@ -240,8 +280,12 @@ case "$command" in
     # loop does not reach it either, and `compare` reports its table.
     # shellcheck disable=SC2016
     ask '[$tables[] | (if .kind == "repos" then .name else (repo_of | .name? // empty) end) as $name
-          | body | select(has($key))
-          | if $key == "hold" then .hold[] | "\($name):\(.src)" else $name end] | join(" ")'
+          | body
+          | if $key == "skip-codeql" then (($doc.fleet["skip-codeql"] // {}) + (.["skip-codeql"] // {}) | keys_unsorted) - (.codeql // [])
+            else select(has($key)) | .[$key] end
+          | if $key == "hold" then .[] | "\($name):\(.src)"
+            elif $key == "codeql" or $key == "skip-codeql" then .[] | "\($name):\(.)"
+            else $name end] | join(" ")'
     ;;
   show)
     # shellcheck disable=SC2016

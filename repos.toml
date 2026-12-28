@@ -35,24 +35,32 @@
 #                                    it YET. The task is the one that makes the
 #                                    repository ready and takes the entry out
 #                                    (fleet/README.md, "Holding a canonical back").
-#   codeql-go          = true        WITH_CODEQL_GO=1 adds CodeQL's go analysis. It
-#                                    costs a build on every pull request, so each
-#                                    Go repository is a decision.
 #   immutable-releases = true        WITH_IMMUTABLE=1 makes its releases immutable
 #                                    (docs/repo-settings.md).
-#   skip-codeql-go     = "<reason>"  The repository goes without CodeQL's go analysis.
 #   skip-immutable-releases = "<reason>"
 #                                    Its releases stay mutable.
+#   codeql             = ["<language>"]
+#                                    CodeQL analyzes these languages, beside the
+#                                    `actions` that every public repository has. Each
+#                                    costs a job on every pull request.
+#   skip-codeql        = { <language> = "<reason>" }
+#                                    CodeQL does not analyze these.
 #
 # WHAT SOME REPOSITORIES MUST ANSWER, with the key or with its skip- key:
 #
-#   codeql-go            a public repository with a go.mod at its root
+#   codeql               a public repository, for each language of CodeQL that it has
+#                        code in
 #   immutable-releases   a public repository whose .github/workflows/release.yml
 #                        calls glyph's release reusable
 #
-# apply-repo-settings.sh looks for these files on every run, and ends red when an
-# answer is missing or when a repository without the file has the key. A skip- key
-# may stand in any table, so that it can be there before the file is.
+# [fleet] holds the skip-codeql of the languages that no repository has unless its
+# own table switches them on.
+#
+# apply-repo-settings.sh asks on every run, and ends red when an answer is missing,
+# when a repository that cannot have the setting has the key, or when CodeQL runs
+# other languages than the answers give. A skip- key may stand in any table, so that
+# it can be there before the code or the file is. docs/repo-settings.md, "CodeQL's
+# languages", says which answer a language gets.
 #
 # To check this file against the account, and to see which repository an id is
 # (on a workstation, because it prints the names of private repositories):
@@ -62,30 +70,41 @@
 #   bash scripts/fleet-repos.sh compare < <file>
 #   NAME_PRIVATE=1 bash scripts/fleet-repos.sh show < <file>
 
+[fleet]
+skip-codeql = { swift = "it builds on a macOS runner, which every repository of the account shares, on each pull request: 16 min 34 s for the empty app of swift-template (run 52200865014)" }
+
 [repos.".github"]
+codeql = ["go"]
+skip-codeql = { c-cpp = "one header that swift-bite imports, and no C source: GitHub tried the analysis on 2026-07-28, and it failed (run 30373770624)" }
 skip-fleet-sync = "the hub holds the canonicals: a sync would overwrite each source with a copy of itself"
 
 [repos.akira-toriyama]
 skip-protection = "the user's decision of 2026-12-20: main stays without required checks (docs/repo-settings.md, \"Where the review gate and repo-policy are required\")"
 
 [repos.canon]
+codeql = ["python"]
+skip-codeql = { c-cpp = "three headers of macros for the keymap, and no C source to analyze" }
 
 [repos.capsule]
+codeql = ["python"]
 
 [repos.chord]
+codeql = ["ruby"]
 immutable-releases = true
 
 [repos.cifail]
-codeql-go = true
+codeql = ["go"]
 
 [repos.dotfiles]
+codeql = ["python"]
 skip-protection = "main requires ci-gate in place of lint / lint, which the script would add: its required checks are kept by hand (docs/repo-settings.md)"
 
 [repos.facet]
+codeql = ["ruby"]
 immutable-releases = true
 
 [repos.furrow]
-codeql-go = true
+codeql = ["go"]
 
 [repos.furrow-usage-example]
 # A worked example that fleet-sync does write to, on purpose. It shows a furrow
@@ -95,25 +114,29 @@ codeql-go = true
 skip-protection = "the user's decision of 2026-12-20: main stays without required checks (docs/repo-settings.md, \"Where the review gate and repo-policy are required\")"
 
 [repos.glance]
+codeql = ["ruby"]
 immutable-releases = true
 
 [repos.glossary-site]
+codeql = ["javascript-typescript"]
 
 [repos.glyph]
-codeql-go = true
+codeql = ["go"]
 
 [repos.glyph-livefire]
 # Fleet-sync does write to it, on purpose: a live-fire harness pinned differently
 # from the fleet stops rehearsing it (#201).
-skip-codeql-go = "the user's decision of 2026-12-27: a live-fire harness, whose Go code is only a target to fire at"
+skip-codeql = { go = "the user's decision of 2026-12-27: a live-fire harness, whose Go code is only a target to fire at" }
 skip-immutable-releases = "the user's decision of 2026-12-27: a live-fire harness"
 
 [repos.glyph-monorepo-livefire]
 # Fleet-sync does write to it, on purpose, for the reason glyph-livefire gives.
+skip-codeql = { go = "a live-fire harness, whose Go code is only a target to fire at" }
 skip-protection = "the user's decision of 2026-12-20: main stays without required checks (docs/repo-settings.md, \"Where the review gate and repo-policy are required\")"
 skip-immutable-releases = "the user's decision of 2026-12-27: a live-fire harness"
 
 [repos.glyph-monorepo-usage-example]
+skip-codeql = { go = "a worked example, which shows how to adopt glyph and nothing else" }
 skip-fleet-sync = "a worked example, which shows one tool adopted as its README says, and nothing else: a standard file is a workflow the reader cannot tell from the adoption, and the commit-lint and version-preview dests would overwrite the callers glyph's README has the reader write"
 skip-protection = "the user's decision of 2026-12-21: a check is required only where main already had required checks, and this main had none"
 skip-immutable-releases = "the user's decision of 2026-12-27: a worked example"
@@ -121,22 +144,25 @@ skip-immutable-releases = "the user's decision of 2026-12-27: a worked example"
 [repos.glyph-usage-example]
 skip-fleet-sync = "a worked example, which shows one tool adopted as its README says, and nothing else: a standard file is a workflow the reader cannot tell from the adoption, and the commit-lint and version-preview dests would overwrite the callers glyph's README has the reader write"
 skip-protection = "the user's decision of 2026-12-21: a check is required only where main already had required checks, and this main had none"
-skip-codeql-go = "the user's decision of 2026-12-27: a worked example, which shows how to adopt glyph and nothing else"
+skip-codeql = { go = "the user's decision of 2026-12-27: a worked example, which shows how to adopt glyph and nothing else" }
 skip-immutable-releases = "the user's decision of 2026-12-27: a worked example"
 
 [repos.go-template]
-skip-codeql-go = "a template, which ships no binary (e-pgv5)"
+skip-codeql = { go = "a template, which ships no binary (e-pgv5)" }
 skip-immutable-releases = "a template, which publishes no release (e-pgv5)"
 
 [repos.halo]
+codeql = ["ruby"]
 immutable-releases = true
 
 [repos.homebrew-tap]
+codeql = ["ruby"]
 
 [repos.pare]
-codeql-go = true
+codeql = ["go"]
 
 [repos.perch]
+codeql = ["ruby"]
 immutable-releases = true
 
 # The task board: private, and the one that public files may name
@@ -147,30 +173,34 @@ immutable-releases = true
 skip-fleet-sync = "a GitHub template repository for other people: a repository made from it copies every file, so the fleet's workflows would fail in strangers' copies without the PATs they call for, and a commit-lint caller without a glyph.toml would redden glyph-pin-audit here"
 
 [repos.prq]
-codeql-go = true
+codeql = ["go"]
 
 [repos.quern]
-codeql-go = true
+codeql = ["go"]
 skip-immutable-releases = "not yet: its goreleaser.yml adds the files after the release is published, and GitHub refuses them on an immutable release (422). The user's decision of 2026-12-27 is to enable it, once t-sm0z attaches the files to the draft"
 
 [repos.ridge]
-codeql-go = true
+codeql = ["go"]
 
 [repos.sill]
 immutable-releases = true
 
 [repos.swift-template]
+codeql = ["ruby"]
 skip-immutable-releases = "a template, which publishes no release (e-pgv5)"
 
 [repos.swift-toml-edit]
 immutable-releases = true
 
 [repos.wand]
+codeql = ["ruby"]
 immutable-releases = true
 
 [repos.zmk-vfx-beacon]
+codeql = ["c-cpp", "python"]
 
 [repos.zmk-vfx-lantern]
+codeql = ["c-cpp", "python"]
 immutable-releases = true
 
 [private.R_kgDOS9a-yQ]
