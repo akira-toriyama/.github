@@ -718,6 +718,12 @@ test holds both.
 - **405 pairs of commits** from 125 merged pull requests of 21 repositories,
   chosen as above, at most 4 pairs from each. The count is lower than that of
   `e2beca3` on 7 pairs and higher on none, and the verdict is the same on all.
+- **863 pairs of commits** from 206 pull requests of 22 repositories, merged into
+  any branch since 2026-12-10, at most 6 pairs from each. The count is lower than
+  that of `e2beca3` on 34 pairs and higher on none. The verdict changes on one,
+  in [furrow#649](https://github.com/akira-toriyama/furrow/pull/649): the base
+  branch had squash-merged its first commit and was merged in. The two commits
+  hold the same tree, and the count is 0, where that of `e2beca3` is 606.
 - **136 random pull requests** that also move blocks of lines between files, in
   which no two lines read the same. The count is never below the number of lines
   that had changed. On the first 93 of them the count of `b1328b3` is below it
