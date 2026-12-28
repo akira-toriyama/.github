@@ -85,6 +85,8 @@ name: update-tap
 #           description: "Tag to bump (e.g. v1.4.0). Empty → latest published."
 #           required: false
 #           default: ""
+#   permissions:
+#     contents: read
 #   jobs:
 #     bump:
 #       uses: akira-toriyama/.github/.github/workflows/update-tap.yml@v2
