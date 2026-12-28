@@ -93,10 +93,12 @@ fi
 
 violations=0
 
-# judge <path> <mode> — prints the one line a file earns, if any
+# judge <path> <mode> — prints the one line a file earns, if any. A tr that
+# reads a name or a blob runs under LC_ALL=C: under a UTF-8 locale, BSD tr stops
+# at the first byte that is not valid UTF-8, and what follows is not judged.
 judge() {
   local path="$1" fmode="$2" lower base hex size nuls
-  lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
+  lower="$(printf '%s' "$path" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
   base="${lower##*/}"
   case "$lower" in
     *.gif | *.png | *.jpg | *.jpeg | *.webp | *.bmp)
@@ -139,7 +141,7 @@ judge() {
 
   size="$(git -C "$dir" cat-file -s ":$path" 2>/dev/null || echo 0)"
   if [ "$size" -ge "$limit" ]; then
-    nuls="$(git -C "$dir" cat-file blob ":$path" 2>/dev/null | head -c 8000 | tr -cd '\000' | wc -c | tr -d ' ')"
+    nuls="$(git -C "$dir" cat-file blob ":$path" 2>/dev/null | head -c 8000 | LC_ALL=C tr -cd '\000' | wc -c | tr -d ' ')"
     if [ "$nuls" -gt 0 ]; then
       echo "$path: a binary of $size bytes — the repository tracks no binary of $limit bytes or more; keep it off the tree"
       return 1
