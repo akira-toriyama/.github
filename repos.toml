@@ -98,6 +98,7 @@ immutable-releases = true
 
 [repos.cifail]
 codeql = ["go"]
+skip-immutable-releases = "not yet: t-2tbh attaches the files to the draft, before the publish, and t-85ks then asks the user to enable it"
 
 [repos.dotfiles]
 codeql = ["python"]
@@ -178,6 +179,7 @@ codeql = ["ruby"]
 
 [repos.pare]
 codeql = ["go"]
+skip-immutable-releases = "not yet: t-mmhj attaches the files to the draft, before the publish, and t-85ks then asks the user to enable it"
 
 [repos.perch]
 codeql = ["ruby"]
