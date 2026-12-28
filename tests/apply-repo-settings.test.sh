@@ -38,11 +38,14 @@ trap 'rm -rf "$stub_dir"' EXIT
 #                                     (absent = 404, like a repo with no caller)
 #   $STUB_HOME/review-gate.<name>, repo-policy.<name>, release.<name>
 #                                     the same for those three caller files
-#   $STUB_HOME/go.<name>              that repo's go.mod (absent = 404)
+#   $STUB_HOME/code.<name>            what GET languages answers for that repo, the
+#                                     languages of its code (absent = {}, no code)
+#   $STUB_HOME/codeql.<name>          the languages of that repo's default setup,
+#                                     separated by spaces (absent = actions)
 #   $STUB_HOME/commit-lint-502.<name>, review-gate-502.<name>, repo-policy-502.<name>,
-#   $STUB_HOME/release-502.<name>, go-502.<name>
-#                                     present = every GET of that file fails 502; the
-#                                     rest of the repo answers
+#   $STUB_HOME/release-502.<name>, code-502.<name>, codeql-502.<name>
+#                                     present = every GET of that file, or of those
+#                                     languages, fails 502; the rest of the repo answers
 #   $STUB_HOME/ruleset.<name>         the contexts that repo's ruleset requires on
 #                                     main, one per line (absent = no ruleset)
 #   $STUB_HOME/rulesets-502.<name>    present = every GET of the rules on that repo's
@@ -128,7 +131,9 @@ if [ "$verb" != GET ]; then
       case " $fields " in *" delete_branch_on_merge=true "*) rm -f "$STUB_HOME/dbom-off.$name" ;; esac
       case " $fields " in *" allow_auto_merge=true "*) rm -f "$STUB_HOME/automerge-off.$name" ;; esac ;;
     vulnerability-alerts)         rm -f "$STUB_HOME/alerts-off.$name" ;;
-    code-scanning/default-setup)  rm -f "$STUB_HOME/cs-off.$name" ;;
+    code-scanning/default-setup)
+      rm -f "$STUB_HOME/cs-off.$name"
+      jq -r '.languages | join(" ")' <<<"$body" >"$STUB_HOME/codeql.$name" ;;
     branches/main/protection)
       printf '%s' "$body" | jq -c '{required_status_checks: .required_status_checks}' >"$STUB_HOME/protection.$name" ;;
     branches/main/protection/required_status_checks)
@@ -156,8 +161,15 @@ case "$rest" in
     emit "{\"delete_branch_on_merge\":$dbom,\"allow_auto_merge\":$aam}" ;;
   private-vulnerability-reporting)           emit '{"enabled":true}' ;;
   code-scanning/default-setup)
-    if [ -e "$STUB_HOME/cs-off.$name" ]; then emit '{"state":"not-configured","languages":["actions"]}'
-    else emit '{"state":"configured","languages":["actions"]}'; fi ;;
+    if [ -e "$STUB_HOME/codeql-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
+    f="$STUB_HOME/codeql.$name"; languages=actions
+    [ ! -f "$f" ] || languages="$(cat "$f")"
+    state=configured; [ ! -e "$STUB_HOME/cs-off.$name" ] || state=not-configured
+    emit "$(jq -nc --arg state "$state" --arg languages "$languages" '{state: $state, languages: ($languages / " ")}')" ;;
+  languages)
+    if [ -e "$STUB_HOME/code-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
+    f="$STUB_HOME/code.$name"
+    if [ -f "$f" ]; then emit "$(cat "$f")"; else emit '{}'; fi ;;
   vulnerability-alerts)
     if [ -e "$STUB_HOME/alerts-off.$name" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
     exit 0 ;;
@@ -192,7 +204,7 @@ case "$rest" in
     if [ "$rest" = branches/main/protection ]; then emit "$(cat "$f")"
     elif jq -e '.required_status_checks != null' "$f" >/dev/null 2>&1; then emit "$(jq -c '.required_status_checks' "$f")"
     else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
-  contents/go.mod|contents/.github/workflows/commit-lint.yml|contents/.github/workflows/review-gate.yml|contents/.github/workflows/repo-policy.yml|contents/.github/workflows/release.yml)
+  contents/.github/workflows/commit-lint.yml|contents/.github/workflows/review-gate.yml|contents/.github/workflows/repo-policy.yml|contents/.github/workflows/release.yml)
     caller="${rest##*/}"; caller="${caller%.*}"
     if [ -e "$STUB_HOME/$caller-502.$name" ]; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi
     f="$STUB_HOME/$caller.$name"
@@ -553,7 +565,7 @@ printf 'blip\tPUBLIC\n' >"$STUB_HOME/repos"
 run_script
 if [ "$RC" -eq 0 ] \
   && ! grep -qE "unreadable:|would:" <<<"$OUT" \
-  && grep -q "would=0 unreadable=0 undecided=0 misplaced=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
+  && grep -q "would=0 unreadable=0 undecided=0 misplaced=0 mismatched=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
   pass "a single transient GET failure is retried and leaves no trace"
 else
   fail "a single transient GET failure is retried and leaves no trace"
@@ -571,7 +583,7 @@ printf 'born\tPUBLIC\n' >"$STUB_HOME/repos"
 run_script
 if [ "$RC" -eq 0 ] \
   && grep -q "would: delete_branch_on_merge=true" <<<"$OUT" \
-  && grep -q "would: code-scanning default setup=configured (languages=\[actions\])" <<<"$OUT" \
+  && grep -q "would: code scanning in born: \[\] -> \[actions\]" <<<"$OUT" \
   && grep -q "would=2 unreadable=0" <<<"$OUT"; then
   pass "delete_branch_on_merge and code-scanning drift are reported"
 else
@@ -581,7 +593,7 @@ fi
 run_script APPLY=1
 if [ "$RC" -eq 0 ] \
   && grep -q "landed: delete_branch_on_merge=true" <<<"$OUT" \
-  && grep -q "applied: code-scanning default setup=configured (languages=\[actions\]) (asynchronous" <<<"$OUT" \
+  && grep -q "applied: code scanning in born: \[\] -> \[actions\] (asynchronous" <<<"$OUT" \
   && grep -q "landed=1 async=1 failed=0 unreadable=0" <<<"$OUT" \
   && [ "$(sort "$STUB_HOME/mutations.log" | tr '\n' ' ')" = "PATCH repos/akira-toriyama/born PATCH repos/akira-toriyama/born/code-scanning/default-setup " ]; then
   pass "delete_branch_on_merge is read back; the asynchronous code-scanning write is counted apart"
@@ -632,7 +644,7 @@ if [ "$RC" -eq 0 ] \
   && grep -q "would: allow_auto_merge=true" <<<"$OUT" \
   && grep -q "would: required_status_checks.strict=false (checks preserved)" <<<"$OUT" \
   && grep -q "n/a: required_status_checks.strict (no protected main with required checks in bare)" <<<"$OUT" \
-  && grep -q "would=2 unreadable=0 undecided=0 misplaced=0 unlisted=0 across 3 repo(s)" <<<"$OUT" \
+  && grep -q "would=2 unreadable=0 undecided=0 misplaced=0 mismatched=0 unlisted=0 across 3 repo(s)" <<<"$OUT" \
   && [ ! -e "$STUB_HOME/mutations.log" ]; then
   pass "auto-merge off and strict on are drift; a level repo and an unprotected main are quiet"
 else
@@ -789,75 +801,78 @@ else
   fail "without the key the same repo is protected, so the key is what held it back"
 fi
 
-# The other three opt-ins, over two repos in the same state: `marked` takes CodeQL's
-# go and immutable releases and is left out of the token flip, and `plain` is the
-# other way round.
+# The other three opt-ins, over two repos in the same state, with go in both setups:
+# `marked` takes CodeQL's ruby and immutable releases and is left out of the token
+# flip, and `plain` is the other way round.
 printf 'jobs:\n  release:\n    uses: akira-toriyama/glyph/.github/workflows/release.yml@v0.0.1\n' >"$stub_dir/release"
 STUB_HOME="$stub_dir/fleet-keys"; mkdir -p "$STUB_HOME"
 printf 'marked\tPUBLIC\nplain\tPUBLIC\n' >"$STUB_HOME/repos"
-for n in marked plain; do echo 'module x' >"$STUB_HOME/go.$n"; cp "$stub_dir/release" "$STUB_HOME/release.$n"; done
-tables 'marked skip-token-flip = "why"' 'marked codeql-go = true' 'marked immutable-releases = true' \
-  'plain skip-codeql-go = "why"' 'plain skip-immutable-releases = "why"'
+for n in marked plain; do
+  echo '{"Go": 2, "Ruby": 1, "Nix": 1}' >"$STUB_HOME/code.$n"
+  echo 'actions go' >"$STUB_HOME/codeql.$n"
+  cp "$stub_dir/release" "$STUB_HOME/release.$n"
+done
+tables 'marked skip-token-flip = "why"' 'marked codeql = ["go", "ruby"]' 'marked immutable-releases = true' \
+  'plain skip-codeql = { go = "why", ruby = "why" }' 'plain skip-immutable-releases = "why"'
 
-run_script WITH_TOKEN_FLIP=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
+run_script WITH_TOKEN_FLIP=1 WITH_CODEQL=1 WITH_IMMUTABLE=1
 want="== marked (PUBLIC) ==
-would: code-scanning: add 'go' to configured set [\"actions\"] in marked
+would: code scanning in marked: [actions, go] -> [actions, go, ruby]
 skip(token-flip): marked carries skip-token-flip in repos.toml
 would: immutable-releases=on
 == plain (PUBLIC) ==
+would: code scanning in plain: [actions, go] -> [actions]
 would: default_workflow_permissions=read, can_approve=false"
 if [ "$RC" -eq 0 ] \
   && [ "$(grep -oE '(==|would:|skip).*' <<<"$OUT")" = "$want" ]; then
-  pass "the token flip, CodeQL's go and immutable releases follow the keys of repos.toml"
+  pass "the token flip, CodeQL's languages and immutable releases follow the keys of repos.toml"
 else
-  fail "the token flip, CodeQL's go and immutable releases follow the keys of repos.toml"
+  fail "the token flip, CodeQL's languages and immutable releases follow the keys of repos.toml"
 fi
 
 # Each opt-in asks for its own key: here no two of them reach the same repos, and
 # each repo leaves one of the two questions without an answer.
-tables 'marked skip-token-flip = "why"' 'marked skip-immutable-releases = "why"' 'plain codeql-go = true'
-run_script WITH_TOKEN_FLIP=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
-if [ "$(grep -oE "skip.*carries|'go'.*|would: imm.*|undecided: [a-z]+ is a public repo (with|whose)" <<<"$OUT")" = "undecided: marked is a public repo with
+tables 'marked skip-token-flip = "why"' 'marked skip-immutable-releases = "why"' 'plain codeql = ["go", "ruby"]'
+run_script WITH_TOKEN_FLIP=1 WITH_CODEQL=1 WITH_IMMUTABLE=1
+if [ "$(grep -oE "skip.*carries|would: (code|imm).*|undecided: (nobody [^—]*|[a-z]+ is a public repo whose)" <<<"$OUT")" = "undecided: nobody said whether CodeQL analyzes go, ruby in marked 
 skip(token-flip): marked carries
-'go' to configured set [\"actions\"] in plain
+would: code scanning in plain: [actions, go] -> [actions, go, ruby]
 undecided: plain is a public repo whose" ]; then
   pass "each opt-in asks for its own key"
 else
   fail "each opt-in asks for its own key"
 fi
 
-# CodeQL's go and immutable releases are questions that a repo with the file must
-# answer in repos.toml. `silent` has both files and no answer. `yes` and `no` have
-# them and answer. `early` has neither file and says no already. `wrong` has neither
-# and says yes: its release.yml names glyph's reusable in a comment and calls another
-# one. `vault` is private, where no file is a question, and says yes.
+# Immutable releases are a question that a repo with the file must answer in repos.toml.
+# `silent` has the file and no answer. `yes` and `no` have it and answer. `early` has no
+# file and says no already. `wrong` says yes, and its release.yml names glyph's reusable
+# in a comment and calls another one. `vault` is private, where no file is a question,
+# and says yes, to CodeQL as well.
 STUB_HOME="$stub_dir/fleet-questions"; mkdir -p "$STUB_HOME"
 printf 'silent\tPUBLIC\nyes\tPUBLIC\nno\tPUBLIC\nearly\tPUBLIC\nwrong\tPUBLIC\nvault\tPRIVATE\nmute\tPRIVATE\n' >"$STUB_HOME/repos"
-for n in silent yes no vault mute; do echo 'module x' >"$STUB_HOME/go.$n"; cp "$stub_dir/release" "$STUB_HOME/release.$n"; done
+for n in silent yes no vault mute; do cp "$stub_dir/release" "$STUB_HOME/release.$n"; done
+for n in vault mute; do echo '{"Go": 1}' >"$STUB_HOME/code.$n"; done
 sed 's|uses:.*|uses: someone/else/.github/workflows/release.yml@v1|; s|^jobs:|#   uses: akira-toriyama/glyph/.github/workflows/release.yml@v1\n&|' \
   "$stub_dir/release" >"$STUB_HOME/release.wrong"
 : >"$STUB_HOME/alerts-off.silent"
-answers=()
-for key in codeql-go immutable-releases; do
-  answers+=("yes $key = true" "wrong $key = true" "vault $key = true" "no skip-$key = \"why\"" "early skip-$key = \"why\"")
-done
-tables "${answers[@]}"
+tables 'yes immutable-releases = true' 'wrong immutable-releases = true' 'vault immutable-releases = true' \
+  'vault codeql = ["go"]' 'no skip-immutable-releases = "why"' 'early skip-immutable-releases = "why"'
+
+# findings — the landed: lines and the findings of OUT, sorted.
+findings() { sed -nE 's/^    (landed: )/\1/p; s/^::error::((misplaced|undecided|mismatched): )/\1/p' <<<"$OUT" | LC_ALL=C sort; }
 
 # The daily run passes no WITH_*. It asks all the same, and applies the baseline.
-go_rule="a public repo with a go.mod at its root"
 release_rule="a public repo whose release.yml calls glyph's release reusable"
 want="landed: vulnerability-alerts=on
-misplaced: 'codeql-go' is on in repos.toml for a private repository, which is not $go_rule — take the key out
-misplaced: 'codeql-go' is on in repos.toml for wrong, which is not $go_rule — take the key out
+misplaced: 'codeql' is in repos.toml for a private repository, which is not a public repo — take the key out
 misplaced: 'immutable-releases' is on in repos.toml for a private repository, which is not $release_rule — take the key out
 misplaced: 'immutable-releases' is on in repos.toml for wrong, which is not $release_rule — take the key out
-undecided: silent is $release_rule — write in its table in repos.toml immutable-releases = true, or skip-immutable-releases = \"<reason>\"
-undecided: silent is $go_rule — write in its table in repos.toml codeql-go = true, or skip-codeql-go = \"<reason>\""
+undecided: silent is $release_rule — write in its table in repos.toml immutable-releases = true, or skip-immutable-releases = \"<reason>\""
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
-  && [ "$(sed -nE 's/^    (landed: )/\1/p; s/^::error::((misplaced|undecided): )/\1/p' <<<"$OUT" | LC_ALL=C sort)" = "$want" ] \
-  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=2 misplaced=4 unlisted=0 across 7 repo(s)" <<<"$OUT" \
-  && grep -q "^::error:: repos.toml has 2 opt-in(s) to decide and 4 where the setting cannot be" <<<"$OUT" \
+  && [ "$(findings)" = "$want" ] \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=1 misplaced=3 mismatched=0 unlisted=0 across 7 repo(s)" <<<"$OUT" \
+  && grep -q "^::error:: repos.toml has 1 question(s) to answer, 3 setting(s) switched on where they cannot be" <<<"$OUT" \
   && ! grep -q "vault\|mute" <<<"$OUT"; then
   pass "a repo that does not answer, and one that says yes where it cannot, are named and end a run without WITH_* red"
 else
@@ -865,12 +880,11 @@ else
 fi
 
 rm "$STUB_HOME/mutations.log"
-run_script APPLY=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
-if [ "$(LC_ALL=C sort "$STUB_HOME/mutations.log")" = "PATCH repos/akira-toriyama/yes/code-scanning/default-setup
-PUT repos/akira-toriyama/yes/immutable-releases" ]; then
-  pass "the two opt-ins are written only where the repo says yes and has the file"
+run_script APPLY=1 WITH_CODEQL=1 WITH_IMMUTABLE=1
+if [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/yes/immutable-releases" ]; then
+  pass "immutable releases are written only where the repo says yes and has the file, and CodeQL never to a private repo"
 else
-  fail "the two opt-ins are written only where the repo says yes and has the file"
+  fail "immutable releases are written only where the repo says yes and has the file, and CodeQL never to a private repo"
 fi
 
 # Either finding alone ends the run red.
@@ -883,18 +897,127 @@ done
 # would make a repo that says yes a wrong one, and one without an answer a clean one.
 for n in yes silent; do
   rm "$STUB_HOME/mutations.log"
-  : >"$STUB_HOME/go-502.$n"
   : >"$STUB_HOME/release-502.$n"
   : >"$STUB_HOME/alerts-off.$n"
-  run_script APPLY=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1 ONLY="$n"
+  run_script APPLY=1 WITH_IMMUTABLE=1 ONLY="$n"
   if [ "$RC" -ne 0 ] \
-    && grep -q "unreadable: whether 'codeql-go' needs an answer in $n — the setting is left alone" <<<"$OUT" \
     && grep -q "unreadable: whether 'immutable-releases' needs an answer in $n — the setting is left alone" <<<"$OUT" \
-    && grep -q "failed=0 unreadable=2 undecided=0 misplaced=0" <<<"$OUT" \
+    && grep -q "failed=0 unreadable=1 undecided=0 misplaced=0" <<<"$OUT" \
     && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/$n/vulnerability-alerts" ]; then
     pass "a file that cannot be read is unreadable, and its setting is not written ($n)"
   else
     fail "a file that cannot be read is unreadable, and its setting is not written ($n)"
+  fi
+done
+
+# CodeQL's languages are a question for each language that a repo has code in, and the
+# answers are compared with GitHub's setting in both directions: GitHub adds a language
+# by itself when the code starts to have one. `level` runs what its answers give, with
+# swift left out by [fleet]. `grown` runs go against its own no, and swift against that
+# of [fleet]. `short` does not run the ruby it says yes to. `both` is wrong both ways.
+# `silent` has code in two languages that no answer names, and runs go, which none names
+# either. `swifty` overrides [fleet]. `fresh` has no setup yet, and its GET names what
+# the setup could have.
+STUB_HOME="$stub_dir/fleet-codeql"; mkdir -p "$STUB_HOME"
+printf 'level\tPUBLIC\ngrown\tPUBLIC\nshort\tPUBLIC\nboth\tPUBLIC\nsilent\tPUBLIC\nswifty\tPUBLIC\nfresh\tPUBLIC\n' >"$STUB_HOME/repos"
+# holds_code <name> <GET languages> <the languages of its setup>
+holds_code() { echo "$2" >"$STUB_HOME/code.$1"; echo "$3" >"$STUB_HOME/codeql.$1"; }
+holds_code level '{"Swift": 9, "Go": 5, "Python": 2, "Shell": 1}' 'actions go'
+holds_code grown '{"Swift": 9, "Go": 5}' 'actions go swift'
+holds_code short '{"Ruby": 9, "Nix": 1}' 'actions'
+holds_code both '{"Ruby": 9, "C": 3, "C++": 2}' 'actions c-cpp'
+holds_code silent '{"Python": 9, "TypeScript": 5, "JavaScript": 3}' 'actions go'
+holds_code swifty '{"Swift": 9}' 'actions swift'
+holds_code fresh '{"Go": 9}' 'actions go'
+: >"$STUB_HOME/cs-off.fresh"
+# with_fleet ["<name> <line>" ...] — `tables`, with a [fleet] that leaves swift out.
+with_fleet() { tables "$@"; printf '[fleet]\nskip-codeql = { swift = "why" }\n' >>"$STUB_HOME/repos.toml"; }
+answers=('level codeql = ["go"]' 'level skip-codeql = { python = "why" }' 'grown skip-codeql = { go = "why" }'
+  'short codeql = ["ruby"]' 'both codeql = ["ruby"]' 'both skip-codeql = { c-cpp = "why" }'
+  'swifty codeql = ["swift"]' 'fresh codeql = ["go"]')
+with_fleet "${answers[@]}"
+repair() { echo "run this script with APPLY=1 WITH_CODEQL=1 ONLY=$1, or change codeql and skip-codeql in its table in repos.toml"; }
+want="mismatched: CodeQL in both runs c-cpp, which repos.toml leaves out, and does not run ruby, which repos.toml switches on — $(repair both)
+mismatched: CodeQL in fresh does not run go, which repos.toml switches on — $(repair fresh)
+mismatched: CodeQL in grown runs go, swift, which repos.toml leaves out — $(repair grown)
+mismatched: CodeQL in short does not run ruby, which repos.toml switches on — $(repair short)
+undecided: nobody said whether CodeQL analyzes go, javascript-typescript, python in silent — write in its table in repos.toml codeql = [\"<language>\"], or skip-codeql = { <language> = \"<reason>\" }"
+
+run_script APPLY=1
+if [ "$RC" -ne 0 ] \
+  && [ "$(findings)" = "$want" ] \
+  && grep -q "undecided=1 misplaced=0 mismatched=4 unlisted=0 across 7 repo(s)" <<<"$OUT" \
+  && grep -q "and 4 repo(s) whose CodeQL languages are not the ones it gives" <<<"$OUT" \
+  && [ "$(cat "$STUB_HOME/bodies.log")" = "repos/akira-toriyama/fresh/code-scanning/default-setup	{\"state\":\"configured\",\"languages\":[\"actions\"]}" ]; then
+  pass "a run without WITH_CODEQL names every difference from the answers, and writes nothing but the baseline"
+else
+  fail "a run without WITH_CODEQL names every difference from the answers, and writes nothing but the baseline"
+fi
+
+# Each finding alone ends a run red, and a repo that runs what its answers give is green.
+for n in grown short silent; do
+  run_script ONLY="$n"
+  if [ "$RC" -ne 0 ]; then pass "one difference is enough ($n)"; else fail "one difference is enough ($n)"; fi
+done
+for n in level swifty; do
+  run_script ONLY="$n"
+  if [ "$RC" -eq 0 ] && grep -q "ok: code scanning runs \[actions, " <<<"$OUT"; then
+    pass "a repo that runs what its answers give is green ($n)"
+  else
+    fail "a repo that runs what its answers give is green ($n)"
+  fi
+done
+
+# WITH_CODEQL=1 makes the setting what the answers give: it adds and takes out, never
+# `actions`, and never a language that nobody answered for. A repo without a setup gets
+# `actions` and its answers in one write.
+: >"$STUB_HOME/cs-off.fresh"
+rm "$STUB_HOME/bodies.log"
+run_script APPLY=1 WITH_CODEQL=1
+if [ "$RC" -ne 0 ] \
+  && [ "$(findings)" = "$(grep '^undecided' <<<"$want")" ] \
+  && grep -q "async=4 failed=0 unreadable=0 undecided=1 misplaced=0 mismatched=0" <<<"$OUT" \
+  && [ "$(sed 's|^repos/akira-toriyama/\([a-z]*\)/code-scanning/default-setup.*"languages":|\1 |' "$STUB_HOME/bodies.log" | LC_ALL=C sort)" = 'both ["actions","ruby"]}
+fresh ["actions","go"]}
+grown ["actions"]}
+short ["actions","ruby"]}' ]; then
+  pass "WITH_CODEQL=1 adds and takes out the languages that the answers name, and no other"
+else
+  fail "WITH_CODEQL=1 adds and takes out the languages that the answers name, and no other"
+fi
+
+# With the last answer written, the next daily run finds nothing.
+rm "$STUB_HOME/bodies.log"
+with_fleet "${answers[@]}" 'silent codeql = ["go"]' 'silent skip-codeql = { python = "why", javascript-typescript = "why" }'
+run_script APPLY=1
+if [ "$RC" -eq 0 ] && [ -z "$(findings)" ] && [ ! -e "$STUB_HOME/bodies.log" ]; then
+  pass "the run after it is green and writes nothing"
+else
+  fail "the run after it is green and writes nothing"
+fi
+
+# Languages that could not be read are not languages that are missing: neither read may
+# end in a write, a difference or a green run. The other read still asks its question.
+STUB_HOME="$stub_dir/fleet-codeql-unreadable"; mkdir -p "$STUB_HOME"
+printf 'nosetup\tPUBLIC\nnocode\tPUBLIC\nwants\tPUBLIC\n' >"$STUB_HOME/repos"
+for n in nosetup nocode wants; do holds_code "$n" '{"Python": 9}' 'actions go'; done
+: >"$STUB_HOME/codeql-502.nosetup"
+: >"$STUB_HOME/code-502.nocode"
+: >"$STUB_HOME/codeql-502.wants"
+with_fleet 'wants codeql = ["ruby"]' 'wants skip-codeql = { python = "why" }'
+for with in 0 1; do
+  run_script APPLY=1 WITH_CODEQL="$with"
+  if [ "$RC" -ne 0 ] \
+    && grep -q "failed=0 unreadable=3 undecided=2 misplaced=0 mismatched=0" <<<"$OUT" \
+    && [ "$(grep -oE "(unreadable|undecided): [^—]* in [a-z]+" <<<"$OUT" | LC_ALL=C sort)" = "undecided: nobody said whether CodeQL analyzes go in nocode
+undecided: nobody said whether CodeQL analyzes python in nosetup
+unreadable: code scanning default setup in nosetup
+unreadable: code scanning default setup in wants
+unreadable: whether a language of CodeQL needs an answer in nocode" ] \
+    && [ ! -e "$STUB_HOME/bodies.log" ]; then
+    pass "languages that cannot be read are unreadable, and nothing is written (WITH_CODEQL=$with)"
+  else
+    fail "languages that cannot be read are unreadable, and nothing is written (WITH_CODEQL=$with)"
   fi
 done
 
@@ -908,7 +1031,7 @@ tables 'out skip-settings = "why"'
 run_script APPLY=1
 if [ "$RC" -eq 0 ] \
   && grep -q "skip(settings): out carries skip-settings" <<<"$OUT" \
-  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 unlisted=0 across 1 repo(s)" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 mismatched=0 unlisted=0 across 1 repo(s)" <<<"$OUT" \
   && ! grep -q "/out" "$STUB_HOME/reads.log" "$STUB_HOME/mutations.log"; then
   pass "a repo with skip-settings is neither read nor written"
 else
@@ -934,7 +1057,7 @@ if [ "$RC" -ne 0 ] \
   && grep -q "^::error::repos.toml: born has no table — add \[repos.born\]" <<<"$OUT" \
   && grep -q "^::error::repos.toml: a private repository has no table — add \[private.R_vault\]" <<<"$OUT" \
   && grep -q "no-table: born — NOT examined" <<<"$OUT" \
-  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 unlisted=2 across 1 repo(s)" <<<"$OUT" \
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 mismatched=0 unlisted=2 across 1 repo(s)" <<<"$OUT" \
   && ! grep -q "/born\|/vault" "$STUB_HOME/reads.log" \
   && [ "$(cat "$STUB_HOME/mutations.log")" = "PUT repos/akira-toriyama/fresh/vulnerability-alerts" ]; then
   pass "a repo without a table is left alone and counted, and the run ends red after the others"
@@ -960,7 +1083,7 @@ printf '[repos.fresh]\n[repos.retired]\n' >"$STUB_HOME/repos.toml"
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
   && grep -q "^::error::repos.toml:2: \[repos.retired\] is no repository of the list" <<<"$OUT" \
-  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
+  && grep -q "landed=1 async=0 failed=0 unreadable=0 undecided=0 misplaced=0 mismatched=0 unlisted=0 across 1 repo(s)" <<<"$OUT"; then
   pass "a table without a repo turns the run red after the repos are done"
 else
   fail "a table without a repo turns the run red after the repos are done"

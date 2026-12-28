@@ -287,11 +287,11 @@ has "the log gives the table to add" '^::error::repos\.toml: a private repositor
 reads repo-settings-sync "a private repository with skip-settings" 1 "pub-one" '[repos.pub-one]' '[private.R_kgHush]' 'skip-settings = "why"'
 has "the log says so" '^skip\(settings\): a private repository carries skip-settings'
 # The workflow passes no WITH_*; a run by hand without NAME_PRIVATE=1 may.
-export WITH_TOKEN_FLIP=1 WITH_PROTECTION=1 WITH_CODEQL_GO=1 WITH_IMMUTABLE=1
+export WITH_TOKEN_FLIP=1 WITH_PROTECTION=1 WITH_CODEQL=1 WITH_IMMUTABLE=1
 reads repo-settings-sync "a private repository with every other key" 1 "hush-hush pub-one" '[repos.pub-one]' '[private.R_kgHush]' \
-  'skip-token-flip = "why"' 'skip-protection = "why"' 'codeql-go = true' 'immutable-releases = true'
+  'skip-token-flip = "why"' 'skip-protection = "why"' 'codeql = ["go"]' 'immutable-releases = true'
 has "the log says so" 'skip\(protection\): a private repository carries skip-protection'
-unset WITH_TOKEN_FLIP WITH_PROTECTION WITH_CODEQL_GO WITH_IMMUTABLE
+unset WITH_TOKEN_FLIP WITH_PROTECTION WITH_CODEQL WITH_IMMUTABLE
 tables '[repos.pub-one]' '[private.R_kgHush]'
 
 # With only-repo these two do not read the list, so they ask for the visibility.
@@ -317,7 +317,7 @@ got="$(for f in .github/workflows/{fleet-sync,glyph-pin-rewrite,glyph-pin-audit,
   grep -nE '(^|[^[:alnum:]_])(echo|fail|skip|unreadable) ' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' \
     | sed -E 's/\$\((unless_private "\$label"|oneline) "(\$\(([^()]|\([^()]*\))*\)|[^"])*"( [0-9]+)?\)//g
               s/\$\(head -c 200 "\$ref_err"\)//' \
-    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|HELD|UNLISTED|NO_SETTINGS|NO_TOKEN_FLIP|NO_PROTECTION|CODEQL_GO|NO_CODEQL_GO|IMMUTABLE|NO_IMMUTABLE|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
+    | grep -E '\$\{?(full|repo|name|R|title|head|url|pr_err|SKIPPED|HELD|UNLISTED|NO_SETTINGS|NO_TOKEN_FLIP|NO_PROTECTION|CODEQL|NO_CODEQL|IMMUTABLE|NO_IMMUTABLE|listing)([^[:alnum:]_]|$)|(cat|head -c [0-9]+) "\$' | sed "s|^|$f:|"
 done)"
 hasnt "no line of a loop prints a name or unfiltered text" '.'
 

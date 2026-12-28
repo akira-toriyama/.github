@@ -16,8 +16,9 @@
 # ones) was born with the baseline OFF and stayed so until a hand-run 22 days
 # later. A red that waits for a human is not acted on in this fleet, so the
 # baseline is now reconciled the way the files are. The WITH_*
-# opt-ins (token flip, branch protection, immutable releases, CodeQL go) stay by
-# hand: they need per-repo judgement, and this workflow never passes them.
+# opt-ins (token flip, branch protection, immutable releases, the CodeQL languages
+# beside `actions`) stay by hand: they need per-repo judgement, and this workflow
+# never passes them.
 #
 # Blast radius: the seven baseline settings, each idempotent. Six are "on"
 # toggles — the worst a bad run can do is turn on what was already on. The

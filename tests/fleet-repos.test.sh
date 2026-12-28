@@ -76,15 +76,17 @@ skip-fleet-sync = "why # not"
 skip-settings = "why"
 skip-token-flip = "why"
 skip-protection = "why [x]"
-codeql-go = true
+codeql = ["go", "c-cpp"]
+skip-codeql = { python = "why", "java-kotlin" = "why, too" }
 immutable-releases = true
 hold = [
   { src = "fleet/vale*", reason = "why", task = "t-0000" },
   { src = "fleet/taplo.yml", reason = "why", task = "t-0000" },
 ]
 [repos."quoted"]
-skip-codeql-go = "why"
-skip-immutable-releases = "why"' "repos.toml: 2 tables, no finding" check
+skip-immutable-releases = "why"
+[fleet] # what no repository has
+skip-codeql = { swift = "why" }' "repos.toml: 2 tables, no finding" check
 
 finds "TOML that yq cannot read" '[repos.pub-one]
 skip-protection = "no end' check "not TOML" "new lines"
@@ -92,7 +94,7 @@ finds "a table that is there twice" '[repos.pub-one]
 skip-protection = "why"
 [repos.other]
 [repos.pub-one]
-codeql-go = true' check "repos.toml:4:" "twice, first on line 1"
+immutable-releases = true' check "repos.toml:4:" "twice, first on line 1"
 finds "a table that is there twice, once in quotes" '[repos.pub-one]
 [repos."pub-one"]' check "repos.toml:2:" "twice, first on line 1"
 finds "a private table that is there twice" '[private.R_kgHush]
@@ -112,13 +114,47 @@ finds "an exclusion without a reason, in a private table" '[repos.pub-one]
 [private.R_kgHush]
 skip-fleet-sync = ""' check "repos.toml:3:" "\`skip-fleet-sync\` has no reason"
 finds "a switch that is off without a reason" '[repos.pub-one]
-codeql-go = false' check "repos.toml:2:" "\`codeql-go\` is true or not there" 'skip-codeql-go = "<reason>"'
+immutable-releases = false' check "repos.toml:2:" "\`immutable-releases\` is true or not there" 'skip-immutable-releases = "<reason>"'
 finds "a yes and a no to the same question" '[repos.pub-one]
-codeql-go = true
+codeql = ["go"]
 skip-immutable-releases = "why"
 [private.R_kgHush]
-skip-codeql-go = "why"
-codeql-go = true' check "repos.toml:5:" "\`codeql-go\` and \`skip-codeql-go\` are both in this table"
+skip-immutable-releases = "why"
+immutable-releases = true' check "repos.toml:5:" "\`immutable-releases\` and \`skip-immutable-releases\` are both in this table"
+finds "a yes and a no to the same language" '[repos.pub-one]
+codeql = ["go", "ruby"]
+skip-codeql = { python = "why", ruby = "why" }' check "repos.toml:3:" "\`ruby\` is in \`codeql\` and in \`skip-codeql\`"
+finds "a language that CodeQL does not have" '[repos.pub-one]
+codeql = ["golang"]' check "repos.toml:2:" "\`codeql\` names \"golang\"" "javascript-typescript"
+finds "a language that CodeQL does not have, left out" '[repos.pub-one]
+skip-codeql = { kotlin = "why" }' check "repos.toml:2:" "\`skip-codeql\` names \"kotlin\"" "java-kotlin"
+finds "actions, which is no answer" '[repos.pub-one]
+codeql = ["actions"]' check "repos.toml:2:" "\`codeql\` names \`actions\`" "take it out"
+finds "actions, left out" '[repos.pub-one]
+skip-codeql = { actions = "why" }' check "repos.toml:2:" "\`skip-codeql\` names \`actions\`" "take it out"
+finds "a language that is there twice" '[repos.pub-one]
+codeql = ["go", "go"]' check "repos.toml:2:" "\`codeql\` names \`go\` twice"
+finds "languages that are not a list" '[repos.pub-one]
+codeql = true' check "repos.toml:2:" "\`codeql\` is a list of languages"
+finds "an empty list of languages" '[repos.pub-one]
+codeql = []' check "repos.toml:2:" "\`codeql\` is a list of languages"
+finds "a language left out without a reason" '[repos.pub-one]
+skip-codeql = { go = "why", ruby = " " }' check "repos.toml:2:" "\`skip-codeql\` has no reason for \`ruby\`"
+finds "one reason for no language" '[repos.pub-one]
+skip-codeql = "why"' check "repos.toml:2:" "\`skip-codeql\` gives each language its reason"
+finds "a language that [fleet] leaves out without a reason" '[fleet]
+skip-codeql = { swift = "" }
+[repos.pub-one]' check "repos.toml:2:" "\`skip-codeql\` has no reason for \`swift\`"
+finds "a key that [fleet] does not hold" '[repos.pub-one]
+[fleet]
+codeql = ["go"]' check "repos.toml:3:" "\`codeql\` is no key of [fleet]"
+finds "a [fleet] that is there twice" '[repos.pub-one]
+[fleet]
+[fleet]' check "repos.toml:3:" "twice, first on line 2"
+finds "a file with no table but [fleet]" '[fleet]
+skip-codeql = { swift = "why" }' check "holds no table"
+finds "a key of before" '[repos.pub-one]
+codeql-go = true' check "repos.toml:2:" "unknown key \`codeql-go\`" "codeql, skip-codeql"
 finds "a no without a reason" '[repos.pub-one]
 skip-immutable-releases = true' check "repos.toml:2:" "\`skip-immutable-releases\` has no reason"
 finds "a hold without a reason" '[repos.pub-one]
@@ -140,7 +176,7 @@ finds "a table of another kind" '[repos.pub-one]
 finds "a private table that holds a name" '[repos.pub-one]
 [private.hush-hush]' check "repos.toml:2:" "by its GitHub id"
 finds "a name with a dot and no quotes" '[repos..github]' check "repos.toml:1:" "quotes around a name"
-finds "a key above the first table" 'codeql-go = true
+finds "a key above the first table" 'immutable-releases = true
 [repos.pub-one]' check "repos.toml:1:" "above the first table"
 finds "a table header inside a text" '[repos.pub-one]
 skip-protection = """
@@ -151,7 +187,7 @@ finds "an empty file" '# nothing' check "holds no table"
 run '[repos.pub-one]
 skip-protection = ""
 [repos.pub-one]
-codeql-go = false' check
+immutable-releases = false' check
 if [ "$rc" -eq 1 ] && [ "$(sed -E 's/^::error::repos\.toml:([0-9]+):.*/\1/' "$tmp/err" | tr '\n' ' ')" = "2 3 4 " ]; then
   ok "every finding of a file is reported, in the order of its lines"
 else
@@ -201,10 +237,10 @@ esac
 tab="$(printf '\t')"
 answers "NAME_PRIVATE=1: show says which repository an id is" "$whole
 skip-protection = \"why\"
-codeql-go = true" "[repos.pub-one]${tab}pub-one${tab}
+codeql = [\"go\"]" "[repos.pub-one]${tab}pub-one${tab}
 [repos.\".github\"]${tab}.github${tab}
 [repos.projects]${tab}projects${tab}
-[private.R_kgHush]${tab}hush-hush${tab}skip-protection codeql-go" show
+[private.R_kgHush]${tab}hush-hush${tab}skip-protection codeql" show
 unset NAME_PRIVATE
 answers "show names no private repository" "$whole" "[repos.pub-one]${tab}pub-one${tab}
 [repos.\".github\"]${tab}.github${tab}
@@ -238,6 +274,27 @@ for case in "0 hush-hush fleet/vale.ini" "0 pub-one fleet/taplo.yml" "1 hush-hus
   bash "$root/scripts/fleet-held.sh" "$held" "$repo" "$src" || rc=$?
   if [ "$rc" -eq "$want" ]; then ok "fleet-held.sh reads the pairs: $repo $src"; else bad "fleet-held.sh reads the pairs: $repo $src" "exit $rc, want $want"; fi
 done
+languages='[fleet]
+skip-codeql = { swift = "why", csharp = "why" }
+[repos.pub-one]
+codeql = ["ruby", "swift"]
+skip-codeql = { go = "why" }
+[repos.".github"]
+[repos.projects]
+codeql = ["go"]
+[private.R_kgHush]
+skip-codeql = { swift = "its own why" }
+[private.R_kgGone]
+codeql = ["go"]'
+answers "list codeql: a pair for each language" "$languages" "pub-one:ruby pub-one:swift projects:go" list codeql
+answers "list skip-codeql: what [fleet] leaves out counts for every repository, except where its table says yes" "$languages" \
+  "pub-one:csharp pub-one:go .github:swift .github:csharp projects:swift projects:csharp hush-hush:swift hush-hush:csharp" list skip-codeql
+answers "list skip-codeql: without a [fleet]" '[repos.pub-one]
+skip-codeql = { go = "why" }
+[repos.".github"]' "pub-one:go" list skip-codeql
+answers "compare: [fleet] is no repository's table" "$whole
+[fleet]
+skip-codeql = { swift = \"why\" }" "repos.toml: 4 tables, 4 repositories: every repository has its table" compare
 answers "unlisted: nothing" "$whole" "" unlisted
 answers "unlisted: a table of the wrong form is not a table" '[private.R_kgPub1]
 [repos.".github"]
@@ -246,7 +303,7 @@ finds "a broken file gives no answer to unlisted" '[repos.pub-one]
 skip-protection = ""' unlisted "has no reason"
 run '[repos.pub-one]
 skip-protection = ""
-codeql-go = true' list codeql-go
+codeql = ["go"]' list codeql
 if [ "$rc" -eq 1 ] && [ -z "$out" ]; then ok "a broken file gives no answer to list"; else bad "a broken file gives no answer to list" "exit $rc" "stdout: $out"; fi
 
 # --- what is not a finding: exit 2 ----------------------------------------------

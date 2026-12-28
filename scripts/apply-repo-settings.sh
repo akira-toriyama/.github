@@ -11,12 +11,14 @@
 # read and not written, and the run ends red with the table to add in its log. The
 # other repos are done first: the red run holds nothing back.
 #
-# Two opt-ins are a question that some repos must answer there: CodeQL's go for a
-# public repo with a go.mod at its root, and immutable releases for one whose
-# release.yml calls glyph's release reusable. Every run asks which repos these are,
-# with a WITH_* or without, so a new one that nobody decided about turns the daily
-# run red (`undecided:`). So does an answer that switches a setting on in a repo
-# that cannot have it (`misplaced:`).
+# Two settings are a question that some repos must answer there: CodeQL's languages,
+# for each language that a public repo has code in, and immutable releases for one
+# whose release.yml calls glyph's release reusable. Every run asks which repos these
+# are, with a WITH_* or without, so a new one that nobody decided about turns the
+# daily run red (`undecided:`). So does an answer that switches a setting on in a repo
+# that cannot have it (`misplaced:`), and a repo whose CodeQL languages are not the
+# ones its answers give (`mismatched:`): GitHub adds a language to the default setup by
+# itself when the code of a repo starts to have one (docs/repo-settings.md).
 #
 # Usage:
 #   ./apply-repo-settings.sh                 # DRY RUN: report the diff, change nothing
@@ -24,7 +26,7 @@
 #   APPLY=1 WITH_TOKEN_FLIP=1 ...            # also flip default token -> read, except in a repo with skip-token-flip
 #   APPLY=1 WITH_PROTECTION=1 ...            # also require the checks main demonstrably runs: lint, build, bite, and the review gate and repo-policy where their callers are (additive; except in a repo with skip-protection)
 #   APPLY=1 WITH_IMMUTABLE=1 ...             # also enable immutable releases in the repos with immutable-releases
-#   APPLY=1 WITH_CODEQL_GO=1 ...             # also add CodeQL "go" (build) in the repos with codeql-go
+#   APPLY=1 WITH_CODEQL=1 ...                # also add and take out CodeQL languages, to match codeql and skip-codeql
 #   ONLY=facet APPLY=1 ...                   # limit to one repo (the canary)
 #   NAME_PRIVATE=1 ...                       # name the private repos, which are left out by default because the workflow's log is public
 #
@@ -32,8 +34,8 @@
 # required_status_checks.strict=false on a protected main (public repos), private
 # vuln reporting (public repos), code scanning default setup (CodeQL "actions",
 # public repos), Dependabot alerts, Dependabot security updates. Token-flip /
-# branch protection / immutable releases / CodeQL-go are opt-in because they need
-# per-repo judgement.
+# branch protection / immutable releases / the other CodeQL languages are opt-in
+# because they need per-repo judgement.
 #
 # Contract for every setting, in both modes:
 #   - a state this script could not READ is neither compliant nor drifted. It is
@@ -54,7 +56,7 @@ ONLY="${ONLY:-}"
 WITH_TOKEN_FLIP="${WITH_TOKEN_FLIP:-0}"
 WITH_PROTECTION="${WITH_PROTECTION:-0}"
 WITH_IMMUTABLE="${WITH_IMMUTABLE:-0}"
-WITH_CODEQL_GO="${WITH_CODEQL_GO:-0}"
+WITH_CODEQL="${WITH_CODEQL:-0}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$here")"
@@ -72,8 +74,9 @@ async=0      # mutations accepted by the one asynchronous API (code scanning) �
              # confirmed in this run; a repo that shows up here every day is stuck
 drift=0      # mutations a dry run WOULD make
 unread=0     # settings this run could not read — reported, never written, and fatal
-undecided=0  # opt-ins that a repo must answer in repos.toml and does not — left alone, and fatal
+undecided=0  # questions that a repo must answer in repos.toml and does not — left alone, and fatal
 misplaced=0  # opt-ins that repos.toml switches on in a repo that cannot have them — the same
+mismatched=0 # repos whose CodeQL languages are not the ones repos.toml gives them — the same
 unlisted=0   # repos without a table in repos.toml — neither read nor written, and fatal
 examined=0
 
@@ -204,11 +207,10 @@ opted_in() {
   fi
   return 1
 }
-# The probes: `on` or `off` for $full; exit 1 = unreadable. opted_in calls them by
-# name, which shellcheck does not see: SC2317 in the linter of ubuntu-latest, SC2329
-# in a newer one.
-# shellcheck disable=SC2329,SC2317
-has_go_mod() { get_toggle "repos/$full/contents/go.mod"; }
+# The probe: `on` or `off` for $full; exit 1 = unreadable. opted_in calls it by name,
+# which shellcheck does not see: SC2317 in the linter of ubuntu-latest, SC2329 in a
+# newer one.
+#
 # No canonical in fleet/ holds this path. When glyph moves the reusable, no caller
 # matches here, and each repo that has the key is a `misplaced:` line.
 glyph_release_uses='akira-toriyama/glyph/.github/workflows/release.yml'
@@ -218,6 +220,30 @@ calls_glyph_release() {
   file=$(get_file "repos/$full/contents/.github/workflows/release.yml") || return 1
   if calls "$glyph_release_uses" <<<"$file"; then echo on; else echo off; fi
 }
+
+# languages_of <pairs> — the languages that the `<repo>:<language>` pairs of
+# fleet-repos.sh give $R, separated by spaces.
+languages_of() {
+  local pair found=""
+  for pair in $1; do [ "${pair%%:*}" != "$R" ] || found="$found ${pair#*:}"; done
+  echo "${found# }"
+}
+# without <list> <list> — the words of the first list that are not in the second.
+without() {
+  local word left=""
+  for word in $1; do in_list "$word" "$2" || left="$left $word"; done
+  echo "${left# }"
+}
+# commas <list> — the list as a sentence shows it.
+commas() { echo "${1// /, }"; }
+# CodeQL's languages for the names that GitHub gives the languages of a repo's code. A
+# name that is not here is no language of the default setup. What GitHub itself goes by
+# when it adds a language is not documented, so this is the nearest reading.
+# shellcheck disable=SC2016  # $codeql is a jq variable
+codeql_of_code='{"C": "c-cpp", "C++": "c-cpp", "C#": "csharp", "Go": "go",
+  "Java": "java-kotlin", "Kotlin": "java-kotlin", "JavaScript": "javascript-typescript",
+  "TypeScript": "javascript-typescript", "Python": "python", "Ruby": "ruby", "Swift": "swift"} as $codeql
+  | [keys[] | $codeql[.] // empty] | unique | join(" ")'
 
 # required_by_rulesets <repo> — the status-check contexts that active rulesets
 # require on that repo's main, one per line; nothing when no ruleset does; exit 1 =
@@ -270,8 +296,8 @@ if ! UNLISTED="$(bash "$here/fleet-repos.sh" unlisted <<<"$listing")" \
   || ! NO_SETTINGS="$(with_key skip-settings)" \
   || ! NO_TOKEN_FLIP="$(with_key skip-token-flip)" \
   || ! NO_PROTECTION="$(with_key skip-protection)" \
-  || ! CODEQL_GO="$(with_key codeql-go)" \
-  || ! NO_CODEQL_GO="$(with_key skip-codeql-go)" \
+  || ! CODEQL="$(with_key codeql)" \
+  || ! NO_CODEQL="$(with_key skip-codeql)" \
   || ! IMMUTABLE="$(with_key immutable-releases)" \
   || ! NO_IMMUTABLE="$(with_key skip-immutable-releases)"; then
   echo "::error:: could not read repos.toml — nothing was run"
@@ -317,7 +343,7 @@ done <<<"$pr_checks"
 protection_matched=0     # repos whose commit-lint caller matched
 protection_unmatched=0   # repos whose caller was read and did not match, or that have none
 
-echo "mode: $([ "$APPLY" = 1 ] && echo APPLY || echo DRY-RUN)  token-flip=$WITH_TOKEN_FLIP protection=$WITH_PROTECTION immutable=$WITH_IMMUTABLE codeql-go=$WITH_CODEQL_GO"
+echo "mode: $([ "$APPLY" = 1 ] && echo APPLY || echo DRY-RUN)  token-flip=$WITH_TOKEN_FLIP protection=$WITH_PROTECTION immutable=$WITH_IMMUTABLE codeql=$WITH_CODEQL"
 private_hint repo-settings-sync
 echo
 
@@ -400,68 +426,61 @@ for line in "${REPOS[@]}"; do
     echo "    n/a: private vuln reporting (private repo)"
   fi
 
-  # 2b) code scanning default setup — CodeQL "actions" (workflow-YAML) analysis.
-  #    Public repos only (free; private needs GitHub Advanced Security). Scoped to
-  #    `actions` ON PURPOSE — the no-build analysis that catches the script-injection
-  #    / over-broad-permissions patterns we audit by hand. Omitting `languages` would
-  #    auto-enable EVERY *detected* language (swift/go/c-cpp/ruby/…) i.e. heavy build
-  #    jobs on every PR — a separate per-repo decision, not this baseline. The GET
-  #    returns the detectable languages even when not-configured, so we guard on it:
-  #    repos with no `actions` (no workflows: prq/rundiff) are skipped, and a repo
-  #    already configured for actions is a no-op. If configured for *other* languages
-  #    only, we ADD actions (union) rather than clobber the existing set. A GET that
-  #    fails (transient) yields state "?" -> warn+skip, never a false "no actions".
-  if [ "$VIS" = "PUBLIC" ]; then
-    # `|| cs='{}'` discards gh's error *body* (which it writes to stdout on failure)
-    # so a transient GET can't masquerade as a real not-configured / no-actions repo.
-    cs=$(gh api "repos/$full/code-scanning/default-setup" 2>/dev/null) || cs='{}'
-    cs_state=$(printf '%s' "$cs" | jq -r '.state // "?"')
-    cs_has_actions=$(printf '%s' "$cs" | jq -e '(.languages // [])|index("actions")' >/dev/null 2>&1 && echo 1 || echo 0)
-    if [ "$cs_state" = "configured" ] && [ "$cs_has_actions" = 1 ]; then
-      echo "    ok: code scanning already configured (actions) in $label"
-    elif [ "$cs_state" = "configured" ]; then
-      body=$(printf '%s' "$cs" | jq -c '{state:"configured", languages:((.languages // [])+["actions"]|unique)}')
-      run "code-scanning: add 'actions' to configured set $(printf '%s' "$cs" | jq -c '.languages')" - \
-        gh api -X PATCH "repos/$full/code-scanning/default-setup" --input - <<<"$body"
-    elif [ "$cs_state" = "not-configured" ] && [ "$cs_has_actions" = 1 ]; then
-      run "code-scanning default setup=configured (languages=[actions])" - \
-        gh api -X PATCH "repos/$full/code-scanning/default-setup" \
-          --input - <<<'{"state":"configured","languages":["actions"]}'
-    elif [ "$cs_state" = "not-configured" ]; then
-      echo "    n/a: code scanning (no 'actions' language detected in $label)"
-    else
-      unreadable "code scanning default setup"
+  # 2b) code scanning default setup, for public repos (a private one needs GitHub
+  #    Advanced Security). The baseline is `actions`, the no-build analysis of the
+  #    workflow files, and nothing here takes it out. Every other language costs a job
+  #    on every pull request, so repos.toml says yes or no to each, and only
+  #    WITH_CODEQL=1 adds and takes out languages. Without it this run compares and
+  #    writes nothing: GitHub changes the languages by itself, so a repo can leave its
+  #    answers on any day. A language without an answer is never taken out.
+  #    The PATCH always names the languages: without them GitHub takes every language
+  #    it detects. Before the setup is configured, the GET returns the languages it
+  #    could have, so `actions` is missing there only in a repo without a workflow.
+  yes="$(languages_of "$CODEQL")"
+  no="$(languages_of "$NO_CODEQL")"
+  if [ "$VIS" != "PUBLIC" ]; then
+    echo "    n/a: code scanning default setup (private repo; needs GH Advanced Security)"
+    if [ -n "$yes" ]; then
+      echo "::error::misplaced: 'codeql' is in repos.toml for $label, which is not a public repo — take the key out"
+      misplaced=$((misplaced + 1))
     fi
   else
-    echo "    n/a: code scanning default setup (private repo; needs GH Advanced Security)"
-  fi
-
-  # 2c) CodeQL `go` — OPT-IN compiled analysis for the repos with `codeql-go`. It catches
-  #    code patterns (SQL injection / path traversal / tampering) that govulncheck
-  #    (reachable known-CVEs) does NOT — the two are complementary. Unlike the
-  #    no-build `actions` baseline (2b), `go` runs a BUILD every PR, so it is gated
-  #    behind WITH_CODEQL_GO + `codeql-go` in repos.toml (a per-repo CI-cost call — the
-  #    same axis on which swift/go were kept OUT of the always-on baseline). `go` is
-  #    UNIONed into the language set, so it never clobbers the `actions` baseline. It
-  #    only unions into an ALREADY-configured setup; a not-yet-configured repo is left
-  #    for 2b to set `actions` first (that PATCH is async) and picks `go` up on the
-  #    NEXT run — never a same-run clobber of the just-set baseline. A private repo
-  #    cannot have it: that needs GH Advanced Security.
-  if opted_in codeql-go "$CODEQL_GO" "$NO_CODEQL_GO" has_go_mod "a public repo with a go.mod at its root" \
-    && [ "$WITH_CODEQL_GO" = "1" ]; then
-    cs=$(gh api "repos/$full/code-scanning/default-setup" 2>/dev/null) || cs='{}'
-    cs_state=$(printf '%s' "$cs" | jq -r '.state // "?"')
-    cs_has_go=$(printf '%s' "$cs" | jq -e '(.languages // [])|index("go")' >/dev/null 2>&1 && echo 1 || echo 0)
-    if [ "$cs_state" = "configured" ] && [ "$cs_has_go" = 1 ]; then
-      echo "    ok: code scanning already analyzes 'go' in $label"
-    elif [ "$cs_state" = "configured" ]; then
-      body=$(printf '%s' "$cs" | jq -c '{state:"configured", languages:((.languages // [])+["go"]|unique)}')
-      run "code-scanning: add 'go' to configured set $(printf '%s' "$cs" | jq -c '.languages') in $label" - \
-        gh api -X PATCH "repos/$full/code-scanning/default-setup" --input - <<<"$body"
-    elif [ "$cs_state" = "not-configured" ]; then
-      echo "    defer: code scanning not configured in $label yet — 'go' lands after the 'actions' baseline settles (re-run)"
+    have="" code=""
+    if ! cs=$(get_field "repos/$full/code-scanning/default-setup" '"\(.state) \(.languages // [] | join(" "))"'); then
+      unreadable "code scanning default setup"
+    elif [ "${cs%% *}" != configured ] && ! in_list actions "${cs#* }"; then
+      echo "    n/a: code scanning (no 'actions' language detected in $label)"
     else
-      unreadable "code scanning default setup (go opt-in)"
+      [ "${cs%% *}" != configured ] || have="${cs#* }"
+      want="actions $(without "$have" actions)"
+      if [ "$WITH_CODEQL" = "1" ]; then
+        want="$(without "$want" "$no")"
+        want="$want $(without "$yes" "$want")"
+      else
+        extra="$(without "$have" "$(without "$have" "$no")")" # in both
+        lacking="$(without "$yes" "$have")"
+        differs_by="${extra:+runs $(commas "$extra"), which repos.toml leaves out}"
+        [ -z "$lacking" ] || differs_by="${differs_by:+$differs_by, and }does not run $(commas "$lacking"), which repos.toml switches on"
+        if [ -n "$differs_by" ]; then
+          echo "::error::mismatched: CodeQL in $label $differs_by — run this script with APPLY=1 WITH_CODEQL=1 ONLY=$label, or change codeql and skip-codeql in its table in repos.toml"
+          mismatched=$((mismatched + 1))
+        fi
+      fi
+      if [ -z "$(without "$want" "$have")$(without "$have" "$want")" ]; then
+        echo "    ok: code scanning runs [$(commas "$have")] in $label"
+      else
+        body=$(jq -nc --arg languages "$want" '{state: "configured", languages: ($languages | [splits(" +") | select(. != "")])}')
+        run "code scanning in $label: [$(commas "$have")] -> $(jq -r '"[\(.languages | join(", "))]"' <<<"$body")" - \
+          gh api -X PATCH "repos/$full/code-scanning/default-setup" --input - <<<"$body"
+      fi
+    fi
+    if ! code=$(get_field "repos/$full/languages" "$codeql_of_code"); then
+      unreadable "whether a language of CodeQL needs an answer" "the languages of its code are unknown"
+    fi
+    open="$(without "$have $(without "$code" "$have")" "actions $yes $no")"
+    if [ -n "$open" ]; then
+      echo "::error::undecided: nobody said whether CodeQL analyzes $(commas "$open") in $label — write in its table in repos.toml codeql = [\"<language>\"], or skip-codeql = { <language> = \"<reason>\" }"
+      undecided=$((undecided + 1))
     fi
   fi
 
@@ -648,9 +667,9 @@ stderr_for ""
 
 echo
 if [ "$APPLY" = "1" ]; then
-  echo "done (mode: APPLY): landed=$landed async=$async failed=$failures unreadable=$unread undecided=$undecided misplaced=$misplaced unlisted=$unlisted across $examined repo(s)"
+  echo "done (mode: APPLY): landed=$landed async=$async failed=$failures unreadable=$unread undecided=$undecided misplaced=$misplaced mismatched=$mismatched unlisted=$unlisted across $examined repo(s)"
 else
-  echo "done (mode: DRY-RUN — NOTHING WAS APPLIED): would=$drift unreadable=$unread undecided=$undecided misplaced=$misplaced unlisted=$unlisted across $examined repo(s)"
+  echo "done (mode: DRY-RUN — NOTHING WAS APPLIED): would=$drift unreadable=$unread undecided=$undecided misplaced=$misplaced mismatched=$mismatched unlisted=$unlisted across $examined repo(s)"
 fi
 
 # Fail loud on the two ways this script has silently done nothing.
@@ -677,8 +696,8 @@ if [ "$unread" -gt 0 ]; then
   echo "::error:: $unread setting(s) could not be read — this run says nothing about them (see the unreadable: lines above)."
   rc=1
 fi
-if [ $((undecided + misplaced)) -gt 0 ]; then
-  echo "::error:: repos.toml has $undecided opt-in(s) to decide and $misplaced where the setting cannot be — see the undecided: and misplaced: lines above. Those settings were left alone."
+if [ $((undecided + misplaced + mismatched)) -gt 0 ]; then
+  echo "::error:: repos.toml has $undecided question(s) to answer, $misplaced setting(s) switched on where they cannot be, and $mismatched repo(s) whose CodeQL languages are not the ones it gives — see the undecided:, misplaced: and mismatched: lines above. Those settings were left alone."
   rc=1
 fi
 if [ "$differs" -ne 0 ]; then
