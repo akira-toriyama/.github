@@ -970,9 +970,9 @@ jobs:
   # it makes itself, with a stubbed gh. The GoReleaser is the version that
   # action.yml names, read from that file: the pull request that raises the
   # version is judged by the version it raises to. The wrapper's own steps (its
-  # checkout, the attestation) run in no job here, because they need a repository
-  # in the shape of a Go tool and a draft release: docs/go-release.md names the
-  # repository that runs them.
+  # checkout, the attestation, the requests to GitHub) run in no job here,
+  # because they need a repository in the shape of a Go tool and a draft
+  # release: a caller runs them (docs/go-release.md, "What is tested where").
   go-release-test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
