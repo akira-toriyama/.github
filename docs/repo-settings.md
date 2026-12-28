@@ -25,12 +25,12 @@ Safe baseline (always, idempotent):
 | Dependabot alerts | `PUT /repos/{R}/vulnerability-alerts` |
 | Dependabot security updates | `PUT /repos/{R}/automated-security-fixes` |
 
-**Code scanning is scoped to `actions` on purpose.** That is the no-build CodeQL
+**The baseline of code scanning is `actions` alone.** That is the no-build CodeQL
 analysis that machine-detects the script-injection / over-broad-`permissions:`
 patterns we otherwise audit by hand — highest value on the hub's ~1,000 lines of
-YAML-embedded bash. Omitting `languages` would auto-enable **every** language the
-repo detects (`swift`/`go`/`c-cpp`/`ruby`/…), i.e. heavy compile jobs on every PR —
-a separate per-repo decision, not this always-on baseline. The GET returns the
+YAML-embedded bash. The script always names the languages in its PATCH, because
+without them GitHub takes **every** language it detects. Every other language is an
+answer in `repos.toml` ([CodeQL's languages](#codeqls-languages)). The GET returns the
 detectable languages even when `not-configured`, so the step guards on it: repos
 with no workflow (`actions` not detected) are skipped, an already-`actions` config
 is a no-op, a repo configured for *other* languages gets `actions` **added**
@@ -148,46 +148,94 @@ Opt-in (need per-repo judgement, hence flags):
   `skip-protection`.
 - `WITH_IMMUTABLE=1` — enable immutable releases on the repos that carry
   `immutable-releases`. `release.yml` was hardened for it — see below.
-- `WITH_CODEQL_GO=1` — add CodeQL **`go`** (compiled) analysis on the repos that
-  carry `codeql-go`. The key is set by hand because the CI cost is a per-repo call.
-  It detects code patterns — SQL
-  injection, path traversal, tampering — that `govulncheck` (reachable known-CVEs)
-  does not, so the two are **complementary**. Unlike the no-build `actions`
-  baseline, `go` runs a **build every PR**, hence opt-in, repo by repo (the same
-  CI-cost axis on which the compiled languages are kept out of the always-on
-  baseline). `go` is **union**ed into the language set — it never clobbers
-  `actions`. A repo not yet code-scanning-configured is **deferred**: the `actions`
-  baseline PATCH is async, so `go` is added on the next run rather than risking a
-  same-run clobber of the just-set baseline. If the default query suite is noisy on
-  a repo, narrow it there (`query_suite=extended`/filters) — a per-repo follow-up,
-  not baked in here.
+- `WITH_CODEQL=1` — make the CodeQL languages of each public repo the ones that its
+  answers give ([CodeQL's languages](#codeqls-languages)). It adds and takes out
+  languages. It never takes out `actions`, nor a language without an answer. If the
+  default query suite is noisy on a repo, narrow it there (`query_suite=extended`/filters)
+  — a per-repo follow-up, not baked in here.
 
 ### The two questions that a repo must answer
 
-CodeQL's `go` and immutable releases are decided repo by repo, so the script asks
+CodeQL's languages and immutable releases are decided repo by repo, so the script asks
 each repo that could have them. The answer is in its table in `repos.toml`:
 
 | The repo that must answer | Yes | No |
 |---|---|---|
-| a public one with a `go.mod` at its root | `codeql-go = true` | `skip-codeql-go = "<reason>"` |
+| a public one, for each CodeQL language that it has code in | `codeql = ["<language>"]` | `skip-codeql = { <language> = "<reason>" }` |
 | a public one whose `.github/workflows/release.yml` calls glyph's release reusable | `immutable-releases = true` | `skip-immutable-releases = "<reason>"` |
 
-The script looks for the two files on every run, the daily one included. It reads
-neither in a repo whose answer is no. Three results turn a run red:
+The script asks on every run, the daily one included. Four results turn a run red:
 
-- `undecided:` — the repo has the file and no answer. The line says what to write.
-- `misplaced:` — the answer is yes, and the repo is private or does not have the
-  file. The setting is not switched on.
-- `unreadable:` — the file could not be read, so the run cannot tell whether the
-  repo must answer.
+- `undecided:` — an answer is missing. The line says what to write.
+- `misplaced:` — the answer is yes, and the repo cannot have the setting: it is
+  private, or its `release.yml` does not call the reusable. The setting is not
+  switched on.
+- `mismatched:` — CodeQL runs a language whose answer is no, or does not run one whose
+  answer is yes. The next section says what to do.
+- `unreadable:` — the run could not read what it needs to ask or to compare.
 
-A no is allowed in a repo without the file, and a yes is not. So write a no before
-the pull request that adds the file, and no run is red in between. Where the answer
-is to be yes, the reason of that no is `not yet`, and the yes replaces it after the
-pull request is merged.
+A no is allowed before the repo has the code or the file. So write a no before the
+pull request that adds it, and no run is red in between. Where the answer is to be yes,
+the reason of that no is `not yet`, and the yes replaces it after the pull request is
+merged.
 
-The daily run does not check that a repo with a yes has the setting. A dry run by
-hand with the `WITH_*` flag does.
+The daily run does not check that a repo with `immutable-releases` has the setting. A
+dry run by hand with `WITH_IMMUTABLE=1` does.
+
+### CodeQL's languages
+
+`swift` is off in every repo whose own table does not switch it on. The `[fleet]` table
+of `repos.toml` says so, with the reason.
+
+**GitHub adds a language to the default setup by itself** when a push to the default
+branch brings the first code in it, and goes back to the languages of before when the
+first analysis fails
+([docs](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types)).
+Its run is named `CodeQL`, and its actor is `github-advanced-security[bot]`. Three such
+runs:
+
+| Run | What the push brought | Result |
+|---|---|---|
+| `go-template` 52199325724 (2026-12-28) | the first `go.mod` and Go code | `go` is in, 98 seconds after the push |
+| `swift-template` 52200865014 (2026-12-28) | an empty app in Swift, with a Ruby formula | `swift` and `ruby` are in. The `swift` job took 16 min 34 s on macOS |
+| `.github` 30373770624 (2026-07-28) | the Swift files of `swift-bite` and a C header | both analyses failed, and the setup kept `actions` and `go` |
+
+GitHub has not put back a language that was taken out:
+
+- `glyph-livefire` got `go` and lost it again on 2026-12-28, and the next ordinary push
+  left the setup at `actions`.
+- `zmk-vfx-beacon` lost `swift` on 2026-12-24. It was still out on 2026-12-28, after 27
+  pushes to `main`.
+- When GitHub added `ruby` to `chord`, `facet`, `glance` and `halo` on 2026-12-23, it did
+  not add `swift`, which was in their code and not in their setup.
+
+So the daily run compares the answers with the setup in both directions, and changes no
+language. When it is red for a repo:
+
+- `undecided:` names the languages. Write each one in `codeql` or in `skip-codeql`. The
+  second takes a reason, and `not decided` with the task that asks is a reason.
+- `mismatched:` — if the answer is right, make the setup follow it:
+  `APPLY=1 WITH_CODEQL=1 ONLY=<repo> ./scripts/apply-repo-settings.sh`. If the setup is
+  right, change the answer.
+
+Which languages a repo has code in comes from `GET /repos/{R}/languages`. GitHub does not
+document what it goes by itself. The two can differ: `wand` and `homebrew-tap` have Ruby
+code, and GitHub has not added `ruby` there.
+
+What a language costs is a job on every pull request, on `ubuntu-latest` except for
+`swift`. The mean over the last 10 to 12 successful runs on pull requests, for each repo
+(2026-12-28):
+
+| Language | Seconds | Repos measured |
+|---|---|---|
+| `actions` | 33 to 40 | 12 repos |
+| `ruby` | 38 to 39 | `chord`, `facet`, `glance`, `halo`, `perch` |
+| `python` | 38 to 42 | `capsule`, `zmk-vfx-beacon`, `zmk-vfx-lantern` |
+| `c-cpp` | 50 | `zmk-vfx-lantern` |
+| `go` | 66 to 90 | `furrow`, `glyph`, `quern` |
+
+CodeQL's `go` detects code patterns — SQL injection, path traversal, tampering — that
+`govulncheck` (reachable known-CVEs) does not, so the two are **complementary**.
 
 ## Usage
 
@@ -196,7 +244,7 @@ hand with the `WITH_*` flag does.
 APPLY=1 ./scripts/apply-repo-settings.sh              # apply the safe baseline (what the workflow does)
 APPLY=1 WITH_TOKEN_FLIP=1 ./scripts/apply-repo-settings.sh
 APPLY=1 WITH_PROTECTION=1 ./scripts/apply-repo-settings.sh
-APPLY=1 WITH_CODEQL_GO=1 ./scripts/apply-repo-settings.sh
+APPLY=1 WITH_CODEQL=1 ./scripts/apply-repo-settings.sh
 ONLY=facet APPLY=1 ./scripts/apply-repo-settings.sh   # one repo (the canary)
 ```
 
