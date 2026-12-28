@@ -158,7 +158,7 @@ skip-immutable-releases = "the user's decision of 2026-12-27: a worked example"
 # repository, when e-m7xf is accepted.
 skip-codeql = { go = "a trial of actions/go-release, whose Go code is only a target to release" }
 skip-fleet-sync = "a trial of actions/go-release, which measures the draft after each commit on main: a standard file would arrive as a commit that the trial did not make"
-skip-immutable-releases = "a trial of actions/go-release, which goes out when e-m7xf is accepted"
+immutable-releases = true
 
 [repos.go-template]
 skip-codeql = { go = "a template, which ships no binary (e-pgv5)" }
@@ -167,6 +167,11 @@ skip-immutable-releases = "a template, which publishes no release (e-pgv5)"
 [repos.halo]
 codeql = ["ruby"]
 immutable-releases = true
+
+[repos.homebrew-go-release-trial]
+# The tap that go-release-trial writes to (t-cx09). The two tables go out together.
+skip-codeql = { ruby = "a trial tap, whose cask and formula exist to be rewritten" }
+skip-fleet-sync = "a trial tap, whose history is to hold the commits of update-tap.yml alone"
 
 [repos.homebrew-tap]
 codeql = ["ruby"]
