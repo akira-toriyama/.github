@@ -209,7 +209,8 @@ runs:
 GitHub has not put back a language that was taken out:
 
 - `glyph-livefire` got `go` and lost it again on 2026-12-28, and the next ordinary push
-  left the setup at `actions`.
+  left the setup at `actions`. A later push brought enough Ruby for GitHub to count it.
+  38 minutes after that push GitHub added `ruby` (run 52210963671), and not `go`.
 - `zmk-vfx-beacon` lost `swift` on 2026-12-24. It was still out on 2026-12-28, after 27
   pushes to `main`.
 - When GitHub added `ruby` to `chord`, `facet`, `glance` and `halo` on 2026-12-23, it did
