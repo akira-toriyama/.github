@@ -196,6 +196,35 @@ head -c 16383 /dev/zero > "$casedir/small.bin"
 git -C "$casedir" add small.bin
 run_case "a large text file and a binary under the limit are clean" 0 "picture-ban: clean"
 
+# bytes that are not valid UTF-8, under a UTF-8 locale. BSD tr stops at the first
+# one ("Illegal byte sequence"), and what follows it is not judged: the NULs of a
+# binary, the extension of a name. GNU tr reads bytes in every locale, so only a
+# macOS run can turn these cases red.
+utf8_case() { # as run_case, under a UTF-8 locale whatever the runner's is
+  local LC_ALL=C.UTF-8
+  export LC_ALL
+  run_case "$@"
+}
+
+repo bytes-not-utf8
+{ printf '\377\376\375'; head -c 20000 /dev/zero; } > "$casedir/data.bin"
+git -C "$casedir" add data.bin
+utf8_case "a binary whose NULs follow invalid UTF-8 fails" 1 'data\.bin: a binary of 20003 bytes'
+
+# 3-byte characters from the first byte: byte 8000 falls inside one
+repo cut-character
+{ for _ in $(seq 1 6000); do printf '\346\227\245'; done; } > "$casedir/ja.md"
+git -C "$casedir" add ja.md
+utf8_case "Japanese text cut inside a character is clean" 0 "picture-ban: clean"
+check "  and prints no error" test "$(LC_ALL=C.UTF-8 bash "$script" "$casedir" 2>&1)" = "picture-ban: clean"
+
+# the names go straight into the index: APFS refuses a name that is not valid UTF-8
+repo name-not-utf8
+blob="$(echo x | git -C "$casedir" hash-object -w --stdin)"
+printf '100644 %s\ta\377.GIF\0' "$blob" | git -C "$casedir" update-index -z --index-info
+printf '100644 %s\tb\377/Sprites/1.txt\0' "$blob" | git -C "$casedir" update-index -z --index-info
+utf8_case "a name with an invalid UTF-8 byte is judged to its end" 1 'picture-ban: 2 violation'
+
 # an untracked picture is invisible: the check reads the index, never the
 # working tree (scratch files must not fail CI)
 repo untracked
