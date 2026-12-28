@@ -39,11 +39,12 @@ on:
 concurrency:
   group: release
   cancel-in-progress: false
-permissions:
-  contents: write
-  pull-requests: read
+permissions: {}
 jobs:
   release:
+    permissions:
+      contents: write
+      pull-requests: read
     uses: akira-toriyama/glyph/.github/workflows/release.yml@vX.Y.Z
     with:
       dry-run: ${{ github.event.inputs.dry_run == 'true' }}
@@ -66,13 +67,18 @@ jobs:
 
 - **`release`** is glyph's caller, as
   [glyph's README](https://github.com/akira-toriyama/glyph#getting-started-in-your-repository)
-  gives it. Its `install-notes` input adds the install instructions to the notes.
+  gives it, with the permissions in the job. Its `install-notes` input adds the
+  install instructions to the notes.
 - **`assets`** is one step. The action checks the repository out itself.
 - **The `if:`** skips the job when no commit since the last release raises the
   version. glyph's `next` is then empty, and there is no draft.
-- **The permissions** are the job's own: `contents: write` reads the draft and
+- **The permissions** are in the jobs, and the workflow gives none. The fleet's
+  zizmor check refuses a `contents: write` that one of two jobs takes from the
+  workflow level (`excessive-permissions`, zizmor 1.31.1). In `release`,
+  `contents: write` writes the draft and `pull-requests: read` reads the commits
+  of each merged pull request. In `assets`, `contents: write` reads the draft and
   attaches the files, and `id-token: write` with `attestations: write` signs and
-  stores the attestation. The permissions of glyph's reusable stay as they are.
+  stores the attestation.
 - **`concurrency`** makes a run attach its files before the next run moves the
   draft.
 
@@ -296,8 +302,9 @@ with the action at the branch and `dry_run=true`.
 
 `akira-toriyama/go-release-trial` is a repository that was made to run the
 action: a tool that prints its version, with the caller above at the branch of
-the action, glyph v8.1.2, and the tag `v1.0.0` on its first commit. Each row is
-one run there.
+the action, glyph v8.1.2, and the tag `v1.0.0` on its first commit. That caller
+gave the permissions of `release` at the workflow level. Each row is one run
+there.
 
 | What was done | What the run left | Run |
 |---|---|---|
