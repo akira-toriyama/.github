@@ -1,0 +1,41 @@
+name: Bump Homebrew cask
+description: >-
+  Write the cask that a published release carries over the tap's copy of it,
+  after checking that every file of the release was built from the commit of its
+  tag. A prerelease is left out, a backward move is refused unless
+  allow-downgrade, and a refusal leaves the tap's file untouched. The cask half
+  of update-tap.yml, a composite so that tests/bump-cask.test.sh runs the script
+  that it runs; the git commit/push half stays in the reusable.
+
+inputs:
+  cask-path:
+    description: "Path of the cask in the tap's checkout (e.g. tap/Casks/prq.rb). Created when the tap does not hold it yet."
+    required: true
+  tag:
+    description: "The published release to take the cask from, e.g. v1.4.0."
+    required: true
+  repo:
+    description: "owner/repo of the release."
+    required: true
+  cask:
+    description: "Cask basename: the release's file is <cask>.rb."
+    required: true
+  allow-downgrade:
+    description: "'true' permits a backward move (rollback); else a backward move is refused."
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      # Inputs go through env, never inlined ${{ }} in run: a tag can legally
+      # contain shell metacharacters. cask-path is passed as the arg.
+      env:
+        TAG: ${{ inputs.tag }}
+        REPO: ${{ inputs.repo }}
+        CASK: ${{ inputs.cask }}
+        ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade }}
+        CASK_PATH: ${{ inputs.cask-path }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/bump-cask.sh" "$CASK_PATH"

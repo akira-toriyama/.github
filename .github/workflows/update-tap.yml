@@ -2,10 +2,17 @@ name: update-tap
 
 # Reusable Homebrew-tap bumper, called by each app repo's thin caller
 # workflow. When the caller publishes a Release (or is manually
-# dispatched), this bumps the formula at akira-toriyama/homebrew-tap to
-# that tag + the fresh source-tarball sha256 — or, with formula-source,
-# replaces it with the caller's own copy of the formula at that tag (below).
-# Idempotent — re-running on the same tag is a no-op when the formula already
+# dispatched), this brings akira-toriyama/homebrew-tap to that tag. A caller
+# names one of two things:
+#
+#   formula  bump Formula/<formula>.rb to the tag + the fresh source-tarball
+#            sha256 — or, with formula-source, replace it with the caller's own
+#            copy of the formula at that tag (below).
+#   cask     write the <cask>.rb that the release carries to Casks/<cask>.rb,
+#            once every file of the release is known to come from the tag's
+#            commit (below).
+#
+# Idempotent — re-running on the same tag is a no-op when the tap already
 # matches.
 #
 # The logic lived byte-near-identical in facet / halo / perch / wand; it now
@@ -47,6 +54,16 @@ name: update-tap
 # release the tap's formula points at holds no file to tell the tap's edits
 # from.
 #
+# cask (t-cx09) is for a Go tool, whose release run attached the cask to the
+# draft with the archives it names (actions/go-release, docs/go-release.md). The
+# tap gets that file as it is: nothing here makes one. Before the tap changes,
+# actions/bump-cask reads the attestation of every file of the release, and
+# refuses a file that was built from another commit than the one the tag is on.
+# That is the last place to stop a draft that was published while its files were
+# still those of an earlier commit. The error names both commits and says to
+# release the next version. The tap needs no cask beforehand, so an app's first
+# release goes the same way. A prerelease ends green and leaves the tap alone.
+#
 # allow-downgrade and discard-tap-edits are not dispatch inputs of the caller
 # skeleton below. To use one, pass it from a temporary branch of the caller and
 # dispatch the caller on that branch once.
@@ -77,21 +94,36 @@ name: update-tap
 #         formula-source: packaging/homebrew/facet.rb   # optional, see above
 #       secrets:
 #         HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+#
+# A Go tool's caller is the same file with this `with:`:
+#       with:
+#         cask: prq
+#         tag: ${{ github.event.inputs.tag || '' }}
+#
+# Keep the file's name, update-tap.yml. fleet-sync looks for the name of the
+# secret in that file, in release.yml and in goreleaser.yml, and gives the key to
+# a repo where one of them holds it.
 
 on:
   workflow_call:
     inputs:
       formula:
-        description: "Formula basename in homebrew-tap (e.g. 'facet' → Formula/facet.rb)."
-        required: true
+        description: "Formula basename in homebrew-tap (e.g. 'facet' → Formula/facet.rb). Pass this or cask, not both."
+        required: false
         type: string
+        default: ""
+      cask:
+        description: "Cask basename in homebrew-tap (e.g. 'prq' → Casks/prq.rb): take <cask>.rb from the published release. Pass this or formula, not both."
+        required: false
+        type: string
+        default: ""
       tag:
         description: "Explicit tag to bump (e.g. v1.4.0). Empty → release event's tag, else latest published."
         required: false
         type: string
         default: ""
       allow-downgrade:
-        description: "Permit bumping the formula BACKWARD (e.g. rolling back a bad release). Default false — a backward move is refused."
+        description: "Permit moving the tap BACKWARD (e.g. rolling back a bad release). Default false — a backward move is refused."
         required: false
         type: boolean
         default: false
@@ -105,15 +137,20 @@ on:
         required: false
         type: boolean
         default: false
+      tap:
+        description: "owner/repo of the tap. Only a trial repository passes one: a tap of its own, with that tap's deploy key in the secret."
+        required: false
+        type: string
+        default: akira-toriyama/homebrew-tap
     secrets:
       HOMEBREW_TAP_DEPLOY_KEY:
-        description: "Private half of homebrew-tap's write deploy key (fleet-sync fans it out)."
+        description: "Private half of the tap's write deploy key (fleet-sync fans out homebrew-tap's)."
         required: true
 
 # Serializes bump runs WITHIN one caller repo (a called workflow's top-level
 # concurrency is enforced on the caller's run, and concurrency groups are
 # repo-scoped): rapid same-repo releases apply in order instead of racing —
-# without this, an older run pushing last would roll the formula BACK. It
+# without this, an older run pushing last would roll the tap BACK. It
 # cannot serialize two DIFFERENT repos (facet vs halo) targeting the shared
 # tap; that cross-repo race is handled by the push rebase-retry below.
 concurrency:
@@ -130,6 +167,28 @@ jobs:
     # forever — the whole job is a few short network ops.
     timeout-minutes: 5
     steps:
+      # Neither input is `required`, so GitHub starts a caller that names none.
+      - name: Require a formula or a cask
+        env:
+          FORMULA: ${{ inputs.formula }}
+          CASK: ${{ inputs.cask }}
+          FORMULA_SOURCE: ${{ inputs.formula-source }}
+          DISCARD_TAP_EDITS: ${{ inputs.discard-tap-edits }}
+        run: |
+          set -euo pipefail
+          if [ -n "$FORMULA" ] && [ -n "$CASK" ]; then
+            echo "::error::the caller passes formula ($FORMULA) and cask ($CASK), and a run writes one file to the tap. Take one of them out of the caller's update-tap.yml."
+            exit 1
+          fi
+          if [ -z "$FORMULA" ] && [ -z "$CASK" ]; then
+            echo "::error::the caller passes neither formula nor cask, so there is nothing to write to the tap. Name one of them in the caller's update-tap.yml."
+            exit 1
+          fi
+          if [ -n "$CASK" ] && { [ -n "$FORMULA_SOURCE" ] || [ "$DISCARD_TAP_EDITS" = true ]; }; then
+            echo "::error::formula-source and discard-tap-edits go with formula, and the caller passes cask ($CASK). Take them out of the caller's update-tap.yml."
+            exit 1
+          fi
+
       - name: Resolve tag
         id: tag
         env:
@@ -153,6 +212,7 @@ jobs:
           echo "::notice::Target tag = $t"
 
       - name: Download source tarball + compute sha256
+        if: inputs.formula != ''
         id: sha
         env:
           TAG: ${{ steps.tag.outputs.tag }}
@@ -187,7 +247,7 @@ jobs:
       - name: Checkout homebrew-tap
         uses: actions/checkout@v7
         with:
-          repository: akira-toriyama/homebrew-tap
+          repository: ${{ inputs.tap }}
           ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           path: tap
           persist-credentials: true
@@ -201,6 +261,7 @@ jobs:
       # the composite never drifts from the reusable, and a caller that pins a
       # branch of this repository runs that branch's composite too.
       - name: Bump Formula (mutate)
+        if: inputs.formula != ''
         uses: $/actions/bump-formula
         with:
           formula-path: tap/Formula/${{ inputs.formula }}.rb
@@ -214,25 +275,42 @@ jobs:
           source-tarball: src.tgz
           discard-tap-edits: ${{ inputs.discard-tap-edits }}
 
+      # The same split: the composite checks the release and writes the file in
+      # the checkout, and the step below commits and pushes it.
+      - name: Bump Cask (verify + mutate)
+        if: inputs.cask != ''
+        uses: $/actions/bump-cask
+        with:
+          cask-path: tap/Casks/${{ inputs.cask }}.rb
+          tag: ${{ steps.tag.outputs.tag }}
+          repo: ${{ github.repository }}
+          cask: ${{ inputs.cask }}
+          allow-downgrade: ${{ inputs.allow-downgrade }}
+
       - name: Commit + push tap (only if changed)
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+          # Empty for a cask.
           NEW_SHA: ${{ steps.sha.outputs.sha }}
-          FORMULA: ${{ inputs.formula }}
+          NAME: ${{ inputs.formula || inputs.cask }}
+          FILE: ${{ inputs.formula != '' && format('Formula/{0}.rb', inputs.formula) || format('Casks/{0}.rb', inputs.cask) }}
         run: |
           set -euo pipefail
           cd tap
-          # bump-formula leaves the file untouched on a no-op (already at TAG), so
-          # git is the single authority on "did anything change" — the mutate step
-          # no longer commits. Nothing to commit → nothing to push.
-          if git diff --quiet -- "Formula/${FORMULA}.rb"; then
-            echo "::notice::${FORMULA} tap already at ${TAG} — nothing to commit."
+          # The composites leave the file untouched when there is nothing to do
+          # (already at TAG, a prerelease), so git is the single authority on "did
+          # anything change". Nothing to commit → nothing to push. Staged first: the
+          # cask of an app's first release is a new file, which a plain
+          # `git diff` does not see. A prerelease of an app that the tap does not
+          # hold yet leaves no file to stage.
+          if [ -e "$FILE" ]; then git add -- "$FILE"; fi
+          if git diff --cached --quiet; then
+            echo "::notice::${NAME}: the tap stays as it is for ${TAG} — nothing to commit."
             exit 0
           fi
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "Formula/${FORMULA}.rb"
-          git commit -m ":package:(tap)= bump ${FORMULA} to ${TAG}"
+          git commit -m ":package:(tap)= bump ${NAME} to ${TAG}"
           # Pull-rebase + push with retry: a concurrent tap writer (two app repos
           # releasing at once — the concurrency group above is repo-scoped, so it
           # only serializes runs within one repo) or a manual tap edit makes a
@@ -244,14 +322,14 @@ jobs:
           for i in 1 2 3; do
             if ! git pull --rebase; then
               git rebase --abort 2>/dev/null || true
-              echo "::error::tap rebase hit a conflict — aborted; ${FORMULA} not bumped to ${TAG}. Resolve the tap and re-run."
+              echo "::error::tap rebase hit a conflict — aborted; ${NAME} not bumped to ${TAG}. Resolve the tap and re-run."
               exit 1
             fi
             if git push; then pushed=1; break; fi
             echo "push rejected (race); retrying (attempt $i)"
           done
           if [ "$pushed" -ne 1 ]; then
-            echo "::error::tap push failed after 3 attempts; ${FORMULA} not bumped to ${TAG}. Re-run this workflow."
+            echo "::error::tap push failed after 3 attempts; ${NAME} not bumped to ${TAG}. Re-run this workflow."
             exit 1
           fi
-          echo "::notice::Bumped tap to ${TAG} (sha ${NEW_SHA:0:12}…)."
+          echo "::notice::Bumped ${NAME} in the tap to ${TAG}${NEW_SHA:+ (sha ${NEW_SHA:0:12}…)}."
