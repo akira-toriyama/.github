@@ -1,0 +1,92 @@
+name: go-release
+description: >-
+  Build a Go command-line tool with GoReleaser at the version that glyph's
+  release workflow computed, check the result, attest it, and attach it to the
+  draft release that glyph keeps: four archives, checksums.txt and the Homebrew
+  cask. It checks the repository out itself, so the calling job needs no other
+  step. What the repository must hold, and the caller: docs/go-release.md.
+
+inputs:
+  tag:
+    description: >-
+      The version to build, vX.Y.Z: the `next` output of glyph's release
+      workflow. Empty builds a snapshot, which `dry-run: true` must go with.
+    required: false
+    default: ""
+  dry-run:
+    description: >-
+      'true' builds and checks, and writes nothing to GitHub: no attestation,
+      and nothing on a draft. The job then needs `contents: read` alone.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # Before the checkout, and before anything is built: in a run that attaches,
+    # this step refuses a draft that points at another commit, and takes the
+    # files of an earlier commit off the draft. Inputs travel as env, never
+    # interpolated into the shell (zizmor template-injection).
+    - name: Read the inputs and the draft
+      id: start
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/go-release.sh" start
+
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # GoReleaser reads the tags and their history.
+        fetch-depth: 0
+        # Every write goes through gh and its token. Nothing pushes with git.
+        persist-credentials: false
+
+    # go.mod's `toolchain` line names the Go that builds the release, the one
+    # that the repository's CI tests with.
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        # A release is not built from a cache that another job could have
+        # written (zizmor cache-poisoning).
+        cache: false
+
+    # The one place that names the version of GoReleaser, for every repository
+    # that calls this action. tests/go-release.test.sh reads this line. To raise
+    # it: docs/go-release.md.
+    - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      with:
+        version: v2.20.7
+        install-only: true
+
+    # The later steps take the script's path from the first step: after a step
+    # that runs another action, GITHUB_ACTION_PATH is no longer relied on.
+    - name: Build and check
+      id: build
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        GH_TOKEN: ${{ github.token }}
+        GO_RELEASE_HOME: ${{ steps.start.outputs.home }}
+      run: bash "$GO_RELEASE_HOME/go-release.sh" build
+
+    # The signer is the workflow of the calling job, because a composite action
+    # runs inside that job. So `gh attestation verify <file> --repo <the
+    # repository>` passes with no flag that names this repository.
+    - name: Attest the files
+      if: steps.start.outputs.attach == 'true'
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-path: ${{ steps.build.outputs.assets }}/*
+
+    - name: Attach the files to the draft
+      if: steps.start.outputs.attach == 'true'
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        GH_TOKEN: ${{ github.token }}
+        GO_RELEASE_HOME: ${{ steps.start.outputs.home }}
+      run: bash "$GO_RELEASE_HOME/go-release.sh" attach

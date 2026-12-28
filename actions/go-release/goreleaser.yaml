@@ -1,0 +1,70 @@
+# The one GoReleaser configuration of the fleet's Go tools. go-release.sh puts
+# `project_name: <the repository's name>` in front of a copy of this file and
+# runs GoReleaser on the copy, so nothing here names a repository. What a
+# repository must hold for this file to build it: docs/go-release.md.
+#
+# GoReleaser builds and writes the cask. It publishes nothing: go-release.sh
+# attaches the files to the draft that glyph keeps, and the tap takes the cask
+# from the published release.
+version: 2
+
+builds:
+  - id: cli
+    main: "./cmd/{{ .ProjectName }}"
+    binary: "{{ .ProjectName }}"
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    # With `archives` below, one commit and one version give the same bytes on
+    # every build: each date is the commit's, and no path or user name of the
+    # build machine gets in.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X {{ .ModulePath }}/internal/version.Version={{ .Version }}
+      - -X {{ .ModulePath }}/internal/version.Commit={{ .FullCommit }}
+      - -X {{ .ModulePath }}/internal/version.Date={{ .CommitDate }}
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: {owner: root, group: root}
+    files:
+      - src: LICENSE
+        info: {owner: root, group: root, mtime: "{{ .CommitDate }}", mode: 0644}
+      - src: README.md
+        info: {owner: root, group: root, mtime: "{{ .CommitDate }}", mode: 0644}
+
+checksum:
+  name_template: checksums.txt
+
+homebrew_casks:
+  # GoReleaser writes no cask without a tap to name. `skip_upload` keeps it from
+  # pushing there.
+  - repository:
+      owner: "{{ .Env.GITHUB_REPOSITORY_OWNER }}"
+      name: homebrew-tap
+    skip_upload: true
+    directory: Casks
+    # Written out because `release.disable` below leaves GoReleaser no release
+    # to take the URL from.
+    url:
+      template: "https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
+    homepage: "https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
+    description: "{{ .Env.CASK_DESCRIPTION }}"
+    # The binary is not signed, and Gatekeeper refuses to start a quarantined
+    # one. The Ruby form of this hook, `install`, is deprecated since GoReleaser
+    # 2.19.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/{{ .ProjectName }}"]
+          end
+
+# glyph writes the notes and keeps the draft.
+changelog:
+  disable: true
+release:
+  disable: true
