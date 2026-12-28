@@ -15,9 +15,10 @@
 #           unlisted: the names of the repositories without a table
 #           list: the names of the repositories that carry <key>. For the key
 #           `hold`: the `repo:src-glob` pairs that fleet-held.sh takes. For
-#           `codeql` and `skip-codeql`: `repo:language` pairs, and the second
-#           holds the languages that [fleet] leaves out too, for each
-#           repository whose own table does not switch them on
+#           `dependabot`: `repo:ecosystem` pairs. For `codeql` and
+#           `skip-codeql`: `repo:language` pairs, and the second holds the
+#           languages that [fleet] leaves out too, for each repository whose
+#           own table does not switch them on
 #           show: one line for each table: the table, the repository, the keys
 #   stderr: one `::error::` line for each finding, with the way to repair it
 #   exit:   0  no finding
@@ -54,11 +55,14 @@ shown="${file##*/}"
 flag_keys='immutable-releases'
 reason_keys='skip-fleet-sync skip-settings skip-token-flip skip-protection skip-immutable-releases'
 # The keys whose value has a form of its own.
-other_keys='codeql skip-codeql hold'
+other_keys='codeql skip-codeql dependabot hold'
 # What the default setup of code scanning takes, without `actions`, which every
 # public repository has (GitHub's REST docs, "Update a code scanning default setup
 # configuration", read 2026-12-28).
 codeql_languages='c-cpp csharp go java-kotlin javascript-typescript python ruby swift'
+# The ecosystems of Dependabot that a table asks for. fleet-sync adds the others by
+# the manifest alone, so a table that names one of them would change nothing.
+dependabot_ecosystems='nix'
 # The one private repository that public files may name (CONTRIBUTING.md,
 # "Measured claims in committed documents").
 board=projects
@@ -141,12 +145,13 @@ if doc="$(yq -p toml -o json '.' "$file" 2>&1)"; then
   # What the parsed file says, judged: `fault <line> <text>` again.
   # shellcheck disable=SC2016  # $scan and the rest are jq's variables
   judged="$(jq -r --arg scan "$scan" --arg reasons "$reason_keys" --arg flags "$flag_keys" \
-    --arg others "$other_keys" --arg languages "$codeql_languages" '
+    --arg others "$other_keys" --arg languages "$codeql_languages" --arg ecosystems "$dependabot_ecosystems" '
     def blank: type != "string" or test("^\\s*$");
     ($scan | split("\n") | map(split("\t"))) as $rows
     | ($rows | map(select(.[0] == "table") | {key: "\(.[2])\t\(.[3])", value: .[1]}) | from_entries) as $tables
     | ($rows | map(select(.[0] == "key") | {key: "\(.[2])\t\(.[3])\t\(.[4])", value: .[1]}) | from_entries) as $keys
     | ($reasons / " ") as $reasons | ($flags / " ") as $flags | ($languages / " ") as $languages
+    | ($ecosystems / " ") as $ecosystems
     | def judge_hold:
         if type != "array" or length == 0 or any(.[]; type != "object")
         then "`hold` is a list: hold = [{ src = \"<src-glob>\", reason = \"<reason>\", task = \"<task id>\" }]"
@@ -160,11 +165,15 @@ if doc="$(yq -p toml -o json '.' "$file" 2>&1)"; then
         elif . as $l | $languages | index([$l]) then empty
         else "`\($k)` names \(tojson), which is no language of CodeQL — the languages are \($languages | join(", "))"
         end;
-      def judge_codeql:
+      def judge_ecosystem:
+        if . as $e | $ecosystems | index([$e]) then empty
+        else "`dependabot` names \(tojson), which no table asks for — it takes \($ecosystems | join(", ")), and fleet-sync adds the others where the root has their manifest"
+        end;
+      def judge_names($k; $one; judge_name):
         if type != "array" or length == 0 or any(.[]; type != "string")
-        then "`codeql` is a list of languages: codeql = [\"<language>\"]"
-        else (.[] | judge_language("codeql")),
-             (group_by(.)[] | select(length > 1) | "`codeql` names `\(.[0])` twice — keep one")
+        then "`\($k)` is a list of \($one)s: \($k) = [\"<\($one)>\"]"
+        else (.[] | judge_name),
+             (group_by(.)[] | select(length > 1) | "`\($k)` names `\(.[0])` twice — keep one")
         end;
       def judge_skip_codeql:
         if type != "object" or length == 0
@@ -177,7 +186,8 @@ if doc="$(yq -p toml -o json '.' "$file" 2>&1)"; then
         if ($reasons | index([$k])) then select(blank) | "`\($k)` has no reason — its value is the reason: \($k) = \"<reason>\""
         elif ($flags | index([$k])) then select(. != true) | "`\($k)` is true or not there — take the key out, or write the reason: skip-\($k) = \"<reason>\""
         elif $k == "hold" then judge_hold
-        elif $k == "codeql" then judge_codeql
+        elif $k == "codeql" then judge_names($k; "language"; judge_language($k))
+        elif $k == "dependabot" then judge_names($k; "ecosystem"; judge_ecosystem)
         elif $k == "skip-codeql" then judge_skip_codeql
         else "unknown key `\($k)` — the keys are \($reasons + $flags + ($others / " ") | join(", "))"
         end;
@@ -284,7 +294,7 @@ case "$command" in
           | if $key == "skip-codeql" then (($doc.fleet["skip-codeql"] // {}) + (.["skip-codeql"] // {}) | keys_unsorted) - (.codeql // [])
             else select(has($key)) | .[$key] end
           | if $key == "hold" then .[] | "\($name):\(.src)"
-            elif $key == "codeql" or $key == "skip-codeql" then .[] | "\($name):\(.)"
+            elif $key == "codeql" or $key == "skip-codeql" or $key == "dependabot" then .[] | "\($name):\(.)"
             else $name end] | join(" ")'
     ;;
   show)

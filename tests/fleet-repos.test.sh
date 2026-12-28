@@ -79,6 +79,7 @@ skip-protection = "why [x]"
 codeql = ["go", "c-cpp"]
 skip-codeql = { python = "why", "java-kotlin" = "why, too" }
 immutable-releases = true
+dependabot = ["nix"]
 hold = [
   { src = "fleet/vale*", reason = "why", task = "t-0000" },
   { src = "fleet/taplo.yml", reason = "why", task = "t-0000" },
@@ -155,6 +156,12 @@ finds "a file with no table but [fleet]" '[fleet]
 skip-codeql = { swift = "why" }' check "holds no table"
 finds "a key of before" '[repos.pub-one]
 codeql-go = true' check "repos.toml:2:" "unknown key \`codeql-go\`" "codeql, skip-codeql"
+finds "an ecosystem that needs no key" '[repos.pub-one]
+dependabot = ["nix", "gomod"]' check "repos.toml:2:" "\`dependabot\` names \"gomod\"" "it takes nix" "where the root has their manifest"
+finds "an ecosystem that is there twice" '[repos.pub-one]
+dependabot = ["nix", "nix"]' check "repos.toml:2:" "\`dependabot\` names \`nix\` twice"
+finds "ecosystems that are not a list" '[repos.pub-one]
+dependabot = "nix"' check "repos.toml:2:" "\`dependabot\` is a list of ecosystems"
 finds "a no without a reason" '[repos.pub-one]
 skip-immutable-releases = true' check "repos.toml:2:" "\`skip-immutable-releases\` has no reason"
 finds "a hold without a reason" '[repos.pub-one]
@@ -292,6 +299,11 @@ answers "list skip-codeql: what [fleet] leaves out counts for every repository, 
 answers "list skip-codeql: without a [fleet]" '[repos.pub-one]
 skip-codeql = { go = "why" }
 [repos.".github"]' "pub-one:go" list skip-codeql
+answers "list dependabot: a pair for each ecosystem, private repositories too" '[repos.pub-one]
+dependabot = ["nix"]
+[repos.".github"]
+[private.R_kgHush]
+dependabot = ["nix"]' "pub-one:nix hush-hush:nix" list dependabot
 answers "compare: [fleet] is no repository's table" "$whole
 [fleet]
 skip-codeql = { swift = \"why\" }" "repos.toml: 4 tables, 4 repositories: every repository has its table" compare

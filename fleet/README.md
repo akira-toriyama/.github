@@ -40,7 +40,11 @@ one) counts that copy stale.
   the old go.mod-only variant selection wiped chord's swift and study-engine's
   npm entries, killing their bump PRs (t-vhr9). New ecosystems = drop a block
   in `dependabot.d/` and add its `manifest:block` probe pair to the loop in
-  `fleet-sync.yml`.
+  `fleet-sync.yml`. The `nix` block, which updates `flake.lock`, asks for more
+  than its manifest: the repo's table in [`repos.toml`](../repos.toml) also needs
+  `dependabot = ["nix"]`. `fleet-automerge` holds the pull request of that block
+  for somebody to merge, because a bump from one commit to another carries no
+  semver level ([`scripts/automerge-tier.sh`](../scripts/automerge-tier.sh)).
 - `commit-lint.yml` → each repo's `.github/workflows/commit-lint.yml` (caller
   stub pinning [glyph](https://github.com/akira-toriyama/glyph)'s `lint.yml`
   reusable at a concrete release tag; enforces the commit convention on every

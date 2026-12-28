@@ -45,6 +45,10 @@
 #                                    costs a job on every pull request.
 #   skip-codeql        = { <language> = "<reason>" }
 #                                    CodeQL does not analyze these.
+#   dependabot         = ["nix"]     Dependabot updates flake.lock too, in one pull
+#                                    request a week (fleet/dependabot.d/nix.yml).
+#                                    The other ecosystems have no key: fleet-sync
+#                                    adds each where the root has its manifest.
 #
 # WHAT SOME REPOSITORIES MUST ANSWER, with the key or with its skip- key:
 #
@@ -97,6 +101,7 @@ codeql = ["go"]
 
 [repos.dotfiles]
 codeql = ["python"]
+dependabot = ["nix"]
 skip-protection = "main requires ci-gate in place of lint / lint, which the script would add: its required checks are kept by hand (docs/repo-settings.md)"
 
 [repos.facet]
