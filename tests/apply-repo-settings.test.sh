@@ -917,9 +917,10 @@ done
 # of [fleet]. `short` does not run the ruby it says yes to. `both` is wrong both ways.
 # `silent` has code in two languages that no answer names, and runs go, which none names
 # either. `swifty` overrides [fleet]. `fresh` has no setup yet, and its GET names what
-# the setup could have.
+# the setup could have. `web` has one language under the three names that GitHub's schema
+# allows for it.
 STUB_HOME="$stub_dir/fleet-codeql"; mkdir -p "$STUB_HOME"
-printf 'level\tPUBLIC\ngrown\tPUBLIC\nshort\tPUBLIC\nboth\tPUBLIC\nsilent\tPUBLIC\nswifty\tPUBLIC\nfresh\tPUBLIC\n' >"$STUB_HOME/repos"
+printf 'level\tPUBLIC\ngrown\tPUBLIC\nshort\tPUBLIC\nboth\tPUBLIC\nsilent\tPUBLIC\nswifty\tPUBLIC\nfresh\tPUBLIC\nweb\tPUBLIC\n' >"$STUB_HOME/repos"
 # holds_code <name> <GET languages> <the languages of its setup>
 holds_code() { echo "$2" >"$STUB_HOME/code.$1"; echo "$3" >"$STUB_HOME/codeql.$1"; }
 holds_code level '{"Swift": 9, "Go": 5, "Python": 2, "Shell": 1}' 'actions go'
@@ -929,24 +930,25 @@ holds_code both '{"Ruby": 9, "C": 3, "C++": 2}' 'actions c-cpp'
 holds_code silent '{"Python": 9, "TypeScript": 5, "JavaScript": 3}' 'actions go'
 holds_code swifty '{"Swift": 9}' 'actions swift'
 holds_code fresh '{"Go": 9}' 'actions go'
+holds_code web '{"TypeScript": 9, "JavaScript": 1}' 'actions javascript javascript-typescript typescript'
 : >"$STUB_HOME/cs-off.fresh"
 # with_fleet ["<name> <line>" ...] — `tables`, with a [fleet] that leaves swift out.
 with_fleet() { tables "$@"; printf '[fleet]\nskip-codeql = { swift = "why" }\n' >>"$STUB_HOME/repos.toml"; }
 answers=('level codeql = ["go"]' 'level skip-codeql = { python = "why" }' 'grown skip-codeql = { go = "why" }'
   'short codeql = ["ruby"]' 'both codeql = ["ruby"]' 'both skip-codeql = { c-cpp = "why" }'
-  'swifty codeql = ["swift"]' 'fresh codeql = ["go"]')
+  'swifty codeql = ["swift"]' 'fresh codeql = ["go"]' 'web codeql = ["javascript-typescript"]')
 with_fleet "${answers[@]}"
 repair() { echo "run this script with APPLY=1 WITH_CODEQL=1 ONLY=$1, or change codeql and skip-codeql in its table in repos.toml"; }
 want="mismatched: CodeQL in both runs c-cpp, which repos.toml leaves out, and does not run ruby, which repos.toml switches on — $(repair both)
 mismatched: CodeQL in fresh does not run go, which repos.toml switches on — $(repair fresh)
 mismatched: CodeQL in grown runs go, swift, which repos.toml leaves out — $(repair grown)
 mismatched: CodeQL in short does not run ruby, which repos.toml switches on — $(repair short)
-undecided: nobody said whether CodeQL analyzes go, javascript-typescript, python in silent — write in its table in repos.toml codeql = [\"<language>\"], or skip-codeql = { <language> = \"<reason>\" }"
+undecided: nobody said whether CodeQL analyzes go, javascript-typescript, python in silent — write in its table in repos.toml codeql = [\"<language>\"], or skip-codeql = { <language> = \"<reason>\" }. If the last file of javascript-typescript, python was just deleted, write nothing and run this again later: GitHub counts a language for about an hour more"
 
 run_script APPLY=1
 if [ "$RC" -ne 0 ] \
   && [ "$(findings)" = "$want" ] \
-  && grep -q "undecided=1 misplaced=0 mismatched=4 unlisted=0 across 7 repo(s)" <<<"$OUT" \
+  && grep -q "undecided=1 misplaced=0 mismatched=4 unlisted=0 across 8 repo(s)" <<<"$OUT" \
   && grep -q "and 4 repo(s) whose CodeQL languages are not the ones it gives" <<<"$OUT" \
   && ! grep -qE "ok: code scanning .* in (both|grown|short)" <<<"$OUT" \
   && [ "$(cat "$STUB_HOME/bodies.log")" = "repos/akira-toriyama/fresh/code-scanning/default-setup	{\"state\":\"configured\",\"languages\":[\"actions\"]}" ]; then
@@ -960,7 +962,7 @@ for n in grown short silent; do
   run_script ONLY="$n"
   if [ "$RC" -ne 0 ]; then pass "one difference is enough ($n)"; else fail "one difference is enough ($n)"; fi
 done
-for n in level swifty; do
+for n in level swifty web; do
   run_script ONLY="$n"
   if [ "$RC" -eq 0 ] && grep -q "ok: code scanning runs \[actions, " <<<"$OUT"; then
     pass "a repo that runs what its answers give is green ($n)"
@@ -997,10 +999,30 @@ else
   fail "the run after it is green and writes nothing"
 fi
 
+# A repo without a workflow has no setup, whatever it says yes to: that is no green run.
+STUB_HOME="$stub_dir/fleet-codeql-bare"; mkdir -p "$STUB_HOME"
+printf 'bare\tPUBLIC\n' >"$STUB_HOME/repos"
+holds_code bare '{"Go": 9}' ''
+: >"$STUB_HOME/cs-off.bare"
+with_fleet 'bare codeql = ["go"]'
+for with in 0 1; do
+  run_script APPLY=1 WITH_CODEQL="$with"
+  if [ "$RC" -ne 0 ] \
+    && grep -q "^misplaced: 'codeql' is in repos.toml for bare, which has no workflow" <<<"$(findings)" \
+    && grep -q "undecided=0 misplaced=1 mismatched=0" <<<"$OUT" \
+    && [ ! -e "$STUB_HOME/bodies.log" ]; then
+    pass "a yes in a repo without a workflow ends the run red (WITH_CODEQL=$with)"
+  else
+    fail "a yes in a repo without a workflow ends the run red (WITH_CODEQL=$with)"
+  fi
+done
+
 # Languages that could not be read are not languages that are missing: neither read may
 # end in a write, a difference or a green run. The other read still asks its question.
+# The setup of `empty` is configured and names no language, which is no answer either.
 STUB_HOME="$stub_dir/fleet-codeql-unreadable"; mkdir -p "$STUB_HOME"
-printf 'nosetup\tPUBLIC\nnocode\tPUBLIC\nwants\tPUBLIC\n' >"$STUB_HOME/repos"
+printf 'nosetup\tPUBLIC\nnocode\tPUBLIC\nwants\tPUBLIC\nempty\tPUBLIC\n' >"$STUB_HOME/repos"
+holds_code empty '{}' ''
 for n in nosetup nocode wants; do holds_code "$n" '{"Python": 9}' 'actions go'; done
 : >"$STUB_HOME/codeql-502.nosetup"
 : >"$STUB_HOME/code-502.nocode"
@@ -1009,9 +1031,10 @@ with_fleet 'wants codeql = ["ruby"]' 'wants skip-codeql = { python = "why" }'
 for with in 0 1; do
   run_script APPLY=1 WITH_CODEQL="$with"
   if [ "$RC" -ne 0 ] \
-    && grep -q "failed=0 unreadable=3 undecided=2 misplaced=0 mismatched=0" <<<"$OUT" \
+    && grep -q "failed=0 unreadable=4 undecided=2 misplaced=0 mismatched=0" <<<"$OUT" \
     && [ "$(grep -oE "(unreadable|undecided): [^—]* in [a-z]+" <<<"$OUT" | LC_ALL=C sort)" = "undecided: nobody said whether CodeQL analyzes go in nocode
 undecided: nobody said whether CodeQL analyzes python in nosetup
+unreadable: code scanning default setup in empty
 unreadable: code scanning default setup in nosetup
 unreadable: code scanning default setup in wants
 unreadable: whether a language of CodeQL needs an answer in nocode" ] \

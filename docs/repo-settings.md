@@ -167,9 +167,9 @@ each repo that could have them. The answer is in its table in `repos.toml`:
 The script asks on every run, the daily one included. Four results turn a run red:
 
 - `undecided:` — an answer is missing. The line says what to write.
-- `misplaced:` — the answer is yes, and the repo cannot have the setting: it is
-  private, or its `release.yml` does not call the reusable. The setting is not
-  switched on.
+- `misplaced:` — the answer is yes, and the repo cannot have the setting. For CodeQL it
+  is private or has no workflow, and for immutable releases it is private or its
+  `release.yml` does not call the reusable. The setting is not switched on.
 - `mismatched:` — CodeQL runs a language whose answer is no, or does not run one whose
   answer is yes. The next section says what to do.
 - `unreadable:` — the run could not read what it needs to ask or to compare.
@@ -222,10 +222,17 @@ language. When it is red for a repo:
 - `undecided:` names the languages. Look at the files, because the name of a language does
   not say what its code is for, and write each language in `codeql` or in `skip-codeql`.
   If the last file of the language is gone, write nothing: GitHub counts it for a while.
-  `glyph-livefire` still had its Ruby 55 minutes after the push that deleted it.
+  `glyph-livefire` still had its Ruby 55 minutes after the push that deleted it, and no
+  longer after 60 minutes.
 - `mismatched:` — if the answer is right, make the setup follow it:
-  `APPLY=1 WITH_CODEQL=1 ONLY=<repo> ./scripts/apply-repo-settings.sh`. If the setup is
-  right, change the answer.
+  `APPLY=1 WITH_CODEQL=1 ONLY=<repo> ./scripts/apply-repo-settings.sh`. GitHub analyzes
+  an added language before it changes the setup, so the difference stays for some minutes:
+  100 seconds for the `go` of `glyph-livefire`. If the setup is right, change the answer.
+
+The GET of the setup has two more names for `javascript-typescript`: GitHub's
+[schema](https://github.com/github/rest-api-description) (read 2026-12-28) lets it answer
+`javascript` and `typescript` too, and the PATCH takes neither. The script reads the three
+as one language, and `repos.toml` takes only `javascript-typescript`.
 
 Which languages a repo has code in comes from `GET /repos/{R}/languages`. GitHub does not
 document what it goes by itself. The two can differ: `wand` and `homebrew-tap` have Ruby

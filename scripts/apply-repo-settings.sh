@@ -244,6 +244,13 @@ codeql_of_code='{"C": "c-cpp", "C++": "c-cpp", "C#": "csharp", "Go": "go",
   "Java": "java-kotlin", "Kotlin": "java-kotlin", "JavaScript": "javascript-typescript",
   "TypeScript": "javascript-typescript", "Python": "python", "Ruby": "ruby", "Swift": "swift"} as $codeql
   | [keys[] | $codeql[.] // empty] | unique | join(" ")'
+# The state of a default setup, then its languages. GitHub's schema lets the GET answer
+# `javascript` and `typescript` beside `javascript-typescript`, the one name of the three
+# that the PATCH and repos.toml take. A setup that is configured and names no language is
+# not an answer: read as one, it would be written over with `actions` alone.
+# shellcheck disable=SC2016  # $languages is a jq variable
+codeql_of_setup='(.languages // [] | map(if . == "javascript" or . == "typescript" then "javascript-typescript" else . end) | unique) as $languages
+  | if .state == "configured" and $languages == [] then error("configured, and no language") else "\(.state) \($languages | join(" "))" end'
 
 # required_by_rulesets <repo> — the status-check contexts that active rulesets
 # require on that repo's main, one per line; nothing when no ruleset does; exit 1 =
@@ -438,23 +445,22 @@ for line in "${REPOS[@]}"; do
   #    could have, so `actions` is missing there only in a repo without a workflow.
   yes="$(languages_of "$CODEQL")"
   no="$(languages_of "$NO_CODEQL")"
+  cannot="" # why the repo cannot have a language that it says yes to
   if [ "$VIS" != "PUBLIC" ]; then
     echo "    n/a: code scanning default setup (private repo; needs GH Advanced Security)"
-    if [ -n "$yes" ]; then
-      echo "::error::misplaced: 'codeql' is in repos.toml for $label, which is not a public repo — take the key out"
-      misplaced=$((misplaced + 1))
-    fi
+    cannot="is not a public repo — take the key out"
   else
     have="" code="" differs_by=""
-    if ! cs=$(get_field "repos/$full/code-scanning/default-setup" '"\(.state) \(.languages // [] | join(" "))"'); then
+    if ! cs=$(get_field "repos/$full/code-scanning/default-setup" "$codeql_of_setup"); then
       unreadable "code scanning default setup"
     elif [ "${cs%% *}" != configured ] && ! in_list actions "${cs#* }"; then
       echo "    n/a: code scanning (no 'actions' language detected in $label)"
+      cannot="has no workflow, so its code scanning is not set up — add the workflow, or move the languages to skip-codeql until it has one"
     else
       [ "${cs%% *}" != configured ] || have="${cs#* }"
-      want="actions $(without "$have" actions)"
+      want="$have"
       if [ "$WITH_CODEQL" = "1" ]; then
-        want="$(without "$want" "$no")"
+        want="$(without "$have" "$no")"
         want="$want $(without "$yes" "$want")"
       else
         extra="$(without "$have" "$(without "$have" "$no")")" # in both
@@ -466,6 +472,7 @@ for line in "${REPOS[@]}"; do
           mismatched=$((mismatched + 1))
         fi
       fi
+      want="actions $(without "$want" actions)" # last, so that no answer takes it out
       if [ -z "$(without "$want" "$have")$(without "$have" "$want")" ]; then
         [ -n "$differs_by" ] || echo "    ok: code scanning runs [$(commas "$have")] in $label"
       else
@@ -479,9 +486,14 @@ for line in "${REPOS[@]}"; do
     fi
     open="$(without "$have $(without "$code" "$have")" "actions $yes $no")"
     if [ -n "$open" ]; then
-      echo "::error::undecided: nobody said whether CodeQL analyzes $(commas "$open") in $label — write in its table in repos.toml codeql = [\"<language>\"], or skip-codeql = { <language> = \"<reason>\" }"
+      counted="$(without "$open" "$have")" # in the code, and not in the setup
+      echo "::error::undecided: nobody said whether CodeQL analyzes $(commas "$open") in $label — write in its table in repos.toml codeql = [\"<language>\"], or skip-codeql = { <language> = \"<reason>\" }${counted:+. If the last file of $(commas "$counted") was just deleted, write nothing and run this again later: GitHub counts a language for about an hour more}"
       undecided=$((undecided + 1))
     fi
+  fi
+  if [ -n "$yes" ] && [ -n "$cannot" ]; then
+    echo "::error::misplaced: 'codeql' is in repos.toml for $label, which $cannot"
+    misplaced=$((misplaced + 1))
   fi
 
   # 3) Dependabot alerts (toggle endpoint: 204 = on, 404 = off)
