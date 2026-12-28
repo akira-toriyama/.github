@@ -73,8 +73,8 @@ jobs:
 - **The `if:`** skips the job when no commit since the last release raises the
   version. glyph's `next` is then empty, and there is no draft.
 - **The permissions** are in the jobs, and the workflow gives none. The fleet's
-  zizmor check refuses `contents: write` at the workflow level when the file has
-  two jobs (`excessive-permissions`, zizmor 1.31.1). In `release`,
+  zizmor check refuses a `contents: write` that one of two jobs takes from the
+  workflow level (`excessive-permissions`, zizmor 1.31.1). In `release`,
   `contents: write` writes the draft and `pull-requests: read` reads the commits
   of each merged pull request. In `assets`, `contents: write` reads the draft and
   attaches the files, and `id-token: write` with `attestations: write` signs and
