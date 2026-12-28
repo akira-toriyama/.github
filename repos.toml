@@ -147,6 +147,14 @@ skip-protection = "the user's decision of 2026-12-21: a check is required only w
 skip-codeql = { go = "the user's decision of 2026-12-27: a worked example, which shows how to adopt glyph and nothing else" }
 skip-immutable-releases = "the user's decision of 2026-12-27: a worked example"
 
+[repos.go-release-trial]
+# The trial of actions/go-release (t-3518): a Go tool that is pushed to, so that
+# the action builds it into a draft release. Its table goes out with the
+# repository, when e-m7xf is accepted.
+skip-codeql = { go = "a trial of actions/go-release, whose Go code is only a target to release" }
+skip-fleet-sync = "a trial of actions/go-release, which measures the draft after each commit on main: a standard file would arrive as a commit that the trial did not make"
+skip-immutable-releases = "a trial of actions/go-release, which goes out when e-m7xf is accepted"
+
 [repos.go-template]
 skip-codeql = { go = "a template, which ships no binary (e-pgv5)" }
 skip-immutable-releases = "a template, which publishes no release (e-pgv5)"
