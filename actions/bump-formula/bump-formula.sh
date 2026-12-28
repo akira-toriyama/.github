@@ -23,7 +23,8 @@
 # a later ref: a formula on main may need files TAG's tarball does not hold yet.
 #
 # Contract:
-#   $1                    = path to the Formula .rb to mutate in place
+#   $1                    = path to the Formula .rb to mutate in place; neither
+#                           mode creates it, so an app's first one is added by hand
 #   env TAG               = target tag, e.g. v1.4.0
 #   env NEW_SHA           = source-tarball sha256 (64 hex)
 #   env REPO              = owner/repo whose archive/refs/tags tarball url is THE one
@@ -34,7 +35,8 @@
 #   env DISCARD_TAP_EDITS = "true" lets the copy drop edits made in the tap
 #   exit 0 = ok (mutated, or a no-op — file may be unchanged)
 #   exit 1 = refused (backward move, edits made in the tap) or failed (an assert,
-#            no file at SOURCE_PATH, a download); the formula is left untouched
+#            no file at $1 or at SOURCE_PATH, a download); the formula is left
+#            untouched
 set -euo pipefail
 # action.yml sets all five, and so does every table case. Checked before the
 # EXIT trap below exists: macOS /bin/bash 3.2 exits 0 when set -u stops a script
@@ -43,6 +45,10 @@ set -euo pipefail
 : "${TAG?}" "${NEW_SHA?}" "${REPO?}" "${FORMULA?}" "${ALLOW_DOWNGRADE?}"
 
 f="$1"
+if [ ! -f "$f" ]; then
+  echo "::error::The tap holds no Formula/${FORMULA}.rb, and this run only updates a formula that is already there. Add the first one by hand: open a pull request to the tap that adds Formula/${FORMULA}.rb with its url at ${TAG} and sha256 \"${NEW_SHA}\". Later releases update it from there."
+  exit 1
+fi
 # Match ONLY this repo's source tarball. A `resource` block vendoring a
 # third-party tarball carries the same bare archive/refs/tags/vX.Y.Z.tar.gz
 # shape, so an unqualified sed rewrites ITS url to this repo's tag — poisoning
