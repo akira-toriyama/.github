@@ -156,7 +156,7 @@ skip-immutable-releases = "the user's decision of 2026-12-27: a worked example"
 # The trial of actions/go-release (t-3518): a Go tool that is pushed to, so that
 # the action builds it into a draft release. Its table goes out with the
 # repository, when e-m7xf is accepted.
-skip-codeql = { go = "a trial of actions/go-release, whose Go code is only a target to release" }
+skip-codeql = { go = "a trial of actions/go-release, whose Go code is only a target to release", ruby = "a trial of actions/go-release, whose formula exists to be rewritten" }
 skip-fleet-sync = "a trial of actions/go-release, which measures the draft after each commit on main: a standard file would arrive as a commit that the trial did not make"
 immutable-releases = true
 
