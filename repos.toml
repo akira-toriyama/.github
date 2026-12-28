@@ -59,8 +59,8 @@
 # apply-repo-settings.sh asks on every run, and ends red when an answer is missing,
 # when a repository that cannot have the setting has the key, or when CodeQL runs
 # other languages than the answers give. A skip- key may stand in any table, so that
-# it can be there before the code or the file is. Nobody has decided yet about a
-# language whose reason starts with "not decided".
+# it can be there before the code or the file is. docs/repo-settings.md, "CodeQL's
+# languages", says which answer a language gets.
 #
 # To check this file against the account, and to see which repository an id is
 # (on a workstation, because it prints the names of private repositories):
@@ -75,14 +75,15 @@ skip-codeql = { swift = "it builds on a macOS runner, which every repository of 
 
 [repos.".github"]
 codeql = ["go"]
-skip-codeql = { c-cpp = "not decided: t-jgyb asks the user" }
+skip-codeql = { c-cpp = "one header that swift-bite imports, and no C source: GitHub tried the analysis on 2026-07-28, and it failed (run 30373770624)" }
 skip-fleet-sync = "the hub holds the canonicals: a sync would overwrite each source with a copy of itself"
 
 [repos.akira-toriyama]
 skip-protection = "the user's decision of 2026-12-20: main stays without required checks (docs/repo-settings.md, \"Where the review gate and repo-policy are required\")"
 
 [repos.canon]
-skip-codeql = { c-cpp = "not decided: t-jgyb asks the user", python = "not decided: t-jgyb asks the user" }
+codeql = ["python"]
+skip-codeql = { c-cpp = "three headers of macros for the keymap, and no C source to analyze" }
 
 [repos.capsule]
 codeql = ["python"]
@@ -95,7 +96,7 @@ immutable-releases = true
 codeql = ["go"]
 
 [repos.dotfiles]
-skip-codeql = { python = "not decided: t-jgyb asks the user" }
+codeql = ["python"]
 skip-protection = "main requires ci-gate in place of lint / lint, which the script would add: its required checks are kept by hand (docs/repo-settings.md)"
 
 [repos.facet]
@@ -117,7 +118,7 @@ codeql = ["ruby"]
 immutable-releases = true
 
 [repos.glossary-site]
-skip-codeql = { javascript-typescript = "not decided: t-jgyb asks the user" }
+codeql = ["javascript-typescript"]
 
 [repos.glyph]
 codeql = ["go"]
@@ -130,12 +131,12 @@ skip-immutable-releases = "the user's decision of 2026-12-27: a live-fire harnes
 
 [repos.glyph-monorepo-livefire]
 # Fleet-sync does write to it, on purpose, for the reason glyph-livefire gives.
-skip-codeql = { go = "not decided: t-jgyb asks the user" }
+skip-codeql = { go = "a live-fire harness, whose Go code is only a target to fire at" }
 skip-protection = "the user's decision of 2026-12-20: main stays without required checks (docs/repo-settings.md, \"Where the review gate and repo-policy are required\")"
 skip-immutable-releases = "the user's decision of 2026-12-27: a live-fire harness"
 
 [repos.glyph-monorepo-usage-example]
-skip-codeql = { go = "not decided: t-jgyb asks the user" }
+skip-codeql = { go = "a worked example, which shows how to adopt glyph and nothing else" }
 skip-fleet-sync = "a worked example, which shows one tool adopted as its README says, and nothing else: a standard file is a workflow the reader cannot tell from the adoption, and the commit-lint and version-preview dests would overwrite the callers glyph's README has the reader write"
 skip-protection = "the user's decision of 2026-12-21: a check is required only where main already had required checks, and this main had none"
 skip-immutable-releases = "the user's decision of 2026-12-27: a worked example"
@@ -155,7 +156,7 @@ codeql = ["ruby"]
 immutable-releases = true
 
 [repos.homebrew-tap]
-skip-codeql = { ruby = "not decided: t-jgyb asks the user" }
+codeql = ["ruby"]
 
 [repos.pare]
 codeql = ["go"]
@@ -192,12 +193,11 @@ skip-immutable-releases = "a template, which publishes no release (e-pgv5)"
 immutable-releases = true
 
 [repos.wand]
-skip-codeql = { ruby = "not decided: t-jgyb asks the user" }
+codeql = ["ruby"]
 immutable-releases = true
 
 [repos.zmk-vfx-beacon]
-codeql = ["python"]
-skip-codeql = { c-cpp = "not decided: t-jgyb asks the user" }
+codeql = ["c-cpp", "python"]
 
 [repos.zmk-vfx-lantern]
 codeql = ["c-cpp", "python"]

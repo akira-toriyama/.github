@@ -184,19 +184,25 @@ dry run by hand with `WITH_IMMUTABLE=1` does.
 
 ### CodeQL's languages
 
-`swift` is off in every repo whose own table does not switch it on. The `[fleet]` table
-of `repos.toml` says so, with the reason.
+What the code is for decides the answer (the user's decision of 2026-12-28):
 
-**GitHub adds a language to the default setup by itself** when a push to the default
-branch brings the first code in it, and goes back to the languages of before when the
-first analysis fails
+| The code | The answer |
+|---|---|
+| a tool or an app that people or CI run, or firmware | yes |
+| a Homebrew cask or formula, in a template too | yes |
+| a live-fire harness, a worked example, any other code of a template, a test fixture | no |
+| `swift` in any repo | no, unless the repo's own table switches it on. The `[fleet]` table of `repos.toml` holds the reason |
+| a language whose first analysis fails | no, with the run that failed |
+
+**GitHub adds a language to the default setup by itself** when the code of a repo comes
+to include it, and goes back to the languages of before when the analysis then fails
 ([docs](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types)).
 Its run is named `CodeQL`, and its actor is `github-advanced-security[bot]`. Three such
 runs:
 
 | Run | What the push brought | Result |
 |---|---|---|
-| `go-template` 52199325724 (2026-12-28) | the first `go.mod` and Go code | `go` is in, 98 seconds after the push |
+| `go-template` 52199325724 (2026-12-28) | the first `go.mod` and Go code | `go` is in, 99 seconds after the push |
 | `swift-template` 52200865014 (2026-12-28) | an empty app in Swift, with a Ruby formula | `swift` and `ruby` are in. The `swift` job took 16 min 34 s on macOS |
 | `.github` 30373770624 (2026-07-28) | the Swift files of `swift-bite` and a C header | both analyses failed, and the setup kept `actions` and `go` |
 
@@ -212,8 +218,8 @@ GitHub has not put back a language that was taken out:
 So the daily run compares the answers with the setup in both directions, and changes no
 language. When it is red for a repo:
 
-- `undecided:` names the languages. Write each one in `codeql` or in `skip-codeql`. The
-  second takes a reason, and `not decided` with the task that asks is a reason.
+- `undecided:` names the languages. Look at the files, because the name of a language does
+  not say what its code is for, and write each language in `codeql` or in `skip-codeql`.
 - `mismatched:` — if the answer is right, make the setup follow it:
   `APPLY=1 WITH_CODEQL=1 ONLY=<repo> ./scripts/apply-repo-settings.sh`. If the setup is
   right, change the answer.
