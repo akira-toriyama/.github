@@ -26,8 +26,8 @@
 #   GORELEASER         the GoReleaser to run. Default: `goreleaser` on PATH.
 #
 # Every refusal is one `::error::` line that says what to do next, and exit 1.
-# A run that attaches leaves the draft in one of two states: without a file, or
-# with the six files of the commit that the draft points at. checksums.txt is
+# After `start`, the draft holds no file, or files of the commit that it points
+# at: a part of them when an upload failed. checksums.txt is
 # attached last, so a draft that has it has them all.
 #
 # No EXIT trap, and every variable that `set -u` could stop on is checked at the
@@ -100,7 +100,7 @@ read_draft() {
   fi
   count="$(jq 'length' "$named")"
   if [ "$count" -eq 0 ]; then
-    die "there is no draft release named $tag. Nothing was attached. glyph's release job writes the draft before this one runs, and a token without \`contents: write\` sees no draft: check both."
+    die "there is no draft release named $tag. Nothing was attached. A later push may have changed the version, and then its run attaches its own files. Otherwise check that glyph's release job wrote the draft, and that this job has \`contents: write\`: without it, a token sees no draft."
   fi
   if [ "$count" -gt 1 ]; then
     die "$count draft releases are named $tag ($(jq -r 'map(.id | tostring) | join(", ")' "$named")). Nothing was attached. Delete the ones that glyph did not write, and run the job again."
@@ -249,7 +249,8 @@ cmd_check() {
     rm -rf "$work/run"
     mkdir -p "$work/run"
     tar -xzf "$archive" -C "$work/run" "$name"
-    out="$("$work/run/$name" --version 2>&1 | head -n 1)" || true
+    # Without the token: the binary holds the code of every dependency.
+    out="$(env -u GH_TOKEN -u GITHUB_TOKEN "$work/run/$name" --version 2>&1 | head -n 1)" || true
     local escaped="${version//./\\.}"
     escaped="${escaped//+/\\+}"
     local version_re="(^|[^0-9A-Za-z.+-])${escaped}([^0-9A-Za-z.+-]|\$)"
