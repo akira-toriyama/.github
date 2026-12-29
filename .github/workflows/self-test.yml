@@ -964,6 +964,8 @@ jobs:
           bash tests/commit-identity-audit.test.sh
           bash tests/swift-scope.test.sh
           bash tests/fleet-repos.test.sh
+          # swift-build runs only on macOS.
+          bash tests/swift-build-drop-remote-refs.test.sh
 
   # RUN the go-bite gate over a case table (the real .sh) so a break fails HERE, not
   # in a fleet caller after @v2 moves. Each case builds a throwaway Go repo under
@@ -1064,6 +1066,19 @@ jobs:
           persist-credentials: false
       - name: Table-test swift-scope
         run: bash tests/swift-scope.test.sh
+
+  # What swift-build does to a restored cache before the first `swift build`. No
+  # smoke runs the composite, and its callers get it when @v2 moves.
+  swift-build-drop-remote-refs-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Builds throwaway git fixtures under mktemp; never pushes.
+          persist-credentials: false
+      - name: Table-test drop-remote-refs
+        run: bash tests/swift-build-drop-remote-refs.test.sh
 
   # swift-bite's table needs what the gate itself needs: a macOS runner whose
   # toolchain can RUN XCTest and swift-testing (Command Line Tools can do

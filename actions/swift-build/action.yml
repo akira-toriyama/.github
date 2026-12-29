@@ -96,6 +96,13 @@ runs:
         restore-keys: ${{ runner.os }}-clt-${{ github.event.repository.name }}-${{ steps.clt-toolchain.outputs.digest }}-
         lookup-only: ${{ github.event_name == 'push' }}
 
+    # Before the first `swift build`. A restored checkout can hold a branch ref
+    # whose commit is gone, and git then refuses to move that checkout to another
+    # version (perch#250, facet#557). The reasons are at the top of the script.
+    - name: Drop the remote refs of the restored checkouts
+      shell: bash
+      run: ${{ github.action_path }}/drop-remote-refs.sh .build "$RUNNER_TEMP/build-clt"
+
     - name: Build (release)
       shell: bash
       env:
