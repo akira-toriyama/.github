@@ -193,14 +193,34 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
 
    On the v1.0.0 rollout it found 18 of 35 moving, all on lint, and named 11
    repos still pinned below v0.12.0 before step 5 went looking for them.
-1. Merge the glyph PR, tag, and confirm the release actually published:
-   `gh release view vX.Y.Z --json isDraft,assets` — assets must be non-zero and
-   `isDraft` false. Pins resolve to a tag, but `actions/install` downloads
-   **release assets**; a draft or asset-less release fails every consumer at once.
-2. Bump `fleet/commit-lint.yml` and `fleet/version-preview.yml` in one PR.
+1. Merge the glyph PR, tag, and confirm the release actually published, with its
+   attestation:
+
+   ```sh
+   gh release view vX.Y.Z -R akira-toriyama/glyph --json isDraft,assets \
+     --jq '{isDraft, assets: (.assets | length), provenance: any(.assets[]; .name == "provenance.sigstore.jsonl")}'
+   ```
+
+   `isDraft` must be false, `assets` non-zero and `provenance` true. Pins resolve
+   to a tag, but `actions/install` downloads **release assets**, and in every
+   release after v8.1.2 it verifies the tarball against
+   `provenance.sigstore.jsonl` (glyph's `TestInstallActionInstallsOnlyWhatItVerified`
+   refuses a release without that file). A release that is a draft, or lacks either
+   asset, fails every consumer at once. v8.1.2 itself answers `"provenance":false`
+   (measured 2026-12-30).
+
+   glyph's `goreleaser.yml` attaches the file and installs the draft before it
+   publishes, so a later release that answers `false` was published by hand. Do not
+   move the pins to it. That workflow adds nothing to a published release, so cut
+   the next patch.
+2. Bump `fleet/commit-lint.yml`, `fleet/version-preview.yml` and the hub's own
+   `self-commit-lint.yml` in one PR. The last one makes that PR's required check
+   `commit-lint / lint` install the new release (on #424 it logged
+   `installed glyph v8.1.2`), so a release that `actions/install` refuses is red
+   here, before the merge.
    Before merging, apply to one repo and read the result:
    `gh workflow run fleet-sync.yml -f dry-run=false -f only-repo=glyph-livefire`.
-   Nothing enforces this step — see `fleet-change-policy.md`, "Not enforced".
+   Nothing enforces that canary — see `fleet-change-policy.md`, "Not enforced".
 3. Read the REST budget, then merge. fleet-preflight and every apply draw on
    one 5000/h core budget — `FLEET_SYNC_PAT` is the owner's account, the local
    `gh` token's — and one full apply costs about 1,850 requests (38 repos, 72
