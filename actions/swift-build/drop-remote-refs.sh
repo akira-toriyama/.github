@@ -5,18 +5,21 @@
 #
 # SwiftPM clones checkouts/<name> from repositories/<name>-<hash> and borrows
 # its objects. A later resolve updates that repository and not the refs of the
-# checkout. When a branch upstream is force-pushed (Dependabot does that to its
-# own), git's automatic maintenance in time deletes the commit that the
-# checkout's ref still names. The next change of the dependency's version then
-# dies on that ref: `git checkout -f`, as SwiftPM 6.3 runs it, walks every ref
-# to say which commits it leaves behind (`fatal: bad object refs/remotes/…`).
-# A cache that carries the ref fails every run that starts from it.
+# checkout. When a branch upstream is deleted or force-pushed, as Dependabot
+# does with its own, git's automatic maintenance in time deletes the commit that
+# the checkout's ref still names. The next change of the dependency's version
+# then dies on that ref (`fatal: bad object refs/remotes/…`): `git checkout -f`,
+# as SwiftPM 6.3 runs it, walks every ref to say which commits it leaves behind.
+# A rerun restores the same cache and fails again.
 #
-# Every remote ref goes, not only the ones already broken: the maintenance runs
-# inside `swift build` too, after this script. SwiftPM checks out by commit and
-# reads versions from repositories/, so nothing uses these refs. Deleting
-# checkouts/ instead would do, but SwiftPM then writes every source file anew,
-# and a new modification time makes it compile every dependency again.
+# SwiftPM 6.4 runs `git checkout -q -f`, which does not walk the refs (6.4.2,
+# measured 2026-12-29). When no caller builds with 6.3, this script can go.
+#
+# Every remote ref goes, not only the ones already broken: the maintenance also
+# runs inside `swift build`, after this script. SwiftPM checks out by commit and
+# reads versions from repositories/, so nothing uses these refs. To delete
+# checkouts/ instead would do too, but SwiftPM then writes every source file
+# again, and the new modification times make it compile every dependency again.
 set -euo pipefail
 
 for scratch in "$@"; do
