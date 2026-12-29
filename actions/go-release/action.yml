@@ -19,6 +19,13 @@ inputs:
       and nothing on a draft. The job then needs `contents: read` alone.
     required: false
     default: "false"
+  dir:
+    description: >-
+      The directory that holds `cmd/<name>` and `internal/version`, for a tool
+      that is not at the root of its repository, e.g. apps/cli. go.mod, LICENSE
+      and README.md stay at the root. Empty is the root.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -33,6 +40,7 @@ runs:
       env:
         TAG: ${{ inputs.tag }}
         DRY_RUN: ${{ inputs.dry-run }}
+        DIR: ${{ inputs.dir }}
         GH_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/go-release.sh" start
 
@@ -68,6 +76,7 @@ runs:
       env:
         TAG: ${{ inputs.tag }}
         DRY_RUN: ${{ inputs.dry-run }}
+        DIR: ${{ inputs.dir }}
         GH_TOKEN: ${{ github.token }}
         GO_RELEASE_HOME: ${{ steps.start.outputs.home }}
       run: bash "$GO_RELEASE_HOME/go-release.sh" build
@@ -87,6 +96,7 @@ runs:
       env:
         TAG: ${{ inputs.tag }}
         DRY_RUN: ${{ inputs.dry-run }}
+        DIR: ${{ inputs.dir }}
         GH_TOKEN: ${{ github.token }}
         GO_RELEASE_HOME: ${{ steps.start.outputs.home }}
       run: bash "$GO_RELEASE_HOME/go-release.sh" attach
