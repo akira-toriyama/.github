@@ -110,7 +110,7 @@ codeql = ["ruby"]
 immutable-releases = true
 
 [repos.furrow]
-codeql = ["go"]
+codeql = ["go", "python"]
 
 [repos.furrow-usage-example]
 # A worked example that fleet-sync does write to, on purpose. It shows a furrow
@@ -153,14 +153,6 @@ skip-protection = "the user's decision of 2026-12-21: a check is required only w
 skip-codeql = { go = "the user's decision of 2026-12-27: a worked example, which shows how to adopt glyph and nothing else" }
 skip-immutable-releases = "the user's decision of 2026-12-27: a worked example"
 
-[repos.go-release-trial]
-# The trial of actions/go-release (t-3518): a Go tool that is pushed to, so that
-# the action builds it into a draft release. Its table goes out with the
-# repository, when e-m7xf is accepted.
-skip-codeql = { go = "a trial of actions/go-release, whose Go code is only a target to release", ruby = "a trial of actions/go-release, whose formula exists to be rewritten" }
-skip-fleet-sync = "a trial of actions/go-release, which measures the draft after each commit on main: a standard file would arrive as a commit that the trial did not make"
-immutable-releases = true
-
 [repos.go-template]
 skip-codeql = { go = "a template, which ships no binary (e-pgv5)" }
 skip-immutable-releases = "a template, which publishes no release (e-pgv5)"
@@ -168,11 +160,6 @@ skip-immutable-releases = "a template, which publishes no release (e-pgv5)"
 [repos.halo]
 codeql = ["ruby"]
 immutable-releases = true
-
-[repos.homebrew-go-release-trial]
-# The tap that go-release-trial writes to (t-cx09). The two tables go out together.
-skip-codeql = { ruby = "a trial tap, whose cask and formula exist to be rewritten" }
-skip-fleet-sync = "a trial tap, whose history is to hold the commits of update-tap.yml alone"
 
 [repos.homebrew-tap]
 codeql = ["ruby"]
@@ -198,7 +185,7 @@ immutable-releases = true
 
 [repos.quern]
 codeql = ["go"]
-skip-immutable-releases = "not yet: its goreleaser.yml adds the files after the release is published, and GitHub refuses them on an immutable release (422). The user's decision of 2026-12-27 is to enable it, once t-sm0z attaches the files to the draft"
+immutable-releases = true
 
 [repos.ridge]
 codeql = ["go"]
