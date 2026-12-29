@@ -12,14 +12,14 @@ documents written for Claude, and the Markdown of one private repository.
 | # | Point | Decision | Why |
 |---|---|---|---|
 | 1 | Tool per language | Vale for English. textlint for Japanese | Vale does not split Japanese into sentences or words. textlint's English rules were slower and its default term list fights the house style (see Measurements). |
-| 2 | Files | Committed `*.md` only, and not the documents written for Claude: every `CLAUDE.md`, every `.claude` folder, and `chezmoi/private_dot_claude` in dotfiles (the user chose this on 2026-12-17, t-3jna) | Task bodies drew 18,846 textlint findings with quotations removed, and the rules quiet enough to ship found 4 real problems. Spelling in code comments flagged identifiers. glyph already lints commit subjects. The documents for Claude are written in Japanese (t-3jna), and Vale checks English (decision 1). |
+| 2 | Files | Committed `*.md` only, without the documents written for Claude and the glossaries. The documents for Claude are every `CLAUDE.md`, every `.claude` folder, and `chezmoi/private_dot_claude` in dotfiles (the user chose this on 2026-12-17, t-3jna). The glossaries are every `.headword` folder, which the [`headword`](https://github.com/akira-toriyama/headword) CLI reads (2026-12-29, t-w5gf) | Task bodies drew 18,846 textlint findings with quotations removed, and the rules quiet enough to ship found 4 real problems. Spelling in code comments flagged identifiers. glyph already lints commit subjects. The documents for Claude are written in Japanese (t-3jna), and so are the glossaries (the user chose this on 2026-12-29). Vale checks English (decision 1). |
 | 3 | Distribution | A hub reusable plus a thin caller in [`fleet/`](../fleet/) that fleet-sync copies to every repo (the `taplo` shape). The caller runs on pull requests and pushes that change `**/*.md` | Every repo has English Markdown, so no repo gets a dead caller. |
 | 4 | Where the rules live | fleet-sync copies `.vale.ini` and the shared style into every repo, as it copies zizmor's config. The canonical copy is in `fleet/`. A repo's own vocabulary is a file that fleet-sync never writes | Claude Code can run `vale <file>` in any checkout, a cloud session included, with no setup. Vale finds `.vale.ini` by walking up from the working directory. |
 | 5 | Failing | Every shipped rule is `error`, so a finding turns CI red. A rule that fires on the current docs ships only after they reach zero findings | `cifail` reads failed runs only. A warning on a green run never reaches the agent that waits on CI. |
 | 6 | Dependency | The reusable pins Vale's version and SHA256 and checks the release binary, as [`actionlint.yml`](../.github/workflows/actionlint.yml) does | Vale is one static binary. A repo gains no node and no `package.json`. |
 | 7 | Running it locally | A Claude Code `PostToolUse` hook in dotfiles runs Vale on a Markdown file right after a Write or Edit. dotfiles installs `vale` | The user chose a hook over a line in CLAUDE.md: a hook stops the finding, a line only asks. Cloud sessions carry no dotfiles hooks, so CI catches what they miss. |
 | 8 | First rules | `Vale.Spelling` with vocabularies, `Vale.Repetition`, and a limit of 100 words per sentence | Each one is a check that the writing skill leaves to a machine (below). The current docs reach zero with the changes listed under Measurements. |
-| 9 | Japanese Markdown | Vale reads it as it is, except the documents for Claude (decision 2). The words it flags there go in the vocabularies (the user chose this on 2026-12-15, t-4a9x) | Vale flags no Japanese sentence and no Japanese word, only the English words in them: 604 findings over 193 files. Leaving such a file out would need a test of its language in both CI and the local hook. Decision 2 leaves the documents for Claude out by their paths, which needs no such test. |
+| 9 | Japanese Markdown | Vale reads it as it is, except the documents for Claude and the glossaries (decision 2). The words it flags there go in the vocabularies (the user chose this on 2026-12-15, t-4a9x) | Vale flags no Japanese sentence and no Japanese word, only the English words in them: 604 findings over 193 files. Leaving such a file out would need a test of its language in both CI and the local hook. Decision 2 leaves these two out by their paths, which needs no such test. |
 
 The writing skill (`deliverable-prose` in dotfiles) lists spelling, a sentence
 that is too long, and a repeated word as checks for a machine. None of its ten
@@ -32,7 +32,7 @@ copies.
 
 | File | What it holds |
 |---|---|
-| `.vale.ini` | `StylesPath`, the `Repo` vocabulary, the paths Vale skips (furrow's board, `LICENSE.md` files and the documents for Claude), and the rules for `*.md` |
+| `.vale.ini` | `StylesPath`, the `Repo` vocabulary, the paths Vale skips (furrow's board, `LICENSE.md` files, the documents for Claude and the `.headword` glossaries), and the rules for `*.md` |
 | `.github/vale/Fleet/Spelling.yml` | Spelling against Vale's built-in en_US dictionary |
 | `.github/vale/Fleet/SentenceLength.yml` | More than 100 words in one sentence |
 | `.github/vale/config/vocabularies/Repo/accept.txt` | The repository's own words |
@@ -114,6 +114,12 @@ another date:
   `CLAUDE.md` of a held repository: 33 sentences over 100 words (zmk-vfx-lantern 18, canon 9,
   zmk-vfx-beacon 6) and 35 unknown words. The other 31 repositories had no
   finding before or after.
+- **The glossaries are skipped by name too** (2026-12-29, t-w5gf). Without
+  that, an English term that Vale's dictionary lacks needs a second entry, in
+  `accept.txt`. A sample of 99 Japanese terms, in `testdata/sample/.headword`
+  of a copy of headword, had 6 findings before `.headword` was in
+  `IgnoredPaths` and none after. With it there, a file with 2 unknown words
+  had no finding under `.headword` and 2 under `docs/`.
 - **A worked example loses Vale on its `CLAUDE.md`.** An example repository
   keeps its `CLAUDE.md` in English (t-3jna), but fleet-sync writes one
   `.vale.ini` to every repository it manages, so Vale skips that file too.
@@ -171,8 +177,8 @@ text is at least 3% Japanese characters.
 ## Japanese: textlint
 
 **Decision (2026-12-17, t-3jna; the user chose it): textlint checks the
-Japanese sentences of the documents written for Claude, from the hub.** These
-are the files that decision 2 keeps out of Vale: every `CLAUDE.md`, every
+Japanese sentences of the documents written for Claude, from the hub.**
+Decision 2 keeps the same files out of Vale: every `CLAUDE.md`, every
 `.claude` folder, and `chezmoi/private_dot_claude` in dotfiles. The
 [language rule in dotfiles](https://github.com/akira-toriyama/dotfiles/blob/main/chezmoi/private_dot_claude/rules/language.md)
 makes them Japanese. It replaces the decision of 2026-12-15 (t-6ag3) that kept
@@ -220,7 +226,8 @@ hand.
   boards left out. The 48 documents for Claude had no finding, nor did the
   rest of the Markdown, except 42 sentences over 200 characters in design
   notes under sill's `docs/superpowers`. The language rule makes `docs/*.md`
-  English.
+  English. textlint does not check the `.headword` glossaries either: their
+  Japanese has caused no problem so far (2026-12-29, t-w5gf).
 - **Vale reads the Markdown of the private repository of t-6ag3 too** (decision
   9). It flags only the English words in it: it flags no Japanese word and
   checks the length of no Japanese sentence (see Measurements).
