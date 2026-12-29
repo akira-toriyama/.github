@@ -1,8 +1,9 @@
 # Releasing a family app
 
 A release of chord, facet, glance, halo, perch or wand has one manual step:
-publishing the draft release, after a human has approved that version. The
-workflows do the rest. sill releases the same way, without a Homebrew formula.
+publishing the draft release. A major version needs a human's approval first; a
+minor or a patch does not. The workflows do the rest. sill releases the same way,
+without a Homebrew formula.
 
 | Stage | Starts with | What happens |
 |---|---|---|
@@ -74,9 +75,14 @@ the tag name. All three were measured on a draft in `glyph-livefire` on
 
 ## Publish
 
-Ask the human to approve the version together with the list of pull requests that
-it releases. In an agent team, the lead asks. One approval covers one version of
-one app.
+**Publish a minor or a patch without asking**, once
+[the draft is ready](#check-the-draft). Afterwards, report the version and the
+pull requests that it released. The user decided this on 2026-12-30, for
+every repository: glyph computes the version from the commits.
+
+**For a major version, ask the human** to approve the version together with the
+list of pull requests that it releases. In an agent team, the lead asks. One
+approval covers one version of one app.
 
 This command prints the commits since the last release. The line of a merged
 pull request ends with its number. A commit pushed without a pull request, such
@@ -90,7 +96,7 @@ gh api --paginate "repos/$repo/compare/$last...main" \
 
 The question names the version and the whole list, for example:
 
-> Publish perch v6.0.1? It releases #240 (overlays drawn with sill's pills), #241
+> Publish perch v7.0.0? It releases #240 (overlays drawn with sill's pills), #241
 > (held keys), #242 (overlay speed), #243 (documentation) and 7c0a5eb (fleet-sync,
 > `commit-lint.yml`).
 

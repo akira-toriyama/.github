@@ -213,8 +213,9 @@ covers both:
 ## Publish
 
 [Releasing a family app](app-release.md) is the procedure: check the draft, ask
-the human, and publish with the same command. The variables of its commands are
-used here too, and `app` is the tool's name. Three things differ for a Go tool:
+the human if the version is a major one, and publish with the same command. The
+variables of its commands are used here too, and `app` is the tool's name. Three
+things differ for a Go tool:
 
 - **The draft also has to hold the six files.**
 
