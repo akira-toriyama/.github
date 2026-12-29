@@ -15,6 +15,9 @@
 #     before anything is built, in both directions;
 #   - that the configuration builds a module whose path ends in /v2 under the
 #     repository's name (GoReleaser alone names it "v2");
+#   - that with `dir` the tool is built from that directory, its version and
+#     commit stamped there, and that a tool in a directory is refused without
+#     `dir`;
 #   - that a binary which does not say its version, or its commit, fails the
 #     check, as does a missing or extra archive, a checksum or a cask that
 #     names other bytes;
@@ -121,14 +124,16 @@ STUB
 chmod +x "$tmp/bin/gh" "$tmp/bin/sleep"
 
 # repo <dir> <module path> <binary> [unstamped|no-commit]: a Go module in the
-# shape the action builds, as one commit on main.
+# shape the action builds, as one commit on main. With DIR, cmd/ and internal/
+# are in that directory of it.
 repo() {
   local dir="$1" path="$2" bin="$3" kind="${4:-}" var=Version print='version.Version, short(version.Commit)'
+  local sub="${DIR:+$DIR/}"
   [ "$kind" != unstamped ] || var=Number
   [ "$kind" != no-commit ] || print='version.Version, "-"'
-  mkdir -p "$dir/cmd/$bin" "$dir/internal/version"
+  mkdir -p "$dir/${sub}cmd/$bin" "$dir/${sub}internal/version"
   printf 'module %s\n\ngo 1.21\n' "$path" > "$dir/go.mod"
-  cat > "$dir/internal/version/version.go" <<EOF
+  cat > "$dir/${sub}internal/version/version.go" <<EOF
 package version
 
 var (
@@ -137,13 +142,13 @@ var (
 	Date    = ""
 )
 EOF
-  cat > "$dir/cmd/$bin/main.go" <<EOF
+  cat > "$dir/${sub}cmd/$bin/main.go" <<EOF
 package main
 
 import (
 	"fmt"
 
-	"$path/internal/version"
+	"$path/${sub}internal/version"
 )
 
 func short(c string) string {
@@ -190,10 +195,11 @@ fresh() {
 }
 
 # step <dir> <tag> <dry-run> <step> [arg]: runs one step in <dir>; sets rc, out.
+# DIR=<directory> step … gives the step the input `dir`.
 step() {
   local dir="$1"
   rc=0
-  out="$(cd "$dir" && PATH="$tmp/bin:$PATH" TAG="$2" DRY_RUN="$3" GITHUB_REPOSITORY="${REPOSITORY:-acme/tool}" \
+  out="$(cd "$dir" && PATH="$tmp/bin:$PATH" TAG="$2" DRY_RUN="$3" DIR="${DIR:-}" GITHUB_REPOSITORY="${REPOSITORY:-acme/tool}" \
     GITHUB_SHA="${SHA:-$(git -C "$dir" rev-parse HEAD)}" GH_TOKEN=stub \
     bash "$script" "${@:4}" 2>&1)" || rc=$?
 }
@@ -246,6 +252,10 @@ step "$mod" "" false start
 want "a snapshot that is to be attached is refused" 1 "pass \`dry-run: true\` to build a snapshot"
 REPOSITORY=acme/.github step "$mod" v1.2.3 true start
 want "a repository whose name starts with a dot is refused" 1 "must start with a letter or a digit"
+for dir in ../x /x apps/cli/ apps//cli ./apps/cli . apps/../cli "apps/my cli"; do
+  DIR="$dir" step "$mod" v1.2.3 true start
+  want "the dir '$dir' is refused" 1 "dir is '$dir', and it must be the path of a directory from the root of the repository"
+done
 calls "none of these refusals asked GitHub anything" ""
 
 fresh
@@ -342,6 +352,19 @@ fresh
 step "$mod" v1.2.3 true start
 REPOSITORY=acme/other step "$mod" v1.2.3 true build
 want "a module without cmd/<the repository's name> is refused" 1 "there is no cmd/other"
+
+# The tool in a directory of the module, as a repository with several apps
+# keeps it.
+nested="$tmp/nested/tool"
+DIR=apps/cli repo "$nested" example.invalid/acme/tool tool
+fresh
+step "$nested" v1.2.3 true start
+step "$nested" v1.2.3 true build
+want "a tool in apps/cli is refused without dir" 1 "there is no cmd/tool"
+refused_before_build "$nested" "a tool in apps/cli, without dir"
+DIR=apps/other step "$nested" v1.2.3 true build
+want "a dir that does not hold cmd/<name> is refused" 1 "there is no apps/other/cmd/tool"
+refused_before_build "$nested" "a dir without cmd/<name>"
 
 bare="$tmp/bare/tool"
 repo "$bare" example.invalid/acme/tool tool
@@ -502,6 +525,13 @@ step "$v2" v2.0.0 true start
 step "$v2" v2.0.0 true build
 want "a module whose path ends in /v2 builds at v2.0.0, under the repository's name" 0 "checked: tool 2.0.0"
 
+fresh
+DIR=apps/cli step "$nested" v1.2.3 true start
+DIR=apps/cli step "$nested" v1.2.3 true build
+want "a tool in apps/cli builds with dir, and says its version and commit" 0 "checked: tool 1.2.3 of $(git -C "$nested" rev-parse HEAD)"
+# shellcheck disable=SC2012 # six names of this table's own making
+same "and its six files have the names that a tool at the root gets" "$(LC_ALL=C ls "$RUNNER_TEMP/go-release/assets" | tr '\n' ' ')" "$six "
+
 snap="$tmp/snap/tool"
 repo "$snap" example.invalid/acme/tool tool
 fresh
@@ -522,6 +552,13 @@ step "$unstamped" v1.2.3 true start
 step "$unstamped" v1.2.3 true build
 want "a binary that does not say its version fails the check" 1 "does not name the version 1.2.3"
 is "and no file is put up for attaching" test ! -e "$RUNNER_TEMP/go-release/assets"
+
+astray="$tmp/astray/tool"
+DIR=apps/cli repo "$astray" example.invalid/acme/tool tool unstamped
+fresh
+DIR=apps/cli step "$astray" v1.2.3 true start
+DIR=apps/cli step "$astray" v1.2.3 true build
+want "with dir, the failed check names the package in that directory" 1 "the variable Version in its package apps/cli/internal/version"
 
 nocommit="$tmp/nocommit/tool"
 repo "$nocommit" example.invalid/acme/tool tool no-commit

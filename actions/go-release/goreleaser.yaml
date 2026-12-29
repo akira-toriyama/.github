@@ -10,7 +10,7 @@ version: 2
 
 builds:
   - id: cli
-    main: "./cmd/{{ .ProjectName }}"
+    main: "./{{ .Env.GO_RELEASE_PREFIX }}cmd/{{ .ProjectName }}"
     binary: "{{ .ProjectName }}"
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
@@ -20,9 +20,9 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
     ldflags:
       - -s -w
-      - -X {{ .ModulePath }}/internal/version.Version={{ .Version }}
-      - -X {{ .ModulePath }}/internal/version.Commit={{ .FullCommit }}
-      - -X {{ .ModulePath }}/internal/version.Date={{ .CommitDate }}
+      - -X {{ .ModulePath }}/{{ .Env.GO_RELEASE_PREFIX }}internal/version.Version={{ .Version }}
+      - -X {{ .ModulePath }}/{{ .Env.GO_RELEASE_PREFIX }}internal/version.Commit={{ .FullCommit }}
+      - -X {{ .ModulePath }}/{{ .Env.GO_RELEASE_PREFIX }}internal/version.Date={{ .CommitDate }}
     goos: [linux, darwin]
     goarch: [amd64, arm64]
 

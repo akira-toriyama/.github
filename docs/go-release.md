@@ -112,8 +112,8 @@ from the repository.
 | The repository holds | What the action does with it |
 |---|---|
 | `go.mod` at the root | It builds that module. `actions/setup-go` installs the Go that the file names. |
-| `cmd/<name>/` | The main package. `<name>` is the repository's name, and the name of the binary, of the archives and of the cask. |
-| The package `internal/version`, with the string variables `Version`, `Commit` and `Date` | The linker sets them to the version without its `v`, the full commit, and the date of the commit. |
+| `cmd/<name>/`, at the root or in [`dir`](#a-tool-in-a-directory) | The main package. `<name>` is the repository's name, and the name of the binary, of the archives and of the cask. |
+| The package `internal/version`, beside `cmd/`, with the string variables `Version`, `Commit` and `Date` | The linker sets them to the version without its `v`, the full commit, and the date of the commit. |
 | `<name> --version` | The action runs the built binary. Its first line must hold the version and at least the first 7 characters of the commit. |
 | `LICENSE` and `README.md` at the root | Every archive holds both. |
 | A description, on GitHub | It is the cask's `desc`. Without one, nothing is built, and the error gives the command that sets it. |
@@ -128,6 +128,28 @@ Three of these have a reason that the files do not show:
   of it.
 - **Every date in a build is the commit's.** One commit and one version give the
   same bytes on every build, which the table test checks with two builds.
+
+### A tool in a directory
+
+A repository can keep the tool in a directory of its module, for example beside
+other apps. The input `dir` names that directory, as a path from the root:
+
+```yaml
+      - uses: akira-toriyama/.github/actions/go-release@v2
+        with:
+          dir: apps/cli
+          dry-run: true
+```
+
+The action then builds `apps/cli/cmd/<name>` and sets the variables of
+`apps/cli/internal/version`. Everything else stays as the table says: `go.mod`,
+`LICENSE` and `README.md` are at the root, and the six files have the same names.
+Every step that calls the action needs the same `dir`, in `release.yml` and in the
+CI. Without it, the build is refused, because there is no `cmd/<name>` at the root.
+
+The path is one or more names of letters, digits, `_` and `-`, joined by `/`. The action
+refuses any other value, such as `./apps/cli` or `apps/cli/`, before it builds or
+asks GitHub anything.
 
 ## What a run does
 

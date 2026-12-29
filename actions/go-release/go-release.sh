@@ -15,6 +15,8 @@
 #
 # Environment:
 #   TAG                the version to build, vX.Y.Z. Empty builds a snapshot.
+#   DIR                the directory of cmd/<name> and internal/version, in the
+#                      root module. Empty is the root.
 #   DRY_RUN            `true` builds and checks, and writes nothing to GitHub.
 #   GITHUB_REPOSITORY  owner/name. The name is the name of the binary, of
 #                      ./cmd/<name>, of the archives and of the cask.
@@ -60,7 +62,8 @@ size() {
   wc -c < "$1" | tr -d ' '
 }
 
-# Sets tag, dry_run, name, attach, work and, with a tag, major.
+# Sets tag, dry_run, name, prefix, attach, work and, with a tag, major. prefix
+# is empty, or dir with a / after it.
 read_inputs() {
   : "${GITHUB_REPOSITORY?}" "${RUNNER_TEMP?}"
   tag="${TAG:-}"
@@ -80,6 +83,12 @@ read_inputs() {
   name="${GITHUB_REPOSITORY#*/}"
   local name_re='^[A-Za-z0-9][A-Za-z0-9._-]*$'
   [[ "$name" =~ $name_re ]] || die "the repository's name is '$name', and this action names the binary after it: it must start with a letter or a digit."
+  prefix=""
+  if [ -n "${DIR:-}" ]; then
+    local dir_re='^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'
+    [[ "$DIR" =~ $dir_re ]] || die "dir is '$DIR', and it must be the path of a directory from the root of the repository: names of letters, digits, '_' and '-', joined by '/', such as apps/cli."
+    prefix="$DIR/"
+  fi
   attach=false
   if [ -n "$tag" ] && [ "$dry_run" = false ]; then
     attach=true
@@ -255,14 +264,14 @@ cmd_check() {
     escaped="${escaped//+/\\+}"
     local version_re="(^|[^0-9A-Za-z.+-])${escaped}([^0-9A-Za-z.+-]|\$)"
     if [[ ! "$out" =~ $version_re ]]; then
-      note "\`$name --version\` prints '$out', which does not name the version $version. The module must have the variable Version in its package internal/version, and print it."
+      note "\`$name --version\` prints '$out', which does not name the version $version. The module must have the variable Version in its package ${prefix}internal/version, and print it."
     fi
     # Outside the version: a snapshot's version ends in the short commit.
     rest="${out/"$version"/}"
     for hex in $(printf '%s\n' "$rest" | grep -oE '[0-9a-f]{7,40}' || true); do
       case "$commit" in "$hex"*) stamped=1 ;; esac
     done
-    [ "$stamped" -eq 1 ] || note "\`$name --version\` prints '$out', which does not name the commit $commit by its first 7 characters or more. The module must have the variable Commit in its package internal/version, and print it."
+    [ "$stamped" -eq 1 ] || note "\`$name --version\` prints '$out', which does not name the commit $commit by its first 7 characters or more. The module must have the variable Commit in its package ${prefix}internal/version, and print it."
   fi
   [ "$fail" -eq 0 ] || exit 1
   echo "checked: $name $version of $commit — 4 archives, checksums.txt, $name.rb, and a binary that says its version and commit"
@@ -281,7 +290,7 @@ cmd_build() {
     refuse_another_major
   fi
   [ -f go.mod ] || die "there is no go.mod at the root of the repository, and this action builds the module there."
-  [ -d "cmd/$name" ] || die "there is no cmd/$name. This action builds ./cmd/<the repository's name> into the binary of that name."
+  [ -d "${prefix}cmd/$name" ] || die "there is no ${prefix}cmd/$name. This action builds the package cmd/<the repository's name> into the binary of that name, and looks for it at the root, or in the directory that the input \`dir\` names."
   for missing in LICENSE README.md; do
     [ -f "$missing" ] || die "there is no $missing at the root of the repository, and every archive holds one."
   done
@@ -316,6 +325,7 @@ cmd_build() {
     unset GORELEASER_CURRENT_TAG
     args+=(--snapshot)
   fi
+  export GO_RELEASE_PREFIX="$prefix"
   export CASK_DESCRIPTION="$description"
   export GITHUB_REPOSITORY_OWNER="${GITHUB_REPOSITORY%%/*}"
   # The build needs no token.
