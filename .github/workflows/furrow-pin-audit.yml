@@ -38,11 +38,13 @@
 # credential as fleet-sync, a hard failure without it, and a private-repo canary)
 # — both for glyph-pin-audit.yml's reasons; see that file's header for the
 # incidents. Failure is the point: the scheduled run turns red and stays red
-# until the fleet is level again. Bump the pin by editing fleet/task-lane.yml
-# AND the hub's own hand-maintained .github/workflows/task-lane.yml (fleet-sync
-# skips the hub; tests/fleet-manifest.test.sh §6 fails first), then let
-# fleet-sync distribute it — never by editing a repo's synced copy, which is the
-# churn loop this audit exists to catch.
+# until the fleet is level again. Once furrow's release.yml run for the new tag
+# is green (fleet/task-lane.yml says why), bump the pin by editing
+# fleet/task-lane.yml AND the hub's own hand-maintained
+# .github/workflows/task-lane.yml (fleet-sync skips the hub;
+# tests/fleet-manifest.test.sh §6 fails first), then let fleet-sync distribute
+# it — never by editing a repo's synced copy, which is the churn loop this audit
+# exists to catch.
 
 name: furrow-pin-audit
 
@@ -120,7 +122,7 @@ jobs:
           latest="$(gh release view -R "$OWNER/furrow" --json tagName --jq .tagName)" \
             || { echo "::error::cannot read the latest furrow release — the canonical's currency has not been audited."; exit 1; }
           if [ "$want" != "$latest" ]; then
-            echo "::error::fleet/task-lane.yml pins furrow $want but the latest furrow release is $latest — the fleet is uniformly enforcing an old release (this used to be all green; see t-2268). Start the rollout: bump fleet/task-lane.yml and the hub's own task-lane.yml together."
+            echo "::error::fleet/task-lane.yml pins furrow $want but the latest furrow release is $latest — the fleet is uniformly enforcing an old release (this used to be all green; see t-2268). If furrow's release.yml run for $latest is green, start the rollout: bump fleet/task-lane.yml and the hub's own task-lane.yml together. If it is red, leave the pin and repair the release in furrow first: a repo pinned to a release that cannot be installed gets none of its tasks moved."
             exit 1
           fi
           echo "canonical is current: $want == latest release"
