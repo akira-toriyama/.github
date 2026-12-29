@@ -197,9 +197,8 @@ one) counts that copy stale.
   with what `go mod vendor` writes, so it needs `go`.
   [`go-ci.yml`](../.github/workflows/go-ci.yml) runs it in its `test` job, on
   the Linux leg, wherever the root `flake.nix` pins a `vendorHash` beside a
-  `go.sum`, so either change without a re-pin fails that job. A `flake.nix` that
-  has the `go.sum` line alone is judged by `go.sum` alone, until the next run of
-  the script adds the other line.
+  `go.sum`, so either change without a re-pin fails that job. So does a
+  `flake.nix` that lacks one of the two lines; a run of the script adds the line.
   Table-tested against a stubbed `nix` and `go` in
   [`tests/repin-vendorhash.test.sh`](../tests/repin-vendorhash.test.sh).
 
