@@ -76,8 +76,8 @@ the tag name. All three were measured on a draft in `glyph-livefire` on
 ## Publish
 
 **Publish a minor or a patch without asking**, once
-[the draft is ready](#check-the-draft), and report the version and the pull
-requests that it released afterwards. The user decided this on 2026-12-30, for
+[the draft is ready](#check-the-draft). Afterwards, report the version and the
+pull requests that it released. The user decided this on 2026-12-30, for
 every repository: glyph computes the version from the commits.
 
 **For a major version, ask the human** to approve the version together with the
