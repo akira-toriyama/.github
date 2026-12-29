@@ -182,8 +182,10 @@ jobs:
           # shows. An open task with no epic breaks the board's rule that a task
           # joins its epic, and lint's `epic-required` refuses it on a board that
           # sets `[lint] epic_required` (projects t-tm0z).
-          # e-b09c = .github's standing parking-lot epic.
-          furrow add "$title" --lane ready -r akira-toriyama/.github -e e-b09c -l shared -l security --body "$body"
+          # e-j6a8 = fleet/inbox, the box for the whole board (projects'
+          # docs/reserved-epics.md). It is named by id because an id survives a
+          # change of the epic's title.
+          furrow add "$title" --lane ready -r akira-toriyama/.github -e e-j6a8 --effort 1 -l shared -l security --body "$body"
 
           git config user.name  'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
