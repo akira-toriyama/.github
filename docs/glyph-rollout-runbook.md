@@ -210,9 +210,10 @@ pin. The record is glyph#402 (2026-12-01): `release.yml` declares
    (measured 2026-12-30).
 
    glyph's `goreleaser.yml` attaches the file and installs the draft before it
-   publishes, so a later release that answers `false` was published by hand. Do not
-   move the pins to it. That workflow adds nothing to a published release, so cut
-   the next patch.
+   publishes. So a release that is still a draft needs that workflow to finish, or a
+   re-run if it failed. A published release after v8.1.2 that answers `false` was
+   published by hand. Do not move the pins to it. That workflow adds nothing to a
+   published release, so cut the next patch.
 2. Bump `fleet/commit-lint.yml`, `fleet/version-preview.yml` and the hub's own
    `self-commit-lint.yml` in one PR. The last one makes that PR's required check
    `commit-lint / lint` install the new release (on #424 it logged
