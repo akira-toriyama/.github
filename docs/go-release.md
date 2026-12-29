@@ -300,8 +300,8 @@ with the action at the branch and `dry_run=true`.
 
 ### Measured in a caller, 2026-12-28
 
-`akira-toriyama/go-release-trial` is a repository that was made to run the
-action: a tool that prints its version, with the caller above at the branch of
+`akira-toriyama/go-release-trial` is an archived repository that was made to run
+the action: a tool that prints its version, with the caller above at the branch of
 the action, glyph v8.1.2, and the tag `v1.0.0` on its first commit. That caller
 gave the permissions of `release` at the workflow level. Each row is one run
 there.
@@ -325,8 +325,8 @@ there.
 
 The same repository, with immutable releases enabled and the caller of
 `update-tap.yml` at the branch that added `cask`. Its input `tap` names
-`akira-toriyama/homebrew-go-release-trial`, a tap that was made for this. Each run
-is one of `go-release-trial`.
+`akira-toriyama/homebrew-go-release-trial`, a tap that was made for this and is
+archived too. Each run is one of `go-release-trial`.
 
 | What was done | What it left | Run |
 |---|---|---|
