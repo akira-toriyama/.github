@@ -40,6 +40,18 @@ fail_() {
   fails=$((fails + 1))
 }
 
+# diff_ <a> <b> — the first lines in which the two texts differ. They go through
+# files: Claude Code's Bash sandbox does not let diff open a pipe, so
+# `diff <(…) <(…)` has nothing to show there.
+diff_() {
+  local dir
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/go-toolchain-rewrite-test.XXXXXX")" || exit 1
+  printf '%s\n' "$1" >"$dir/a"
+  printf '%s\n' "$2" >"$dir/b"
+  diff "$dir/a" "$dir/b" | head -10
+  rm -rf "$dir"
+}
+
 # case_ <name> <go.mod-in> <go.mod-out-expected> [read-back-expected]
 case_() {
   local name="$1" in_="$2" want="$3" back="${4:-$WANT}" got rc again rc2 seen
@@ -56,7 +68,7 @@ case_() {
   again="$(printf '%s\n' "$got" | bash "$script" "$WANT" 2>&1)"; rc2=$?
   if [ "$rc2" -ne 0 ] || [ "$again" != "$got" ]; then
     fail_ "$name (idempotence)" "a second rewrite changed the file (rc=$rc2)" \
-      "$(diff <(printf '%s\n' "$got") <(printf '%s\n' "$again") | head -10)"
+      "$(diff_ "$got" "$again")"
     return
   fi
   seen="$(printf '%s\n' "$got" | bash "$script" --read 2>&1)"
