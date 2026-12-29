@@ -14,9 +14,9 @@ name: design.md lint
 # tolerates the advisory warnings by design — verified against v0.3.0. The full JSON
 # report is always printed, so warnings/info stay visible in the log even on success.
 #
-# Not fleet-distributed: only repos that adopt the DESIGN.md format have a DESIGN.md
-# (study-engine, glossary-site), so this is wired per-repo via the caller skeleton
-# below — fleet would litter every other repo with a dead caller.
+# Not fleet-distributed: only repos that adopt the DESIGN.md format have a DESIGN.md,
+# so this is wired per-repo via the caller skeleton below — fleet would litter every
+# other repo with a dead caller.
 #
 # Caller skeleton (.github/workflows/design-md-lint.yml in a DESIGN.md repo):
 #   on:
@@ -27,7 +27,7 @@ name: design.md lint
 #   jobs:
 #     design-md-lint:
 #       uses: akira-toriyama/.github/.github/workflows/design-md-lint.yml@v2
-#       # glossary-site keeps its DESIGN.md under packages/viewer:
+#       # For a DESIGN.md that is not at the repo root, give its path:
 #       # with: { paths: packages/viewer/DESIGN.md }
 
 on:

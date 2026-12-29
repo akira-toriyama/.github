@@ -123,9 +123,6 @@ skip-protection = "the user's decision of 2026-12-20: main stays without require
 codeql = ["ruby"]
 immutable-releases = true
 
-[repos.glossary-site]
-codeql = ["javascript-typescript"]
-
 [repos.glyph]
 codeql = ["go"]
 
