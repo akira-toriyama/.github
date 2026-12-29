@@ -8,11 +8,10 @@
 # What a live run cannot show and these cases pin: `--check` judges the stamps
 # with no nix and never writes; matching stamps are a no-op with no nix call; a
 # stale or absent stamp derives the hash and leaves stamps `--check` passes; a
-# flake.nix stamped before the modules.txt line existed is judged by go.sum
-# alone, without go; every failure (nix absent, no `got:`, the verifying build
-# red, an ambiguous flake, a HUP, INT or TERM) leaves flake.nix BYTE-IDENTICAL —
-# no fakeHash, no stamp — and a failed build ends the output with the line that
-# decided it.
+# flake.nix that lacks either stamp fails `--check`, without go; every failure
+# (nix absent, no `got:`, the verifying build red, an ambiguous flake, a HUP, INT
+# or TERM) leaves flake.nix BYTE-IDENTICAL — no fakeHash, no stamp — and a failed
+# build ends the output with the line that decided it.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -260,27 +259,11 @@ check "…named" errline "could not take go.sum's sha256"
 check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
 check "…flake.nix untouched" unchanged
 
-# ── --check: the stamp judged with no nix, and nothing written ─────────────
-fresh "$GOSUM_SHA"
-snapshot
-run_script --check; rc=$?
-check "--check on a matching stamp exits 0" [ "$rc" -eq 0 ]
-check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
-check "…leaves flake.nix untouched" unchanged
-check "…reporting the current pin" line "ok — flake.nix vendorHash stamp already matches go.sum ($OLD)"
-check "…and the stamp it lacks" line "no '# vendor/modules.txt sha256:' stamp"
-check "…without calling go" [ "$(go_calls)" -eq 0 ]
-imports modules
-run_script --check; rc=$?
-check "--check on the go.sum stamp alone passes an import it cannot see" [ "$rc" -eq 0 ]
-
-fresh "$GOSUM_SHA"
+# ── --check: the stamps judged with no nix, and nothing written ────────────
+fresh "$GOSUM_SHA" "$MODULES_SHA"
 ( cd "$repo/scripts" && PATH="$stub_dir:$PATH" sh ./repin-vendorhash.sh --check >"$stub_dir/out" 2>"$stub_dir/err" ); rc=$?
 check "--check run from inside scripts/ judges the repo root" [ "$rc" -eq 0 ]
 
-fresh "$GOSUM_SHA"
-run_bare --check; rc=$?
-check "--check on the go.sum stamp alone passes with neither nix nor go on PATH" [ "$rc" -eq 0 ]
 fresh "$STALE"
 run_bare --check; rc=$?
 check "--check fails on a stale stamp with neither on PATH" [ "$rc" -eq 1 ]
@@ -304,42 +287,55 @@ check "…named" errline "flake.nix carries no '# go.sum sha256:' stamp"
 check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
 check "…leaves flake.nix untouched" unchanged
 
+# go.sum matches, and says nothing about the imports
 fresh "$GOSUM_SHA"
-flake "$GOSUM_SHA" '  vendorHash = pkgs.lib.fakeHash;'
 snapshot
 run_script --check; rc=$?
-check "--check on a matching stamp over a fakeHash is exit 1" [ "$rc" -eq 1 ]
+check "--check on the go.sum stamp alone is exit 1" [ "$rc" -eq 1 ]
+check "…naming the stamp it lacks" errline "flake.nix carries no '# vendor/modules.txt sha256:' stamp"
+check "…with the way out last" last_errline "  re-pin, which also writes the stamps: sh scripts/repin-vendorhash.sh (needs nix)"
+check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
+check "…without calling go" [ "$(go_calls)" -eq 0 ]
+check "…leaves flake.nix untouched" unchanged
+run_bare --check; rc=$?
+check "…and names the stamp, not the missing go, with neither on PATH" errline "flake.nix carries no '# vendor/modules.txt sha256:' stamp"
+
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+flake "$GOSUM_SHA" '  vendorHash = pkgs.lib.fakeHash;' "$MODULES_SHA"
+snapshot
+run_script --check; rc=$?
+check "--check on matching stamps over a fakeHash is exit 1" [ "$rc" -eq 1 ]
 check "…named" errline "flake.nix's vendorHash holds no pinned sha256"
 check "…leaves flake.nix untouched" unchanged
 
-fresh "$GOSUM_SHA"
-flake "$GOSUM_SHA" "  vendorHash = \"$FAKE\";"
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+flake "$GOSUM_SHA" "  vendorHash = \"$FAKE\";" "$MODULES_SHA"
 run_script --check; rc=$?
-check "--check on a matching stamp over fakeHash's literal value is exit 1" [ "$rc" -eq 1 ]
+check "--check on matching stamps over fakeHash's literal value is exit 1" [ "$rc" -eq 1 ]
 run_script; rc=$?
 check "…and the default re-pins it" [ "$rc" -eq 0 ]
 check "…to the got: hash" hash_is "$NEW"
 
-fresh "$GOSUM_SHA"
-flake "$GOSUM_SHA" '  vendorHash = "sha256-";'
+fresh "$GOSUM_SHA" "$MODULES_SHA"
+flake "$GOSUM_SHA" '  vendorHash = "sha256-";' "$MODULES_SHA"
 run_script --check; rc=$?
-check "--check on a matching stamp over a bare 'sha256-' is exit 1" [ "$rc" -eq 1 ]
+check "--check on matching stamps over a bare 'sha256-' is exit 1" [ "$rc" -eq 1 ]
 check "…named" errline "flake.nix's vendorHash holds no pinned sha256"
 
 # a second vendorHash line hides behind no pinned first one
-fresh "$GOSUM_SHA"
+fresh "$GOSUM_SHA" "$MODULES_SHA"
 flake "$GOSUM_SHA" "  vendorHash = \"$OLD\";
-  vendorHash = pkgs.lib.fakeHash;"
+  vendorHash = pkgs.lib.fakeHash;" "$MODULES_SHA"
 snapshot
 run_script --check; rc=$?
-check "--check on a matching stamp over two vendorHash lines is exit 1" [ "$rc" -eq 1 ]
+check "--check on matching stamps over two vendorHash lines is exit 1" [ "$rc" -eq 1 ]
 check "…named" errline "exactly one 'vendorHash = ' line (found 2)"
 check "…leaves flake.nix untouched" unchanged
 run_script; rc=$?
 check "…and the default refuses it too, instead of a no-op" [ "$rc" -eq 1 ]
 check "…without calling nix" [ "$(nix_calls)" -eq 0 ]
 
-# ── --check with both stamps: `go mod vendor` judges the imports ───────────
+# ── the modules.txt stamp: `go mod vendor` judges the imports ───────────────
 fresh "$GOSUM_SHA" "$MODULES_SHA"
 snapshot
 run_script --check; rc=$?
@@ -375,12 +371,6 @@ run_script --check; rc=$?
 check "--check on a stale go.sum stamp beside a modules.txt stamp is exit 1" [ "$rc" -eq 1 ]
 check "…naming go.sum" errline "stamped go.sum sha256: $STALE"
 check "…without asking go" [ "$(go_calls)" -eq 0 ]
-
-fresh "$GOSUM_SHA"
-flake "$GOSUM_SHA" '  vendorHash = pkgs.lib.fakeHash;' "$MODULES_SHA"
-run_script --check; rc=$?
-check "--check on two matching stamps over a fakeHash is exit 1" [ "$rc" -eq 1 ]
-check "…named" errline "flake.nix's vendorHash holds no pinned sha256"
 
 # the modules.txt stamp is never passed unjudged
 fresh "$GOSUM_SHA" "$MODULES_SHA"
@@ -481,7 +471,7 @@ check "a leftover fakeHash is re-pinned" [ "$rc" -eq 0 ]
 check "…to the got: hash" hash_is "$NEW"
 check "…reported from <none>" line "re-pinned — vendorHash <none> -> $NEW"
 
-# ── a flake without a stamp (glyph, cifail, pare): the re-pin adds one ──────
+# ── a flake without a stamp: the re-pin adds both ───────────────────────────
 fresh
 run_script; rc=$?
 check "no stamp exits 0" [ "$rc" -eq 0 ]

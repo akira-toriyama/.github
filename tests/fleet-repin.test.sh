@@ -146,7 +146,7 @@ head_() {
   if [ "$script" = script ]; then
     case "$ritual" in
       repin) printf '#!/bin/sh\nsed -i.bak "s/sha256-OLD=/sha256-NEW=/" flake.nix && rm -f flake.nix.bak\necho "re-pinned — vendorHash sha256-OLD= -> sha256-NEW=; stamps written"\n' ;;
-      same)  printf '#!/bin/sh\necho "ok — flake.nix vendorHash stamp already matches go.sum (sha256-OLD=)"\n' ;;
+      same)  printf '#!/bin/sh\necho "ok — flake.nix vendorHash stamps already match go.sum and vendor/modules.txt (sha256-OLD=)"\n' ;;
       fail)  printf '#!/bin/sh\necho "error: builder failed" >&2\necho "✖ nix build printed no got: — flake.nix left untouched" >&2\nexit 1\n' ;;
     esac > "$d/scripts/repin-vendorhash.sh"
     chmod +x "$d/scripts/repin-vendorhash.sh"
@@ -256,7 +256,7 @@ head_ alpha dependabot/go_modules/gomod-1 flake script same
 APPLY=1 run_script o; rc=$?
 check "an unchanged flake.nix is exit 0" [ "$rc" -eq 0 ]
 check "…and writes nothing" [ "$(puts)" -eq 0 ]
-check "…reported as unchanged" line "unchanged: o/alpha#1 the ritual left flake.nix as it was (ok — flake.nix vendorHash stamp already matches"
+check "…reported as unchanged" line "unchanged: o/alpha#1 the ritual left flake.nix as it was (ok — flake.nix vendorHash stamps already match go.sum and vendor/modules.txt"
 
 # the ritual failing is a failure with its last lines, and nothing is written
 fresh
