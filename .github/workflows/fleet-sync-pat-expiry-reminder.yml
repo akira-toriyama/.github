@@ -116,13 +116,13 @@ jobs:
       - name: Install furrow (pinned release binary)
         if: steps.expiry.outputs.due == 'true'
         env:
-          # NOT `go install`: furrow's module path carries no /vN suffix, so Go
-          # refuses source installs of every v2+ tag ("module path must match
-          # major version" — measured, t-22cf). Because this step is gated on
-          # `due`, that failure would have first fired on the exact day the
-          # reminder mattered. The release tarball is how the fleet's own
-          # sync-task-lane gate installs furrow; checksum-pinned here
-          # (ridge#13 shape). FURROW_RELEASE is the one furrow pin in this
+          # The release archive, not `go install`: it is the file the fleet's
+          # own sync-task-lane gate installs, so pull requests run it long
+          # before this step does. This step is gated on `due`, so a fault of
+          # its own would first show on the exact day the reminder matters.
+          # The checksum is pinned here (ridge#13 shape) and moves with the
+          # version; furrow-pin-audit compares it with the release asset's
+          # digest every day. FURROW_RELEASE is the one furrow pin in this
           # file — the shell parses the version out of it, and
           # tests/fleet-manifest.test.sh §8 holds it in lockstep with the
           # other call sites.
