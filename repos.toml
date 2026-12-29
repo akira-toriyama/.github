@@ -161,6 +161,10 @@ skip-immutable-releases = "a template, which publishes no release (e-pgv5)"
 codeql = ["ruby"]
 immutable-releases = true
 
+[repos.headword]
+codeql = ["go"]
+skip-immutable-releases = "not yet: it has no release workflow, and t-5pvc adds one"
+
 [repos.homebrew-tap]
 codeql = ["ruby"]
 
