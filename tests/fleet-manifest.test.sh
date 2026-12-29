@@ -201,14 +201,23 @@ hub="$root/.github/workflows/task-lane.yml"
 # Only the LEADING run: a comment further down is part of the caller body and must
 # match like everything else.
 strip_header() { awk 'started { print; next } !/^#/ { started = 1; print }' "$1"; }
+# The bodies go through files: Claude Code's Bash sandbox does not let diff open a
+# pipe, so `diff <(…) <(…)` fails there on bodies that agree, with nothing to show.
+bodies="$(mktemp -d "${TMPDIR:-/tmp}/fleet-manifest-test.XXXXXX")" || exit 1
+trap 'rm -rf "$bodies"' EXIT
 if [ ! -f "$canonical" ] || [ ! -f "$hub" ]; then
   bad "hub task-lane caller matches the canonical" "missing $canonical or $hub"
-elif diff_out="$(diff -u <(strip_header "$canonical") <(strip_header "$hub"))"; then
-  ok "hub task-lane caller matches the canonical"
 else
-  bad "hub task-lane caller matches the canonical" \
-    "fleet-sync skips .github, so nothing will ever reconcile these two by itself" \
-    "$(printf '%s' "$diff_out" | head -30)"
+  strip_header "$canonical" >"$bodies/canonical"
+  strip_header "$hub" >"$bodies/hub"
+  if diff_out="$(diff -u --label fleet/task-lane.yml --label .github/workflows/task-lane.yml \
+    "$bodies/canonical" "$bodies/hub")"; then
+    ok "hub task-lane caller matches the canonical"
+  else
+    bad "hub task-lane caller matches the canonical" \
+      "fleet-sync skips .github, so nothing will ever reconcile these two by itself" \
+      "$(printf '%s' "$diff_out" | head -30)"
+  fi
 fi
 
 # 7. The hub's hand-maintained commit-lint caller pins the same glyph as the
